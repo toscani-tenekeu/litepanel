@@ -164,7 +164,7 @@ async fn handle(req: Req) -> Resp {
         Req::FirewallStatus => firewall_status().await,
         Req::FirewallApply { enabled, tcp, udp, blocked } => firewall_apply(enabled, tcp, udp, blocked).await,
         Req::UpdatesCheck => updates_check().await,
-        Req::UpdatesApply => updates_apply().await,
+        Req::UpdatesApply { packages } => updates_apply(packages).await,
         Req::SetHostname { name } => set_hostname(&name).await,
         Req::SetPanelPort { port } => set_panel_port(port).await,
         Req::RestartPanel => {
@@ -492,13 +492,55 @@ async fn reboot_required() -> bool {
     }
 }
 
+/// Why an update needs the admin's attention, or None when it is routine.
+pub fn update_risk(pkg: &str) -> Option<&'static str> {
+    // dnf names carry the architecture: kernel-core.x86_64
+    let name = pkg.rsplit_once('.').filter(|(_, a)| ["x86_64", "noarch", "i686", "aarch64"].contains(a)).map(|(n, _)| n).unwrap_or(pkg);
+    // Client tools, command-line front ends and docs restart nothing.
+    if name.ends_with("-client") || name.contains("-client-") || name.ends_with("-cli") || name.ends_with("-doc") || name.ends_with("-docs") {
+        return None;
+    }
+    let any = |list: &[&str]| list.iter().any(|p| name == *p || name.starts_with(&format!("{p}-")) || (p.ends_with('*') && name.starts_with(p.trim_end_matches('*'))));
+    if any(&["linux-image*", "linux-headers*", "linux-modules*", "linux-generic", "linux-virtual", "linux-firmware", "kernel", "grub*", "shim*", "efibootmgr"]) {
+        return Some("Kernel or boot loader. Needs a reboot, and a bad one can stop the server from starting.");
+    }
+    if any(&["openssh*", "ssh", "libpam*", "pam", "sudo", "network-manager", "netplan*", "ifupdown", "cloud-init", "iptables", "nftables", "firewalld", "ufw"]) {
+        return Some("Remote access, login or network. If it goes wrong you can lose SSH access.");
+    }
+    if any(&["systemd*", "libsystemd0", "udev", "libudev1", "libc6", "libc-bin", "glibc*", "dbus*", "libdbus*"]) {
+        return Some("Core system package. Many services restart.");
+    }
+    if any(&["mariadb*", "mysql*", "percona*", "postgresql*", "redis*", "valkey*", "mongodb*"]) {
+        return Some("Database server. It restarts and may upgrade its data files.");
+    }
+    if any(&["nginx*", "apache2*", "httpd*", "php*", "libapache2*", "openlitespeed*", "lsphp*"]) {
+        return Some("Web server or PHP. Sites restart and settings can change.");
+    }
+    if any(&["docker*", "containerd*", "runc", "lxd*", "incus*", "lxc*", "snapd", "podman*"]) {
+        return Some("Containers. They may stop or restart.");
+    }
+    None
+}
+
 async fn updates_check() -> Result<Value, String> {
     let mut list = Vec::new();
+    let mut repo_changes: Vec<String> = Vec::new();
     match family() {
         Family::Debian => {
-            // Accept repositories that changed their release info (label, origin,
-            // suite...), as `apt update` does after asking; otherwise the check fails.
-            run("apt-get", &["update", "-qq", "--allow-releaseinfo-change"]).await?;
+            // First without accepting changes, so changed sources can be shown.
+            let (code, out) = run_code("apt-get", &["update", "-qq"]).await;
+            if code != 0 {
+                repo_changes = out
+                    .lines()
+                    .filter(|l| l.contains("changed its"))
+                    .map(|l| l.trim_start_matches("E: ").trim_start_matches("N: ").trim().to_string())
+                    .collect();
+                if repo_changes.is_empty() {
+                    return Err(last_lines(&out, 5));
+                }
+                // Accept them (as `apt update` does after asking) and continue.
+                run("apt-get", &["update", "-qq", "--allow-releaseinfo-change"]).await?;
+            }
             let out = run("apt", &["list", "--upgradable"]).await.unwrap_or_default();
             for l in out.lines() {
                 // name/suite version arch [upgradable from: old]
@@ -508,7 +550,7 @@ async fn updates_check() -> Result<Value, String> {
                     continue;
                 }
                 let from = l.rsplit("from: ").next().filter(|_| l.contains("from: ")).map(|s| s.trim_end_matches(']'));
-                list.push(json!({ "name": name, "version": p[1], "from": from }));
+                list.push(json!({ "name": name, "version": p[1], "from": from, "risk": update_risk(name) }));
             }
         }
         Family::Rhel => {
@@ -522,29 +564,74 @@ async fn updates_check() -> Result<Value, String> {
                 }
                 let p: Vec<&str> = l.split_whitespace().collect();
                 if p.len() == 3 && p[0].contains('.') {
-                    list.push(json!({ "name": p[0], "version": p[1], "from": Value::Null }));
+                    list.push(json!({ "name": p[0], "version": p[1], "from": Value::Null, "risk": update_risk(p[0]) }));
                 }
             }
         }
     }
-    Ok(json!({ "packages": list, "reboot_required": reboot_required().await, "checked_at": util::now() }))
+    Ok(json!({ "packages": list, "repo_changes": repo_changes, "reboot_required": reboot_required().await, "checked_at": util::now() }))
 }
 
-async fn updates_apply() -> Result<Value, String> {
+fn valid_package(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || b".+-_:~".contains(&c))
+}
+
+/// Installs only the given packages (the panel decides which, after the
+/// admin confirmed any risky ones).
+async fn updates_apply(packages: Vec<String>) -> Result<Value, String> {
+    if packages.is_empty() {
+        return Err("No updates selected".into());
+    }
+    if let Some(bad) = packages.iter().find(|p| !valid_package(p)) {
+        return Err(format!("Invalid package name: {bad}"));
+    }
+    let names: Vec<&str> = packages.iter().map(String::as_str).collect();
     let (code, out) = match family() {
         Family::Debian => {
-            run_code(
-                "apt-get",
-                &["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"],
-            )
-            .await
+            let mut args = vec!["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade"];
+            args.extend(&names);
+            run_code("apt-get", &args).await
         }
-        Family::Rhel => run_code("dnf", &["-y", "upgrade"]).await,
+        Family::Rhel => {
+            let mut args = vec!["-y", "upgrade"];
+            args.extend(&names);
+            run_code("dnf", &args).await
+        }
     };
     if code != 0 {
         return Err(last_lines(&out, 8));
     }
     Ok(json!({ "log": last_lines(&out, 40), "reboot_required": reboot_required().await }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn risky_updates() {
+        assert!(update_risk("linux-image-6.8.0-52-generic").is_some());
+        assert!(update_risk("kernel-core.x86_64").is_some());
+        assert!(update_risk("openssh-server").is_some());
+        assert!(update_risk("libc6").is_some());
+        assert!(update_risk("php8.3-fpm").is_some());
+        assert!(update_risk("mariadb-server").is_some());
+        assert!(update_risk("systemd-resolved").is_some());
+        assert!(update_risk("docker-ce").is_some());
+        assert!(update_risk("docker-ce-cli").is_none());
+        assert!(update_risk("postgresql-client").is_none());
+        assert!(update_risk("postgresql-client-16").is_none());
+        assert!(update_risk("openssh-client").is_none());
+        assert!(update_risk("curl").is_none());
+        assert!(update_risk("libcurl4t64").is_none());
+        assert!(update_risk("tzdata").is_none());
+        assert!(update_risk("vim.x86_64").is_none());
+        assert!(valid_package("libstdc++6"));
+        assert!(!valid_package("-o"));
+    }
 }
 
 // ---------- panel settings ----------

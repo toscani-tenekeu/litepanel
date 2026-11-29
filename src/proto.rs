@@ -23,7 +23,7 @@ pub enum Req {
     FirewallStatus,
     FirewallApply { enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String> },
     UpdatesCheck,
-    UpdatesApply,
+    UpdatesApply { packages: Vec<String> },
     SetHostname { name: String },
     SetPanelPort { port: u16 },
     RestartPanel,
