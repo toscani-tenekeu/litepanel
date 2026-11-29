@@ -1,10 +1,38 @@
+<div align="center">
+
+<img src="docs/logo.svg" width="72" height="72" alt="litePanel logo">
+
 # litePanel
 
-A fast, lightweight web control panel for Linux servers.
+**A fast, lightweight web control panel for Linux servers.**
 
-- **One small binary.** About 7 MB, static, with the web interface built in. It uses about 9 MB of RAM when idle.
-- **Only what is needed.** The core manages accounts and the server. Web servers, PHP, databases, mail and DNS come as addons. The addon system is still to come.
-- **Three levels.** Admin, reseller and user.
+One 7 MB binary. About 9 MB of RAM. Admin, reseller and user levels. Everything else is an addon.
+
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2563eb)](LICENSE)
+[![Rust](https://img.shields.io/badge/backend-Rust-b7410e)](https://www.rust-lang.org)
+[![Vue 3](https://img.shields.io/badge/frontend-Vue%203-41b883)](https://vuejs.org)
+[![SQLite](https://img.shields.io/badge/database-SQLite-0f80cc)](https://sqlite.org)
+[![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-555)](#supported-systems)
+
+[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
+
+<img src="docs/screenshots/dashboard.png" alt="litePanel dashboard" width="900">
+
+</div>
+
+## Why litePanel
+
+Most control panels install a full stack before you host anything, and use hundreds of megabytes of RAM doing nothing. litePanel installs only what is strictly needed to manage the server and its accounts. Web servers, PHP, databases, mail and DNS come as addons, so the server runs only what you use.
+
+| | litePanel |
+|---|---|
+| Download | one static binary, **~7 MB**, web interface included |
+| Memory when idle | **~9 MB** (panel + agent) |
+| First page load | **~41 KB** gzipped |
+| Install time | **seconds** |
+| Runtime dependencies | systemd, plus nftables for the firewall |
+
+Measured on Ubuntu 24.04. Every change is held to these numbers.
 
 ## Install
 
@@ -14,22 +42,92 @@ On a fresh server, as root:
 curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/install.sh | bash
 ```
 
-Open `http://<server-ip>:8899/` and sign in with the admin password the installer prints.
+Then open `http://<server-ip>:8899/` and sign in with the admin password the installer prints.
 
-Supported: Ubuntu 24.04 LTS or newer (recommended), Debian 12/13, AlmaLinux 9/10, Rocky Linux 9/10. x86_64 only for now.
+| Option | Default | |
+|---|---|---|
+| `LP_PORT` | `8899` | panel port |
+| `LP_VERSION` | latest | install a given release, e.g. `v0.1.0` |
+| `LP_BINARY` | | install a local binary instead of downloading |
 
-## What the core does
+### Supported systems
 
-- Sign-in with Argon2id passwords, 2FA (TOTP), sessions you can revoke, and API tokens.
-- Admins create resellers and users. Resellers create users, within the limits of their own package.
-- Packages set disk, bandwidth, domains, CPU and memory limits. Each user is a Linux account, and CPU and memory limits apply through cgroups v2.
-- Suspend, unsuspend, delete, change package, and "log in as".
-- Domains, subdomains and aliases.
-- Live server stats, systemd services and logs, an nftables firewall, system updates.
-- Panel settings: hostname, port, and HTTPS through Let's Encrypt.
-- An activity log of every action.
+| System | Versions |
+|---|---|
+| **Ubuntu** (recommended) | 24.04 LTS and newer |
+| Debian | 12, 13 |
+| AlmaLinux | 9, 10 |
+| Rocky Linux | 9, 10 |
 
-## Commands
+x86_64 only for now.
+
+## Features
+
+**Accounts**
+- Three levels: **admin**, **reseller** and **user**. A reseller creates users within the limits of its own package.
+- **Packages:** disk, bandwidth, domains, subdomains, aliases, inodes, CPU and memory.
+- Each user is a Linux account. CPU and memory limits are enforced with cgroups v2.
+- Suspend, unsuspend, delete, change package, and **log in as** any account you manage.
+- Domains, subdomains and aliases. An account cannot claim a name under someone else's domain.
+
+**Server**
+- **Live dashboard:** CPU, memory, disk, network and load, streamed to the browser.
+- **systemd services:** start, stop, restart, enable, and read their logs.
+- **nftables firewall:** open ports and block IPs or ranges. SSH and the panel port always stay open.
+- **Safe updates:** risky updates (kernel, SSH, core system, databases, web server, PHP, containers) are held back until you confirm them.
+- **Panel settings:** hostname, panel port, and free HTTPS through Let's Encrypt with automatic renewal.
+- **Activity log:** a record of every action, including who used "log in as".
+
+**Security**
+- Argon2id passwords, TOTP two-factor sign-in, sessions you can revoke, and read-only or read-write API tokens.
+- Sign-in rate limiting, SameSite cookies plus a required header against CSRF, and strict security headers.
+- The web panel never runs as root. See [How it works](#how-it-works).
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/accounts.png" alt="Accounts"><p align="center">Accounts at every level</p></td>
+    <td width="50%"><img src="docs/screenshots/packages.png" alt="Packages"><p align="center">Packages and limits</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/updates.png" alt="Updates"><p align="center">Updates: risky ones wait for you</p></td>
+    <td><img src="docs/screenshots/firewall.png" alt="Firewall"><p align="center">nftables firewall</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/domains.png" alt="Domains"><p align="center">Domains, subdomains and aliases</p></td>
+    <td><img src="docs/screenshots/dashboard-dark.png" alt="Dark mode"><p align="center">Dark mode follows your system</p></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/screenshots/mobile.png" alt="Mobile" width="260"><br>Works on phones too</p>
+
+## How it works
+
+```
+ browser ──HTTPS──▶ litepanel panel  (user: litepanel)
+                     │  Rust · axum · SQLite · Vue interface built in
+                     │
+                     │  JSON over /run/litepanel/agent.sock
+                     ▼
+                    litepanel agent  (root)
+                       fixed list of operations, every input checked,
+                       never runs a shell
+```
+
+Both processes come from the same binary.
+
+- **Panel:** runs as the unprivileged `litepanel` user under a hardened systemd unit (read-only system, no new privileges).
+- **Agent:** the only part that runs as root. It accepts connections only from root and the panel user.
+
+| Path | Contents |
+|---|---|
+| `/usr/local/bin/litepanel` | the binary |
+| `/var/lib/litepanel/panel.db` | database (SQLite, WAL) |
+| `/etc/litepanel/litepanel.env` | port and bind address |
+| `/etc/litepanel/firewall.nft` | firewall rules loaded at boot |
+
+### Command line
 
 ```
 litepanel status                      panel and agent status
@@ -38,34 +136,40 @@ litepanel create-admin <name>         new admin, prints its password
 litepanel reset-password <name>       new random password [--disable-2fa]
 ```
 
-## How it works
+### Behind a reverse proxy
 
-Two processes run from the same binary:
+Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemctl restart litepanel`, and proxy to `127.0.0.1:8899`. Keep buffering off so live stats stream. The panel trusts `X-Forwarded-For` only from localhost.
 
-- **`litepanel panel`** runs as the unprivileged `litepanel` user. It serves the web interface and the API (Rust, axum, SQLite).
-- **`litepanel agent`** runs as root. It accepts only a fixed list of operations on `/run/litepanel/agent.sock`, checks every input, and never runs a shell.
+## Roadmap
 
-| Path | What |
-|---|---|
-| `/var/lib/litepanel/panel.db` | database |
-| `/etc/litepanel/litepanel.env` | port and bind address |
-| `/etc/litepanel/firewall.nft` | firewall rules loaded at boot |
+- [x] **Phase 0:** core, accounts, packages, domains, server tools, installer
+- [ ] **Phase 1:** addon system (manifest, signed registry, events, interface slots)
+- [ ] **Phase 2:** web hosting addons (nginx, PHP-FPM, MariaDB, site SSL, file manager, DNS)
+- [ ] **Phase 3:** mail, backups, FTP, cron, one-click apps
+- [ ] **Phase 4:** security and monitoring addons, VPS (Incus/LXC), Docker, billing modules
 
-## Build
+## Build from source
 
-Needs Rust with the `x86_64-unknown-linux-musl` target, `musl-tools`, and Bun.
+You need Rust with the `x86_64-unknown-linux-musl` target, `musl-tools`, and [Bun](https://bun.sh).
 
 ```sh
-./scripts/build.sh    # dist/litepanel-x86_64-linux
+git clone https://github.com/toscani-tenekeu/litepanel && cd litepanel
+./scripts/build.sh            # → dist/litepanel-x86_64-linux
 ```
+
+The build fails if the binary goes over 15 MB or the first page load goes over 80 KB.
 
 ## Uninstall
 
 ```sh
-bash uninstall.sh            # keeps hosting accounts
-bash uninstall.sh --purge    # also removes them
+bash uninstall.sh            # keeps hosting accounts and their files
+bash uninstall.sh --purge    # removes them too
 ```
 
-## Licence
+## Contributing
 
-[AGPL-3.0](LICENSE)
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## License
+
+litePanel is free software under the [GNU AGPL-3.0](LICENSE).
