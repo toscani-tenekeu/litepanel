@@ -1,0 +1,89 @@
+// Builds the web interface with Bun: compiles .vue files, splits code per
+// page, minifies, and writes gzipped copies that the Rust binary embeds.
+import { parse, compileScript } from '@vue/compiler-sfc'
+import { rmSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { BunPlugin } from 'bun'
+
+const out = 'dist'
+const dev = process.argv.includes('--dev')
+
+const vue: BunPlugin = {
+  name: 'vue-sfc',
+  setup(build) {
+    build.onLoad({ filter: /\.vue$/ }, async ({ path }) => {
+      const src = await Bun.file(path).text()
+      const { descriptor, errors } = parse(src, { filename: path })
+      if (errors.length) throw errors[0]
+      if (!descriptor.scriptSetup) throw new Error(`${path}: use <script setup lang="ts">`)
+      if (descriptor.styles.length) throw new Error(`${path}: put styles in src/style.css`)
+      const id = Bun.hash(path).toString(16).slice(0, 8)
+      const script = compileScript(descriptor, { id, inlineTemplate: true, isProd: !dev })
+      return { contents: script.content, loader: 'ts' }
+    })
+  },
+}
+
+rmSync(out, { recursive: true, force: true })
+mkdirSync(out)
+
+const result = await Bun.build({
+  entrypoints: ['src/main.ts'],
+  outdir: out,
+  target: 'browser',
+  format: 'esm',
+  splitting: true,
+  minify: !dev,
+  naming: { entry: '[name]-[hash].[ext]', chunk: 'c-[hash].[ext]', asset: '[name]-[hash].[ext]' },
+  plugins: [vue],
+  define: {
+    'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),
+    __VUE_OPTIONS_API__: 'false',
+    __VUE_PROD_DEVTOOLS__: 'false',
+    __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+  },
+})
+if (!result.success) {
+  for (const l of result.logs) console.error(l)
+  process.exit(1)
+}
+
+const entry = result.outputs.find((o) => o.kind === 'entry-point')!.path.split('/').pop()!
+const css = result.outputs.filter((o) => o.path.endsWith('.css')).map((o) => o.path.split('/').pop()!)
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M10 8v16h12" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+writeFileSync(join(out, 'favicon.svg'), icon)
+writeFileSync(
+  join(out, 'index.html'),
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>litePanel</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">` +
+    css.map((c) => `<link rel="stylesheet" href="/${c}">`).join('') +
+    `<link rel="modulepreload" href="/${entry}"></head><body><div id="app"></div><script type="module" src="/${entry}"></script></body></html>`,
+)
+
+// The first page load needs index.html, the CSS, the entry and every chunk
+// it imports statically. Lazy pages are not counted.
+const initialFiles = new Set(['index.html', ...css])
+const follow = (f: string) => {
+  if (initialFiles.has(f)) return
+  initialFiles.add(f)
+  const code = readFileSync(join(out, f), 'utf8')
+  for (const m of code.matchAll(/(?:^|[;}])\s*import\s*(?:[^"'()]*?from\s*)?["']\.\/([^"']+)["']/g)) follow(m[1])
+}
+follow(entry)
+
+// Gzip everything at the highest level; the panel serves the .gz bytes as-is.
+let initial = 0
+let total = 0
+const walk = (d: string): string[] =>
+  readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]))
+for (const f of walk(out)) {
+  const gz = Bun.gzipSync(readFileSync(f), { level: 9 })
+  writeFileSync(f + '.gz', gz)
+  total += gz.length
+  if (initialFiles.has(f.slice(out.length + 1))) initial += gz.length
+}
+console.log(`web: initial ${(initial / 1024).toFixed(1)} KB gz, total ${(total / 1024).toFixed(1)} KB gz`)
+if (initial > 80 * 1024) {
+  console.error('web: the initial download is over the 80 KB budget')
+  process.exit(1)
+}

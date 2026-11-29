@@ -1,0 +1,142 @@
+//! SQLite storage. One connection behind a mutex: queries take microseconds,
+//! so this is faster and lighter than a pool for a control panel.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+pub const DB_PATH: &str = "/var/lib/litepanel/panel.db";
+
+#[derive(Clone)]
+pub struct Db(Arc<Mutex<Connection>>);
+
+impl Db {
+    pub fn open(path: &str) -> Result<Db, String> {
+        let conn = Connection::open(path).map_err(|e| format!("open {path}: {e}"))?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;
+             PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;",
+        )
+        .map_err(|e| e.to_string())?;
+        migrate(&conn)?;
+        Ok(Db(Arc::new(Mutex::new(conn))))
+    }
+
+    pub fn get(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+const MIGRATIONS: &[&str] = &[
+    // 1: core schema
+    "
+    CREATE TABLE packages (
+        id INTEGER PRIMARY KEY,
+        owner_id INTEGER,
+        kind TEXT NOT NULL CHECK (kind IN ('user','reseller')),
+        name TEXT NOT NULL,
+        disk_mb INTEGER NOT NULL DEFAULT 0,
+        bandwidth_mb INTEGER NOT NULL DEFAULT 0,
+        domains INTEGER NOT NULL DEFAULT 0,
+        subdomains INTEGER NOT NULL DEFAULT 0,
+        aliases INTEGER NOT NULL DEFAULT 0,
+        inodes INTEGER NOT NULL DEFAULT 0,
+        cpu_pct INTEGER NOT NULL DEFAULT 0,
+        ram_mb INTEGER NOT NULL DEFAULT 0,
+        max_users INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        UNIQUE (owner_id, name)
+    );
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin','reseller','user')),
+        parent_id INTEGER REFERENCES users(id),
+        package_id INTEGER REFERENCES packages(id),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
+        totp_secret TEXT,
+        totp_enabled INTEGER NOT NULL DEFAULT 0,
+        system_user INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX users_parent ON users(parent_id);
+    CREATE TABLE sessions (
+        id INTEGER PRIMARY KEY,
+        token_hash TEXT NOT NULL UNIQUE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        impersonator_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        ip TEXT NOT NULL DEFAULT '',
+        user_agent TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL
+    );
+    CREATE TABLE api_tokens (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        scope TEXT NOT NULL CHECK (scope IN ('read','write')),
+        created_at INTEGER NOT NULL,
+        last_used INTEGER
+    );
+    CREATE TABLE domains (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL CHECK (kind IN ('domain','subdomain','alias')),
+        parent_id INTEGER REFERENCES domains(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX domains_user ON domains(user_id);
+    CREATE TABLE audit (
+        id INTEGER PRIMARY KEY,
+        ts INTEGER NOT NULL,
+        actor_id INTEGER,
+        actor TEXT NOT NULL,
+        as_user TEXT,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '',
+        ip TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX audit_ts ON audit(ts);
+    CREATE TABLE tasks (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed')),
+        log TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        finished_at INTEGER
+    );
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE firewall_rules (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('tcp','udp','block')),
+        value TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        UNIQUE (kind, value)
+    );
+    ",
+];
+
+fn migrate(conn: &Connection) -> Result<(), String> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+        conn.execute_batch(&format!("BEGIN; {sql}; PRAGMA user_version = {}; COMMIT;", i + 1))
+            .map_err(|e| format!("migration {}: {e}", i + 1))?;
+    }
+    Ok(())
+}
+
+pub fn setting(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional().ok().flatten()
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) {
+    let _ = conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    );
+}

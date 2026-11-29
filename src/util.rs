@@ -1,0 +1,168 @@
+//! Small helpers shared by the panel, the agent and the CLI.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut b = [0u8; N];
+    getrandom::fill(&mut b).expect("no OS randomness");
+    b
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    const H: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(H[(b >> 4) as usize] as char);
+        s.push(H[(b & 15) as usize] as char);
+    }
+    s
+}
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex(&Sha256::digest(data))
+}
+
+/// A random password made of easy-to-read characters.
+pub fn random_password(len: usize) -> String {
+    const CH: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut out = String::with_capacity(len);
+    while out.len() < len {
+        for b in random_bytes::<32>() {
+            // Rejection sampling keeps the distribution uniform.
+            if (b as usize) < 256 - 256 % CH.len() && out.len() < len {
+                out.push(CH[b as usize % CH.len()] as char);
+            }
+        }
+    }
+    out
+}
+
+const RESERVED: &[&str] = &[
+    "root", "admin", "administrator", "litepanel", "daemon", "bin", "sys", "sync", "games", "man",
+    "lp", "mail", "news", "uucp", "proxy", "www", "www-data", "backup", "list", "irc", "nobody",
+    "systemd", "sshd", "postfix", "dovecot", "mysql", "postgres", "redis", "nginx", "apache",
+    "httpd", "ftp", "named", "bind", "ubuntu", "debian", "rocky", "alma", "cloud", "test", "user",
+    "reseller", "support", "operator", "adm", "wheel", "sudo", "staff", "polkitd", "chrony",
+];
+
+/// Usernames become Linux account names, so keep them short and plain.
+pub fn valid_username(name: &str) -> bool {
+    let b = name.as_bytes();
+    (3..=16).contains(&b.len())
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && !RESERVED.contains(&name)
+}
+
+pub fn valid_domain(name: &str) -> bool {
+    if name.len() > 253 || !name.contains('.') {
+        return false;
+    }
+    name.split('.').all(|l| {
+        let b = l.as_bytes();
+        !b.is_empty()
+            && b.len() <= 63
+            && b[0] != b'-'
+            && b[b.len() - 1] != b'-'
+            && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+    }) && !name.rsplit('.').next().unwrap_or("").bytes().all(|c| c.is_ascii_digit())
+}
+
+pub fn valid_hostname(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 253
+        && name.split('.').all(|l| {
+            let b = l.as_bytes();
+            !b.is_empty()
+                && b.len() <= 63
+                && b[0] != b'-'
+                && b[b.len() - 1] != b'-'
+                && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
+        })
+}
+
+pub fn valid_unit(name: &str) -> bool {
+    name.len() <= 100
+        && name.ends_with(".service")
+        && name.len() > 8
+        && !name.starts_with('-')
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"@._-:".contains(&c))
+}
+
+pub fn valid_ip(s: &str) -> bool {
+    // Plain address or CIDR range.
+    let (addr, mask) = match s.split_once('/') {
+        Some((a, m)) => (a, Some(m)),
+        None => (s, None),
+    };
+    match addr.parse::<std::net::IpAddr>() {
+        Ok(ip) => match mask {
+            None => true,
+            Some(m) => match m.parse::<u8>() {
+                Ok(m) => m <= if ip.is_ipv4() { 32 } else { 128 },
+                Err(_) => false,
+            },
+        },
+        Err(_) => false,
+    }
+}
+
+/// Reads KEY=VALUE lines (the systemd EnvironmentFile format).
+pub fn read_env_file(path: &str) -> Vec<(String, String)> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            if l.starts_with('#') {
+                return None;
+            }
+            let (k, v) = l.split_once('=')?;
+            Some((k.trim().to_string(), v.trim().trim_matches('"').to_string()))
+        })
+        .collect()
+}
+
+pub const ENV_FILE: &str = "/etc/litepanel/litepanel.env";
+pub const AGENT_SOCK: &str = "/run/litepanel/agent.sock";
+pub const DEFAULT_PORT: u16 = 8899;
+
+pub fn panel_port() -> u16 {
+    read_env_file(ENV_FILE)
+        .into_iter()
+        .find(|(k, _)| k == "LP_PORT")
+        .and_then(|(_, v)| v.parse().ok())
+        .unwrap_or(DEFAULT_PORT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validators() {
+        assert!(valid_username("alice1"));
+        assert!(!valid_username("root"));
+        assert!(!valid_username("Al"));
+        assert!(!valid_username("1abc"));
+        assert!(valid_domain("example.com"));
+        assert!(valid_domain("a-b.example.co.uk"));
+        assert!(!valid_domain("-a.com"));
+        assert!(!valid_domain("localhost"));
+        assert!(!valid_domain("1.2.3.4"));
+        assert!(valid_unit("nginx.service"));
+        assert!(!valid_unit("../x.service"));
+        assert!(valid_ip("10.0.0.0/8"));
+        assert!(valid_ip("2001:db8::1"));
+        assert!(!valid_ip("10.0.0.0/33"));
+        assert_eq!(random_password(20).len(), 20);
+    }
+}

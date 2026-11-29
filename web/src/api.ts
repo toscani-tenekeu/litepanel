@@ -1,0 +1,137 @@
+import { reactive } from 'vue'
+
+export interface User {
+  id: number
+  username: string
+  email: string
+  role: 'admin' | 'reseller' | 'user'
+  status: string
+  totp_enabled: boolean
+  package_id: number | null
+  parent_id: number | null
+}
+
+export const session = reactive<{
+  user: User | null
+  package: any
+  impersonator: { id: number; username: string; role: string } | null
+  hostname: string
+  version: string
+  loaded: boolean
+}>({ user: null, package: null, impersonator: null, hostname: '', version: '', loaded: false })
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+  }
+}
+
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch('/api' + path, {
+    method,
+    headers: { 'X-LP': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    credentials: 'same-origin',
+  })
+  let data: any = null
+  try {
+    data = await res.json()
+  } catch {}
+  if (!res.ok) {
+    if (res.status === 401 && path !== '/auth/login') {
+      session.user = null
+      if (location.pathname !== '/login') location.href = '/login'
+    }
+    throw new ApiError(res.status, data?.error || `Request failed (${res.status})`)
+  }
+  return data as T
+}
+
+export const get = <T = any>(p: string) => api<T>('GET', p)
+export const post = <T = any>(p: string, b: unknown = {}) => api<T>('POST', p, b)
+export const put = <T = any>(p: string, b: unknown = {}) => api<T>('PUT', p, b)
+export const patch = <T = any>(p: string, b: unknown = {}) => api<T>('PATCH', p, b)
+export const del = <T = any>(p: string) => api<T>('DELETE', p)
+
+export async function loadSession() {
+  try {
+    const me = await get('/me')
+    Object.assign(session, me, { loaded: true })
+  } catch {
+    session.user = null
+    session.loaded = true
+  }
+}
+
+// ---------- formatting ----------
+
+export function bytes(n: number): string {
+  if (!n) return '0 B'
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)))
+  return (n / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]
+}
+
+export function mb(n: number): string {
+  return n ? bytes(n * 1024 * 1024) : 'Unlimited'
+}
+
+export function limit(n: number): string {
+  return n ? String(n) : 'Unlimited'
+}
+
+export function date(ts: number | null | undefined): string {
+  if (!ts) return '-'
+  return new Date(ts * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export function ago(ts: number): string {
+  const s = Date.now() / 1000 - ts
+  if (s < 60) return 'just now'
+  if (s < 3600) return Math.floor(s / 60) + ' min ago'
+  if (s < 86400) return Math.floor(s / 3600) + ' h ago'
+  return Math.floor(s / 86400) + ' days ago'
+}
+
+export function duration(s: number): string {
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`
+}
+
+// ---------- toasts ----------
+
+export const toasts = reactive<{ id: number; text: string; kind: 'ok' | 'error' }[]>([])
+let tid = 0
+export function toast(text: string, kind: 'ok' | 'error' = 'ok') {
+  const id = ++tid
+  toasts.push({ id, text, kind })
+  setTimeout(() => toasts.splice(toasts.findIndex((t) => t.id === id), 1), kind === 'error' ? 6000 : 3000)
+}
+
+/** Runs an action, shows its error as a toast, and returns whether it worked. */
+export async function attempt(fn: () => Promise<unknown>, done?: string): Promise<boolean> {
+  try {
+    await fn()
+    if (done) toast(done)
+    return true
+  } catch (e: any) {
+    toast(e.message || String(e), 'error')
+    return false
+  }
+}
+
+// ---------- confirm dialog ----------
+
+export const ask = reactive<{ open: boolean; title: string; text: string; action: string; resolve: ((v: boolean) => void) | null }>({
+  open: false,
+  title: '',
+  text: '',
+  action: '',
+  resolve: null,
+})
+
+export function confirmAction(title: string, text: string, action = 'Confirm'): Promise<boolean> {
+  return new Promise((resolve) => Object.assign(ask, { open: true, title, text, action, resolve }))
+}

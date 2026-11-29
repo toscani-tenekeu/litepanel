@@ -1,0 +1,568 @@
+//! Accounts (admin, reseller, user) and packages.
+
+use super::*;
+use crate::proto::{self, Req};
+use crate::util::{now, random_password, valid_username};
+use axum::extract::{Path, Query, State};
+use rusqlite::Connection;
+use serde::Deserialize;
+
+// ---------- packages ----------
+
+#[derive(Deserialize, Clone, Default)]
+pub struct Limits {
+    #[serde(default)]
+    pub disk_mb: i64,
+    #[serde(default)]
+    pub bandwidth_mb: i64,
+    #[serde(default)]
+    pub domains: i64,
+    #[serde(default)]
+    pub subdomains: i64,
+    #[serde(default)]
+    pub aliases: i64,
+    #[serde(default)]
+    pub inodes: i64,
+    #[serde(default)]
+    pub cpu_pct: i64,
+    #[serde(default)]
+    pub ram_mb: i64,
+    #[serde(default)]
+    pub max_users: i64,
+}
+
+fn label(field: &str) -> &'static str {
+    match field {
+        "disk_mb" => "Disk",
+        "bandwidth_mb" => "Bandwidth",
+        "domains" => "Domains",
+        "subdomains" => "Subdomains",
+        "aliases" => "Aliases",
+        "inodes" => "Files (inodes)",
+        "cpu_pct" => "CPU",
+        "ram_mb" => "Memory",
+        _ => "Accounts",
+    }
+}
+
+impl Limits {
+    fn fields(&self) -> [(&'static str, i64); 9] {
+        [
+            ("disk_mb", self.disk_mb),
+            ("bandwidth_mb", self.bandwidth_mb),
+            ("domains", self.domains),
+            ("subdomains", self.subdomains),
+            ("aliases", self.aliases),
+            ("inodes", self.inodes),
+            ("cpu_pct", self.cpu_pct),
+            ("ram_mb", self.ram_mb),
+            ("max_users", self.max_users),
+        ]
+    }
+}
+
+pub struct Package {
+    pub id: i64,
+    pub owner_id: Option<i64>,
+    pub kind: String,
+    pub name: String,
+    pub l: Limits,
+}
+
+const PKG_COLS: &str =
+    "id, owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users";
+
+fn pkg_row(r: &rusqlite::Row) -> rusqlite::Result<Package> {
+    Ok(Package {
+        id: r.get(0)?,
+        owner_id: r.get(1)?,
+        kind: r.get(2)?,
+        name: r.get(3)?,
+        l: Limits {
+            disk_mb: r.get(4)?,
+            bandwidth_mb: r.get(5)?,
+            domains: r.get(6)?,
+            subdomains: r.get(7)?,
+            aliases: r.get(8)?,
+            inodes: r.get(9)?,
+            cpu_pct: r.get(10)?,
+            ram_mb: r.get(11)?,
+            max_users: r.get(12)?,
+        },
+    })
+}
+
+pub fn load_package(conn: &Connection, id: i64) -> rusqlite::Result<Option<Package>> {
+    conn.query_row(&format!("SELECT {PKG_COLS} FROM packages WHERE id = ?1"), [id], pkg_row).optional()
+}
+
+fn pkg_json(p: &Package) -> Value {
+    let mut v = json!({ "id": p.id, "owner_id": p.owner_id, "kind": p.kind, "name": p.name });
+    for (k, n) in p.l.fields() {
+        v[k] = json!(n);
+    }
+    v
+}
+
+pub fn package_json(conn: &Connection, id: i64) -> Result<Value, ApiError> {
+    Ok(load_package(conn, id)?.map(|p| pkg_json(&p)).unwrap_or(Value::Null))
+}
+
+/// Who owns the packages this account can use: NULL for admins.
+fn pkg_owner(auth: &Auth) -> Option<i64> {
+    if auth.is_reseller() { Some(auth.user.id) } else { None }
+}
+
+fn can_use_package(auth: &Auth, p: &Package) -> bool {
+    p.owner_id == pkg_owner(auth)
+}
+
+pub async fn packages(State(app): State<App>, auth: Auth) -> Res {
+    auth.require_manager()?;
+    let conn = app.db.get();
+    let (sql, arg) = if auth.is_admin() {
+        (format!("SELECT {PKG_COLS} FROM packages ORDER BY owner_id IS NOT NULL, kind, name"), None)
+    } else {
+        (format!("SELECT {PKG_COLS} FROM packages WHERE owner_id = ?1 ORDER BY name"), Some(auth.user.id))
+    };
+    let mut st = conn.prepare(&sql)?;
+    let rows: Vec<Package> = match arg {
+        Some(a) => st.query_map([a], pkg_row)?.collect::<Result<_, _>>()?,
+        None => st.query_map([], pkg_row)?.collect::<Result<_, _>>()?,
+    };
+    let mut out = Vec::new();
+    for p in rows {
+        let mut v = pkg_json(&p);
+        v["users"] = json!(conn.query_row("SELECT COUNT(*) FROM users WHERE package_id = ?1", [p.id], |r| r.get::<_, i64>(0))?);
+        v["owner"] = match p.owner_id {
+            Some(o) => json!(conn.query_row("SELECT username FROM users WHERE id = ?1", [o], |r| r.get::<_, String>(0)).ok()),
+            None => Value::Null,
+        };
+        out.push(v);
+    }
+    Ok(Json(Value::Array(out)))
+}
+
+#[derive(Deserialize)]
+pub struct PackageBody {
+    name: String,
+    #[serde(default = "user_kind")]
+    kind: String,
+    #[serde(flatten)]
+    limits: Limits,
+}
+
+fn user_kind() -> String {
+    "user".into()
+}
+
+fn check_package(conn: &Connection, auth: &Auth, b: &PackageBody) -> Result<(), ApiError> {
+    let name = b.name.trim();
+    if name.is_empty() || name.len() > 60 {
+        return Err(bad("Give the package a name"));
+    }
+    if b.kind != "user" && b.kind != "reseller" {
+        return Err(bad("Invalid package type"));
+    }
+    if auth.is_reseller() && b.kind != "user" {
+        return Err(forbidden());
+    }
+    if b.limits.fields().iter().any(|(_, v)| *v < 0) {
+        return Err(bad("Limits cannot be negative"));
+    }
+    if b.limits.cpu_pct > 100 * 1024 {
+        return Err(bad("CPU limit is too high"));
+    }
+    // A reseller cannot sell a single package bigger than its own.
+    if auth.is_reseller() {
+        let own = auth.user.package_id.and_then(|p| load_package(conn, p).ok().flatten()).ok_or_else(|| bad("Your account has no package"))?;
+        for ((k, mine), (_, theirs)) in own.l.fields().iter().zip(b.limits.fields().iter()) {
+            if *k == "max_users" {
+                continue;
+            }
+            if *mine > 0 && (*theirs == 0 || theirs > mine) {
+                return Err(bad(format!("{} cannot be above your own limit ({mine})", label(k))));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub async fn create_package(State(app): State<App>, auth: Auth, Json(b): Json<PackageBody>) -> Res {
+    auth.require_manager()?;
+    let conn = app.db.get();
+    check_package(&conn, &auth, &b)?;
+    let l = &b.limits;
+    let max_users = if b.kind == "reseller" { l.max_users } else { 0 };
+    conn.execute(
+        "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        params![pkg_owner(&auth), b.kind, b.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, max_users, now()],
+    )
+    .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
+    let id = conn.last_insert_rowid();
+    drop(conn);
+    auth.audit(&app.db, "package_create", b.name.trim());
+    Ok(Json(json!({ "id": id })))
+}
+
+pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Json(b): Json<PackageBody>) -> Res {
+    auth.require_manager()?;
+    let users: Vec<(String, bool)> = {
+        let conn = app.db.get();
+        let p = load_package(&conn, id)?.ok_or_else(not_found)?;
+        if !can_use_package(&auth, &p) {
+            return Err(forbidden());
+        }
+        let b2 = PackageBody { kind: p.kind.clone(), ..b };
+        check_package(&conn, &auth, &b2)?;
+        let l = &b2.limits;
+        conn.execute(
+            "UPDATE packages SET name=?1, disk_mb=?2, bandwidth_mb=?3, domains=?4, subdomains=?5, aliases=?6, inodes=?7, cpu_pct=?8, ram_mb=?9, max_users=?10 WHERE id=?11",
+            params![b2.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, if p.kind == "reseller" { l.max_users } else { 0 }, id],
+        )
+        .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
+        let mut st = conn.prepare("SELECT username, system_user FROM users WHERE package_id = ?1")?;
+        let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)))?.collect::<Result<_, _>>()?;
+        rows
+    };
+    // Apply the new limits to every system account on this package.
+    let mut warnings = Vec::new();
+    for (name, sys) in users {
+        if sys {
+            if let Err(e) = apply_limits(&app.db, &name, Some(id)).await {
+                warnings.push(format!("{name}: {e}"));
+            }
+        }
+    }
+    auth.audit(&app.db, "package_update", &id.to_string());
+    Ok(Json(json!({ "ok": true, "warnings": warnings })))
+}
+
+pub async fn delete_package(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    auth.require_manager()?;
+    let conn = app.db.get();
+    let p = load_package(&conn, id)?.ok_or_else(not_found)?;
+    if !can_use_package(&auth, &p) {
+        return Err(forbidden());
+    }
+    let used: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE package_id = ?1", [id], |r| r.get(0))?;
+    if used > 0 {
+        return Err(bad("Move the accounts on this package to another package first"));
+    }
+    conn.execute("DELETE FROM packages WHERE id = ?1", [id])?;
+    drop(conn);
+    auth.audit(&app.db, "package_delete", &p.name);
+    ok()
+}
+
+/// Sends a package's CPU, RAM and disk limits to the agent.
+pub async fn apply_limits(db: &Db, username: &str, package_id: Option<i64>) -> Result<Option<String>, String> {
+    let l = match package_id {
+        Some(p) => load_package(&db.get(), p).ok().flatten().map(|p| p.l).unwrap_or_default(),
+        None => Limits::default(),
+    };
+    let v = proto::quick(Req::UserLimits {
+        name: username.to_string(),
+        disk_mb: l.disk_mb as u64,
+        inodes: l.inodes as u64,
+        cpu_pct: l.cpu_pct as u32,
+        ram_mb: l.ram_mb as u64,
+    })
+    .await?;
+    Ok(v.get("warning").and_then(|w| w.as_str()).map(String::from))
+}
+
+// ---------- reseller limits ----------
+
+/// Checks that giving `new_pkg` to one more account (or swapping `old_pkg`
+/// for it) keeps a reseller inside its own package.
+fn check_reseller_room(conn: &Connection, reseller: &User, new_pkg: &Package, old_pkg: Option<i64>, adding: bool) -> Result<(), ApiError> {
+    let own = reseller.package_id.and_then(|p| load_package(conn, p).ok().flatten()).ok_or_else(|| bad("Your account has no package"))?;
+    if adding && own.l.max_users > 0 {
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE parent_id = ?1", [reseller.id], |r| r.get(0))?;
+        if n + 1 > own.l.max_users {
+            return Err(bad(format!("Your package allows {} accounts", own.l.max_users)));
+        }
+    }
+    for (field, mine) in [("disk_mb", own.l.disk_mb), ("bandwidth_mb", own.l.bandwidth_mb), ("domains", own.l.domains)] {
+        if mine == 0 {
+            continue;
+        }
+        let new_val = new_pkg.l.fields().iter().find(|f| f.0 == field).unwrap().1;
+        if new_val == 0 {
+            return Err(bad(format!("Pick a package with a {} limit, because your own is limited", label(field).to_lowercase())));
+        }
+        let mut used: i64 = conn.query_row(
+            &format!("SELECT COALESCE(SUM(p.{field}), 0) FROM users u JOIN packages p ON p.id = u.package_id WHERE u.parent_id = ?1"),
+            [reseller.id],
+            |r| r.get(0),
+        )?;
+        if let Some(old) = old_pkg.and_then(|o| load_package(conn, o).ok().flatten()) {
+            used -= old.l.fields().iter().find(|f| f.0 == field).unwrap().1;
+        }
+        if used + new_val > mine {
+            return Err(bad(format!("Not enough {} left in your package ({used} of {mine} given out)", label(field).to_lowercase())));
+        }
+    }
+    Ok(())
+}
+
+// ---------- accounts ----------
+
+fn account_json(conn: &Connection, u: &User) -> Result<Value, ApiError> {
+    let mut v = serde_json::to_value(u).unwrap();
+    v["package"] = match u.package_id {
+        Some(p) => json!(conn.query_row("SELECT name FROM packages WHERE id = ?1", [p], |r| r.get::<_, String>(0)).ok()),
+        None => Value::Null,
+    };
+    v["parent"] = match u.parent_id {
+        Some(p) => json!(conn.query_row("SELECT username FROM users WHERE id = ?1", [p], |r| r.get::<_, String>(0)).ok()),
+        None => Value::Null,
+    };
+    v["domains"] = json!(conn.query_row("SELECT COUNT(*) FROM domains WHERE user_id = ?1", [u.id], |r| r.get::<_, i64>(0))?);
+    if u.role == "reseller" {
+        v["users"] = json!(conn.query_row("SELECT COUNT(*) FROM users WHERE parent_id = ?1", [u.id], |r| r.get::<_, i64>(0))?);
+    }
+    Ok(v)
+}
+
+#[derive(Deserialize)]
+pub struct ListQuery {
+    #[serde(default)]
+    role: Option<String>,
+}
+
+pub async fn list(State(app): State<App>, auth: Auth, Query(q): Query<ListQuery>) -> Res {
+    auth.require_manager()?;
+    let conn = app.db.get();
+    let mut sql = format!("SELECT {USER_COLS} FROM users WHERE 1=1");
+    if auth.is_reseller() {
+        sql.push_str(&format!(" AND parent_id = {}", auth.user.id));
+    }
+    let role = q.role.filter(|r| ["admin", "reseller", "user"].contains(&r.as_str()));
+    if let Some(r) = &role {
+        sql.push_str(&format!(" AND role = '{r}'"));
+    }
+    sql.push_str(" ORDER BY username");
+    let mut st = conn.prepare(&sql)?;
+    let users: Vec<User> = st.query_map([], user_from_row)?.collect::<Result<_, _>>()?;
+    let out = users.iter().map(|u| account_json(&conn, u)).collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(Value::Array(out)))
+}
+
+pub async fn get_one(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    let conn = app.db.get();
+    let u = load_user(&conn, id)?.ok_or_else(not_found)?;
+    if !auth.can_manage(&u) && u.id != auth.user.id {
+        return Err(forbidden());
+    }
+    let mut v = account_json(&conn, &u)?;
+    v["package_limits"] = match u.package_id {
+        Some(p) => package_json(&conn, p)?,
+        None => Value::Null,
+    };
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+pub struct CreateBody {
+    username: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    password: String,
+    role: String,
+    #[serde(default)]
+    package_id: Option<i64>,
+}
+
+pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody>) -> Res {
+    auth.require_manager()?;
+    let username = b.username.trim().to_lowercase();
+    if !valid_username(&username) {
+        return Err(bad("Usernames are 3 to 16 lowercase letters or digits, starting with a letter, and not a reserved name"));
+    }
+    if !["admin", "reseller", "user"].contains(&b.role.as_str()) {
+        return Err(bad("Invalid role"));
+    }
+    if auth.is_reseller() && b.role != "user" {
+        return Err(forbidden());
+    }
+    let email = b.email.trim().to_string();
+    if !email.is_empty() && !email.contains('@') {
+        return Err(bad("Invalid email address"));
+    }
+    let generated = b.password.is_empty();
+    let password = if generated { random_password(16) } else { b.password.clone() };
+    auth::check_password_strength(&password)?;
+    let hash = auth::hash_async(password.clone()).await?;
+    let system = b.role == "user";
+
+    let id = {
+        let conn = app.db.get();
+        let package_id = if b.role == "admin" {
+            None
+        } else {
+            let p = load_package(&conn, b.package_id.ok_or_else(|| bad("Pick a package"))?)?.ok_or_else(|| bad("Unknown package"))?;
+            if !can_use_package(&auth, &p) || p.kind != b.role {
+                return Err(bad("This package cannot be used for this account"));
+            }
+            if auth.is_reseller() {
+                check_reseller_room(&conn, &auth.user, &p, None, true)?;
+            }
+            Some(p.id)
+        };
+        let parent = if auth.is_reseller() { Some(auth.user.id) } else { None };
+        conn.execute(
+            "INSERT INTO users (username, email, password_hash, role, parent_id, package_id, system_user, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![username, email, hash, b.role, parent, package_id, system as i64, now()],
+        )
+        .map_err(|e| if e.to_string().contains("UNIQUE") { bad("This username is taken") } else { ApiError::from(e) })?;
+        let id = conn.last_insert_rowid();
+        (id, package_id)
+    };
+
+    let mut warning = None;
+    if system {
+        if let Err(e) = proto::quick(Req::UserCreate { name: username.clone() }).await {
+            app.db.get().execute("DELETE FROM users WHERE id = ?1", [id.0])?;
+            return Err(agent_err(e));
+        }
+        warning = apply_limits(&app.db, &username, id.1).await.unwrap_or_else(Some);
+    }
+    auth.audit(&app.db, "account_create", &username);
+    Ok(Json(json!({ "id": id.0, "password": if generated { Some(password) } else { None }, "warning": warning })))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateBody {
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    package_id: Option<i64>,
+}
+
+pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Json(b): Json<UpdateBody>) -> Res {
+    let target = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
+    if !auth.can_manage(&target) {
+        return Err(forbidden());
+    }
+    if let Some(email) = &b.email {
+        let email = email.trim();
+        if !email.is_empty() && !email.contains('@') {
+            return Err(bad("Invalid email address"));
+        }
+        app.db.get().execute("UPDATE users SET email = ?1 WHERE id = ?2", params![email, id])?;
+    }
+    if let Some(pw) = b.password.filter(|p| !p.is_empty()) {
+        auth::check_password_strength(&pw)?;
+        let h = auth::hash_async(pw).await?;
+        let conn = app.db.get();
+        conn.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![h, id])?;
+        conn.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
+        drop(conn);
+        auth.audit(&app.db, "password_reset", &target.username);
+    }
+    let mut warning = None;
+    if let Some(pid) = b.package_id.filter(|p| Some(*p) != target.package_id) {
+        {
+            let conn = app.db.get();
+            let p = load_package(&conn, pid)?.ok_or_else(|| bad("Unknown package"))?;
+            if !can_use_package(&auth, &p) || p.kind != target.role {
+                return Err(bad("This package cannot be used for this account"));
+            }
+            if auth.is_reseller() {
+                check_reseller_room(&conn, &auth.user, &p, target.package_id, false)?;
+            }
+            conn.execute("UPDATE users SET package_id = ?1 WHERE id = ?2", params![pid, id])?;
+        }
+        if target.system_user {
+            warning = apply_limits(&app.db, &target.username, Some(pid)).await.map_err(agent_err)?;
+        }
+        auth.audit(&app.db, "package_change", &target.username);
+    }
+    Ok(Json(json!({ "ok": true, "warning": warning })))
+}
+
+/// The account plus, for a reseller, every account it created.
+fn with_children(conn: &Connection, u: &User) -> Result<Vec<User>, ApiError> {
+    let mut out = vec![u.clone()];
+    if u.role == "reseller" {
+        let mut st = conn.prepare(&format!("SELECT {USER_COLS} FROM users WHERE parent_id = ?1"))?;
+        out.extend(st.query_map([u.id], user_from_row)?.collect::<Result<Vec<_>, _>>()?);
+    }
+    Ok(out)
+}
+
+async fn set_status(app: &App, auth: &Auth, id: i64, suspend: bool) -> Res {
+    let (target, all) = {
+        let conn = app.db.get();
+        let target = load_user(&conn, id)?.ok_or_else(not_found)?;
+        if !auth.can_manage(&target) || target.id == auth.user.id {
+            return Err(forbidden());
+        }
+        let all = with_children(&conn, &target)?;
+        (target, all)
+    };
+    let status = if suspend { "suspended" } else { "active" };
+    for u in &all {
+        if u.system_user {
+            let req = if suspend { Req::UserSuspend { name: u.username.clone() } } else { Req::UserUnsuspend { name: u.username.clone() } };
+            proto::quick(req).await.map_err(agent_err)?;
+        }
+        let conn = app.db.get();
+        conn.execute("UPDATE users SET status = ?1 WHERE id = ?2", params![status, u.id])?;
+        if suspend {
+            conn.execute("DELETE FROM sessions WHERE user_id = ?1", [u.id])?;
+        }
+    }
+    auth.audit(&app.db, if suspend { "suspend" } else { "unsuspend" }, &target.username);
+    ok()
+}
+
+pub async fn suspend(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    set_status(&app, &auth, id, true).await
+}
+
+pub async fn unsuspend(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    set_status(&app, &auth, id, false).await
+}
+
+pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    let target = {
+        let conn = app.db.get();
+        let target = load_user(&conn, id)?.ok_or_else(not_found)?;
+        if !auth.can_manage(&target) || target.id == auth.user.id {
+            return Err(forbidden());
+        }
+        if target.role == "reseller" {
+            let n: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE parent_id = ?1", [id], |r| r.get(0))?;
+            if n > 0 {
+                return Err(bad("Delete or move this reseller's accounts first"));
+            }
+        }
+        if target.role == "admin" {
+            let n: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE role = 'admin'", [], |r| r.get(0))?;
+            if n <= 1 {
+                return Err(bad("The last admin cannot be deleted"));
+            }
+        }
+        target
+    };
+    if target.system_user {
+        if let Err(e) = proto::quick(Req::UserDelete { name: target.username.clone() }).await {
+            if !e.contains("No such system user") {
+                return Err(agent_err(e));
+            }
+        }
+    }
+    let conn = app.db.get();
+    conn.execute("DELETE FROM packages WHERE owner_id = ?1", [id])?;
+    conn.execute("DELETE FROM users WHERE id = ?1", [id])?;
+    drop(conn);
+    auth.audit(&app.db, "account_delete", &target.username);
+    ok()
+}

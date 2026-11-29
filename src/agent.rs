@@ -1,0 +1,585 @@
+//! Root agent. It listens on a Unix socket that only the panel user can reach
+//! and runs a fixed list of operations. It never runs a shell, and every input
+//! is validated here again, even though the panel already checks it.
+
+use crate::proto::{Req, Resp};
+use crate::util::{self, AGENT_SOCK, ENV_FILE};
+use serde_json::{json, Value};
+use std::os::unix::fs::PermissionsExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixListener;
+use tokio::process::Command;
+
+const USERS_GROUP: &str = "litepanel-users";
+const FW_FILE: &str = "/etc/litepanel/firewall.nft";
+
+pub async fn serve() -> Result<(), String> {
+    if unsafe { libc::geteuid() } != 0 {
+        return Err("the agent must run as root".into());
+    }
+    let dir = std::path::Path::new(AGENT_SOCK).parent().unwrap();
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(AGENT_SOCK);
+    let listener = UnixListener::bind(AGENT_SOCK).map_err(|e| e.to_string())?;
+
+    let panel = lookup_user("litepanel");
+    let gid = lookup_group("litepanel").unwrap_or(0);
+    let path = std::ffi::CString::new(AGENT_SOCK).unwrap();
+    let dpath = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
+    unsafe {
+        libc::chown(path.as_ptr(), 0, gid);
+        libc::chown(dpath.as_ptr(), 0, gid);
+    }
+    std::fs::set_permissions(AGENT_SOCK, std::fs::Permissions::from_mode(0o660)).ok();
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)).ok();
+    eprintln!("litepanel agent listening on {AGENT_SOCK}");
+
+    loop {
+        let (stream, _) = match listener.accept().await {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("accept: {e}");
+                continue;
+            }
+        };
+        // Only root and the panel user may talk to the agent.
+        let uid = stream.peer_cred().map(|c| c.uid()).unwrap_or(u32::MAX);
+        if uid != 0 && Some(uid) != panel {
+            continue;
+        }
+        tokio::spawn(async move {
+            let (r, mut w) = stream.into_split();
+            let mut line = String::new();
+            let mut reader = BufReader::new(r.take(256 * 1024));
+            if reader.read_line(&mut line).await.is_err() {
+                return;
+            }
+            let resp = match serde_json::from_str::<Req>(&line) {
+                Ok(req) => handle(req).await,
+                Err(_) => Resp::err("Unknown operation"),
+            };
+            let mut out = serde_json::to_vec(&resp).unwrap_or_default();
+            out.push(b'\n');
+            let _ = w.write_all(&out).await;
+        });
+    }
+}
+
+fn lookup_user(name: &str) -> Option<u32> {
+    let c = std::ffi::CString::new(name).ok()?;
+    let p = unsafe { libc::getpwnam(c.as_ptr()) };
+    if p.is_null() { None } else { Some(unsafe { (*p).pw_uid }) }
+}
+
+fn lookup_group(name: &str) -> Option<u32> {
+    let c = std::ffi::CString::new(name).ok()?;
+    let g = unsafe { libc::getgrnam(c.as_ptr()) };
+    if g.is_null() { None } else { Some(unsafe { (*g).gr_gid }) }
+}
+
+/// Runs a program with arguments (no shell) and returns stdout.
+async fn run(prog: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new(prog)
+        .args(args)
+        .env("LC_ALL", "C")
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .map_err(|e| format!("{prog}: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let err = err.trim();
+        Err(if err.is_empty() { format!("{prog} failed ({})", out.status) } else { last_lines(err, 5) })
+    }
+}
+
+/// Like `run` but returns (exit code, stdout+stderr) without failing.
+async fn run_code(prog: &str, args: &[&str]) -> (i32, String) {
+    match Command::new(prog)
+        .args(args)
+        .env("LC_ALL", "C")
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+    {
+        Ok(o) => {
+            let mut s = String::from_utf8_lossy(&o.stdout).into_owned();
+            s.push_str(&String::from_utf8_lossy(&o.stderr));
+            (o.status.code().unwrap_or(-1), s)
+        }
+        Err(e) => (-1, e.to_string()),
+    }
+}
+
+fn last_lines(s: &str, n: usize) -> String {
+    let lines: Vec<&str> = s.lines().collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+fn exists(prog: &str) -> bool {
+    ["/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/"]
+        .iter()
+        .any(|d| std::path::Path::new(&format!("{d}{prog}")).exists())
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Family {
+    Debian,
+    Rhel,
+}
+
+fn os_release() -> Vec<(String, String)> {
+    util::read_env_file("/etc/os-release")
+}
+
+fn family() -> Family {
+    let os = os_release();
+    let get = |k: &str| os.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone()).unwrap_or_default();
+    let id = format!("{} {}", get("ID"), get("ID_LIKE"));
+    if id.contains("rhel") || id.contains("fedora") || id.contains("centos") || id.contains("rocky") || id.contains("almalinux") {
+        Family::Rhel
+    } else {
+        Family::Debian
+    }
+}
+
+async fn handle(req: Req) -> Resp {
+    let res = match req {
+        Req::Ping => Ok(json!("pong")),
+        Req::SystemInfo => system_info(),
+        Req::UserCreate { name } => user_create(&name).await,
+        Req::UserDelete { name } => user_delete(&name).await,
+        Req::UserSuspend { name } => user_suspend(&name, true).await,
+        Req::UserUnsuspend { name } => user_suspend(&name, false).await,
+        Req::UserLimits { name, disk_mb, inodes, cpu_pct, ram_mb } => {
+            user_limits(&name, disk_mb, inodes, cpu_pct, ram_mb).await
+        }
+        Req::ServiceList => service_list().await,
+        Req::ServiceAction { unit, action } => service_action(&unit, &action).await,
+        Req::ServiceLogs { unit, lines } => service_logs(&unit, lines).await,
+        Req::FirewallStatus => firewall_status().await,
+        Req::FirewallApply { enabled, tcp, udp, blocked } => firewall_apply(enabled, tcp, udp, blocked).await,
+        Req::UpdatesCheck => updates_check().await,
+        Req::UpdatesApply => updates_apply().await,
+        Req::SetHostname { name } => set_hostname(&name).await,
+        Req::SetPanelPort { port } => set_panel_port(port).await,
+        Req::RestartPanel => {
+            later(1, &["restart", "litepanel.service"]);
+            Ok(Value::Null)
+        }
+        Req::Reboot => {
+            later(2, &["reboot"]);
+            Ok(Value::Null)
+        }
+    };
+    match res {
+        Ok(v) => Resp::ok(v),
+        Err(e) => Resp::err(e),
+    }
+}
+
+/// Runs systemctl after a short delay so the reply reaches the panel first.
+fn later(secs: u64, args: &'static [&'static str]) {
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+        let _ = run("systemctl", args).await;
+    });
+}
+
+fn system_info() -> Result<Value, String> {
+    let os = os_release();
+    let get = |k: &str| os.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone()).unwrap_or_default();
+    Ok(json!({
+        "os": get("PRETTY_NAME"),
+        "id": get("ID"),
+        "version": get("VERSION_ID"),
+        "family": if family() == Family::Rhel { "rhel" } else { "debian" },
+    }))
+}
+
+// ---------- Linux accounts ----------
+
+async fn managed(name: &str) -> Result<(), String> {
+    if !util::valid_username(name) {
+        return Err("Invalid username".into());
+    }
+    let groups = run("id", &["-nG", name]).await.map_err(|_| "No such system user".to_string())?;
+    if groups.split_whitespace().any(|g| g == USERS_GROUP) {
+        Ok(())
+    } else {
+        Err("This system user is not managed by litePanel".into())
+    }
+}
+
+async fn user_create(name: &str) -> Result<Value, String> {
+    if !util::valid_username(name) {
+        return Err("Invalid username".into());
+    }
+    if lookup_user(name).is_some() {
+        return Err("A system user with this name already exists".into());
+    }
+    if lookup_group(USERS_GROUP).is_none() {
+        run("groupadd", &["--system", USERS_GROUP]).await?;
+    }
+    let home = format!("/home/{name}");
+    run("useradd", &["-m", "-U", "-G", USERS_GROUP, "-s", "/usr/sbin/nologin", "-d", &home, name]).await?;
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o711)).ok();
+    Ok(json!({ "uid": lookup_user(name), "home": home }))
+}
+
+async fn user_delete(name: &str) -> Result<Value, String> {
+    managed(name).await?;
+    let uid = lookup_user(name);
+    let _ = run("pkill", &["-KILL", "-u", name]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    run("userdel", &["-r", name]).await.or_else(|e| {
+        // userdel returns 12 when the mail spool is missing; the user is gone anyway.
+        if lookup_user(name).is_none() { Ok(String::new()) } else { Err(e) }
+    })?;
+    if let Some(uid) = uid {
+        let _ = std::fs::remove_dir_all(format!("/etc/systemd/system/user-{uid}.slice.d"));
+        let _ = run("systemctl", &["daemon-reload"]).await;
+    }
+    Ok(Value::Null)
+}
+
+async fn user_suspend(name: &str, suspend: bool) -> Result<Value, String> {
+    managed(name).await?;
+    if suspend {
+        run("usermod", &["-L", "-e", "1", name]).await?;
+        let _ = run("pkill", &["-KILL", "-u", name]).await;
+    } else {
+        run("usermod", &["-U", "-e", "", name]).await.or_else(|e| {
+            // usermod -U refuses when there is no password at all; that is fine.
+            if e.contains("password") { Ok(String::new()) } else { Err(e) }
+        })?;
+        run("usermod", &["-e", "", name]).await?;
+    }
+    Ok(Value::Null)
+}
+
+async fn user_limits(name: &str, disk_mb: u64, inodes: u64, cpu_pct: u32, ram_mb: u64) -> Result<Value, String> {
+    managed(name).await?;
+    let uid = lookup_user(name).ok_or("No such system user")?;
+    // CPU and RAM through a systemd drop-in on the user's slice (cgroups v2).
+    let dir = format!("/etc/systemd/system/user-{uid}.slice.d");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let cpu = if cpu_pct == 0 { String::new() } else { format!("{cpu_pct}%") };
+    let ram = if ram_mb == 0 { "infinity".to_string() } else { format!("{ram_mb}M") };
+    std::fs::write(
+        format!("{dir}/50-litepanel.conf"),
+        format!("# Managed by litePanel\n[Slice]\nCPUQuota={cpu}\nMemoryMax={ram}\nTasksMax=512\n"),
+    )
+    .map_err(|e| e.to_string())?;
+    run("systemctl", &["daemon-reload"]).await?;
+
+    // Disk quota, only when the filesystem has quotas turned on.
+    let mut warning = None;
+    if exists("setquota") {
+        let blocks = (disk_mb * 1024).to_string();
+        let ino = inodes.to_string();
+        if let Err(e) = run("setquota", &["-u", name, &blocks, &blocks, &ino, &ino, "-a"]).await {
+            warning = Some(format!("Disk quota not applied: {e}"));
+        }
+    } else if disk_mb > 0 || inodes > 0 {
+        warning = Some("Disk quota not applied: quota tools are not installed".into());
+    }
+    Ok(json!({ "warning": warning }))
+}
+
+// ---------- systemd services ----------
+
+async fn service_list() -> Result<Value, String> {
+    let units = run("systemctl", &["list-units", "--type=service", "--all", "--no-legend", "--plain", "--no-pager"]).await?;
+    let files = run("systemctl", &["list-unit-files", "--type=service", "--no-legend", "--no-pager"]).await.unwrap_or_default();
+    let enabled: std::collections::HashMap<&str, &str> = files
+        .lines()
+        .filter_map(|l| {
+            let mut p = l.split_whitespace();
+            Some((p.next()?, p.next()?))
+        })
+        .collect();
+    let mut list = Vec::new();
+    for l in units.lines() {
+        let p: Vec<&str> = l.split_whitespace().collect();
+        if p.len() < 4 || p[1] == "not-found" {
+            continue;
+        }
+        list.push(json!({
+            "unit": p[0],
+            "active": p[2],
+            "sub": p[3],
+            "description": p[4..].join(" "),
+            "enabled": enabled.get(p[0]).copied().unwrap_or(""),
+        }));
+    }
+    Ok(Value::Array(list))
+}
+
+async fn service_action(unit: &str, action: &str) -> Result<Value, String> {
+    if !util::valid_unit(unit) {
+        return Err("Invalid service name".into());
+    }
+    if !["start", "stop", "restart", "reload", "enable", "disable"].contains(&action) {
+        return Err("Invalid action".into());
+    }
+    let own = unit.starts_with("litepanel");
+    if own && ["stop", "disable"].contains(&action) {
+        return Err("litePanel services cannot be stopped from the panel".into());
+    }
+    if own && action == "restart" {
+        // Restarting ourselves from inside a request: reply first.
+        later(1, if unit == "litepanel-agent.service" { &["restart", "litepanel-agent.service"] } else { &["restart", "litepanel.service"] });
+        return Ok(Value::Null);
+    }
+    run("systemctl", &[action, unit]).await?;
+    Ok(Value::Null)
+}
+
+async fn service_logs(unit: &str, lines: u32) -> Result<Value, String> {
+    if !util::valid_unit(unit) {
+        return Err("Invalid service name".into());
+    }
+    let n = lines.clamp(10, 2000).to_string();
+    let out = run("journalctl", &["-u", unit, "-n", &n, "--no-pager", "-o", "short-iso"]).await?;
+    Ok(json!(out))
+}
+
+// ---------- firewall (nftables) ----------
+
+async fn other_firewall() -> Option<&'static str> {
+    if exists("ufw") {
+        if let Ok(s) = run("ufw", &["status"]).await {
+            if s.contains("Status: active") {
+                return Some("ufw");
+            }
+        }
+    }
+    if run("systemctl", &["is-active", "--quiet", "firewalld"]).await.is_ok() {
+        return Some("firewalld");
+    }
+    None
+}
+
+async fn ssh_ports() -> Vec<u16> {
+    let mut ports: Vec<u16> = run("sshd", &["-T"])
+        .await
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("port ").and_then(|p| p.trim().parse().ok()))
+        .collect();
+    if ports.is_empty() {
+        ports.push(22);
+    }
+    ports
+}
+
+async fn firewall_status() -> Result<Value, String> {
+    let active = run("nft", &["list", "table", "inet", "litepanel"]).await.is_ok();
+    let mut always = ssh_ports().await;
+    always.push(util::panel_port());
+    Ok(json!({
+        "nft": exists("nft"),
+        "active": active,
+        "other": other_firewall().await,
+        "always_open": always,
+    }))
+}
+
+async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String>) -> Result<Value, String> {
+    if !exists("nft") {
+        return Err("nftables is not installed".into());
+    }
+    if enabled {
+        if let Some(o) = other_firewall().await {
+            return Err(format!("{o} is active. Turn it off before using the litePanel firewall."));
+        }
+    }
+    let mut v4 = Vec::new();
+    let mut v6 = Vec::new();
+    for ip in &blocked {
+        if !util::valid_ip(ip) {
+            return Err(format!("Invalid IP address: {ip}"));
+        }
+        if ip.starts_with("127.") || ip == "::1" {
+            return Err("Localhost cannot be blocked".into());
+        }
+        if ip.contains(':') { v6.push(ip.as_str()) } else { v4.push(ip.as_str()) }
+    }
+    let mut tcp_ports = tcp;
+    tcp_ports.extend(ssh_ports().await);
+    tcp_ports.push(util::panel_port());
+    tcp_ports.sort_unstable();
+    tcp_ports.dedup();
+    let mut udp_ports = udp;
+    udp_ports.sort_unstable();
+    udp_ports.dedup();
+
+    let join = |v: &[u16]| v.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
+    let set = |name: &str, ty: &str, items: &[&str]| {
+        let mut s = format!("  set {name} {{\n    type {ty}\n    flags interval\n");
+        if !items.is_empty() {
+            s.push_str(&format!("    elements = {{ {} }}\n", items.join(", ")));
+        }
+        s.push_str("  }\n");
+        s
+    };
+    let mut rules = String::from("table inet litepanel\ndelete table inet litepanel\n");
+    if enabled {
+        rules.push_str("table inet litepanel {\n");
+        rules.push_str(&set("blocked4", "ipv4_addr", &v4));
+        rules.push_str(&set("blocked6", "ipv6_addr", &v6));
+        rules.push_str("  chain input {\n    type filter hook input priority filter; policy drop;\n");
+        rules.push_str("    iif lo accept\n    ip saddr @blocked4 drop\n    ip6 saddr @blocked6 drop\n");
+        rules.push_str("    ct state established,related accept\n    ct state invalid drop\n");
+        rules.push_str("    meta l4proto { icmp, ipv6-icmp } accept\n");
+        // Container and VM bridges need DHCP and DNS from the host.
+        for br in ["incusbr*", "lxdbr*", "docker*", "virbr*", "br-*"] {
+            rules.push_str(&format!("    iifname \"{br}\" accept\n"));
+        }
+        rules.push_str(&format!("    tcp dport {{ {} }} accept\n", join(&tcp_ports)));
+        if !udp_ports.is_empty() {
+            rules.push_str(&format!("    udp dport {{ {} }} accept\n", join(&udp_ports)));
+        }
+        rules.push_str("  }\n}\n");
+    }
+
+    // Check first, then apply atomically, then save for boot.
+    nft_stdin(&["-c", "-f", "-"], &rules).await?;
+    nft_stdin(&["-f", "-"], &rules).await?;
+    std::fs::write(FW_FILE, &rules).map_err(|e| e.to_string())?;
+    if enabled {
+        let _ = run("systemctl", &["enable", "litepanel-firewall.service"]).await;
+    } else {
+        let _ = run("systemctl", &["disable", "litepanel-firewall.service"]).await;
+    }
+    Ok(json!({ "tcp": tcp_ports, "udp": udp_ports }))
+}
+
+async fn nft_stdin(args: &[&str], input: &str) -> Result<(), String> {
+    let mut child = Command::new("nft")
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(input.as_bytes()).await.map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().await.map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("nft: {}", last_lines(String::from_utf8_lossy(&out.stderr).trim(), 4)))
+    }
+}
+
+// ---------- updates ----------
+
+fn reboot_required_debian() -> bool {
+    std::path::Path::new("/var/run/reboot-required").exists()
+}
+
+async fn reboot_required() -> bool {
+    match family() {
+        Family::Debian => reboot_required_debian(),
+        Family::Rhel => exists("needs-restarting") && run_code("needs-restarting", &["-r"]).await.0 == 1,
+    }
+}
+
+async fn updates_check() -> Result<Value, String> {
+    let mut list = Vec::new();
+    match family() {
+        Family::Debian => {
+            run("apt-get", &["update", "-qq"]).await?;
+            let out = run("apt", &["list", "--upgradable"]).await.unwrap_or_default();
+            for l in out.lines() {
+                // name/suite version arch [upgradable from: old]
+                let Some((name, rest)) = l.split_once('/') else { continue };
+                let p: Vec<&str> = rest.split_whitespace().collect();
+                if p.len() < 2 {
+                    continue;
+                }
+                let from = l.rsplit("from: ").next().filter(|_| l.contains("from: ")).map(|s| s.trim_end_matches(']'));
+                list.push(json!({ "name": name, "version": p[1], "from": from }));
+            }
+        }
+        Family::Rhel => {
+            let (code, out) = run_code("dnf", &["-q", "check-update"]).await;
+            if code != 0 && code != 100 {
+                return Err(last_lines(&out, 5));
+            }
+            for l in out.lines() {
+                if l.starts_with("Obsoleting") || l.starts_with("Security:") {
+                    break;
+                }
+                let p: Vec<&str> = l.split_whitespace().collect();
+                if p.len() == 3 && p[0].contains('.') {
+                    list.push(json!({ "name": p[0], "version": p[1], "from": Value::Null }));
+                }
+            }
+        }
+    }
+    Ok(json!({ "packages": list, "reboot_required": reboot_required().await, "checked_at": util::now() }))
+}
+
+async fn updates_apply() -> Result<Value, String> {
+    let (code, out) = match family() {
+        Family::Debian => {
+            run_code(
+                "apt-get",
+                &["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"],
+            )
+            .await
+        }
+        Family::Rhel => run_code("dnf", &["-y", "upgrade"]).await,
+    };
+    if code != 0 {
+        return Err(last_lines(&out, 8));
+    }
+    Ok(json!({ "log": last_lines(&out, 40), "reboot_required": reboot_required().await }))
+}
+
+// ---------- panel settings ----------
+
+async fn set_hostname(name: &str) -> Result<Value, String> {
+    if !util::valid_hostname(name) {
+        return Err("Invalid hostname".into());
+    }
+    run("hostnamectl", &["set-hostname", name]).await?;
+    Ok(Value::Null)
+}
+
+async fn set_panel_port(port: u16) -> Result<Value, String> {
+    if port < 1024 || ssh_ports().await.contains(&port) {
+        return Err("Pick a port between 1024 and 65535 that SSH does not use".into());
+    }
+    if port != util::panel_port() && std::net::TcpListener::bind(("0.0.0.0", port)).is_err() {
+        return Err("This port is already in use".into());
+    }
+    let mut lines: Vec<String> = std::fs::read_to_string(ENV_FILE)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("LP_PORT="))
+        .map(String::from)
+        .collect();
+    lines.push(format!("LP_PORT={port}"));
+    std::fs::write(ENV_FILE, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    // Keep the port reachable through ufw or firewalld when they are in charge.
+    match other_firewall().await {
+        Some("ufw") => {
+            let _ = run("ufw", &["allow", &format!("{port}/tcp")]).await;
+        }
+        Some("firewalld") => {
+            let _ = run("firewall-cmd", &["--permanent", &format!("--add-port={port}/tcp")]).await;
+            let _ = run("firewall-cmd", &["--reload"]).await;
+        }
+        _ => {}
+    }
+    Ok(Value::Null)
+}

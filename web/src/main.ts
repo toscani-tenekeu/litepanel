@@ -1,0 +1,36 @@
+import { createApp } from 'vue'
+import { createRouter, createWebHistory } from 'vue-router'
+import App from './App.vue'
+import { session, loadSession } from './api'
+import './style.css'
+
+
+const routes = [
+  { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
+  { path: '/', component: () => import('./views/Dashboard.vue') },
+  { path: '/accounts', component: () => import('./views/Accounts.vue'), meta: { roles: ['admin', 'reseller'] } },
+  { path: '/accounts/:id', component: () => import('./views/AccountDetail.vue'), meta: { roles: ['admin', 'reseller'] } },
+  { path: '/packages', component: () => import('./views/Packages.vue'), meta: { roles: ['admin', 'reseller'] } },
+  { path: '/domains', component: () => import('./views/Domains.vue') },
+  { path: '/services', component: () => import('./views/Services.vue'), meta: { roles: ['admin'] } },
+  { path: '/firewall', component: () => import('./views/Firewall.vue'), meta: { roles: ['admin'] } },
+  { path: '/updates', component: () => import('./views/Updates.vue'), meta: { roles: ['admin'] } },
+  { path: '/tasks', component: () => import('./views/Tasks.vue'), meta: { roles: ['admin'] } },
+  { path: '/settings', component: () => import('./views/Settings.vue'), meta: { roles: ['admin'] } },
+  { path: '/audit', component: () => import('./views/Audit.vue') },
+  { path: '/security', component: () => import('./views/Security.vue') },
+  { path: '/:rest(.*)', redirect: '/' },
+]
+
+const router = createRouter({ history: createWebHistory(), routes })
+
+router.beforeEach(async (to) => {
+  if (!session.loaded) await loadSession()
+  if (to.meta.public) return session.user && to.path === '/login' ? '/' : true
+  if (!session.user) return '/login'
+  const roles = to.meta.roles as string[] | undefined
+  if (roles && !roles.includes(session.user.role)) return '/'
+  return true
+})
+
+createApp(App).use(router).mount('#app')
