@@ -328,16 +328,42 @@ pub async fn updates_check(State(app): State<App>, auth: Auth) -> Res {
     Ok(Json(json!({ "task": id })))
 }
 
-pub async fn updates_apply(State(app): State<App>, auth: Auth) -> Res {
+#[derive(Deserialize)]
+pub struct ApplyBody {
+    packages: Vec<String>,
+    #[serde(default)]
+    confirm_risky: bool,
+}
+
+pub async fn updates_apply(State(app): State<App>, auth: Auth, Json(b): Json<ApplyBody>) -> Res {
     auth.require_admin()?;
+    if b.packages.is_empty() {
+        return Err(bad("Select at least one update"));
+    }
+    // Only updates from the last check, and risky ones only when confirmed.
+    let last = db::setting(&app.db.get(), "updates_last").and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+    let known = last["packages"].as_array().cloned().unwrap_or_default();
+    let mut risky = Vec::new();
+    for name in &b.packages {
+        let p = known.iter().find(|p| p["name"].as_str() == Some(name.as_str())).ok_or_else(|| bad(format!("{name} is not in the last check. Check for updates again.")))?;
+        if !p["risk"].is_null() {
+            risky.push(name.clone());
+        }
+    }
+    if !risky.is_empty() && !b.confirm_risky {
+        return Err(bad(format!("These updates need your confirmation: {}", risky.join(", "))));
+    }
     let db = app.db.clone();
-    let id = tasks::spawn(&app.db, "updates", "Install updates", &auth.user.username, async move {
-        let v = proto::call(&Req::UpdatesApply, Duration::from_secs(3600)).await?;
+    let n = b.packages.len();
+    let packages = b.packages.clone();
+    let id = tasks::spawn(&app.db, "updates", &format!("Install {n} update{}", if n == 1 { "" } else { "s" }), &auth.user.username, async move {
+        let v = proto::call(&Req::UpdatesApply { packages }, Duration::from_secs(3600)).await?;
         let log = v["log"].as_str().unwrap_or("").to_string();
         let summary = check_job(db).await.unwrap_or_default();
         Ok(format!("{log}\n\n{summary}"))
     })?;
-    auth.audit(&app.db, "updates_apply", "");
+    let target = if risky.is_empty() { format!("{n} safe") } else { format!("{n}, including risky: {}", risky.join(" ")) };
+    auth.audit(&app.db, "updates_apply", &target);
     Ok(Json(json!({ "task": id })))
 }
 
