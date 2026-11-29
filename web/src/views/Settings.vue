@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { get, put, post, del, attempt, confirmAction, date } from '../api'
+
+const s = ref<any>(null)
+const hostname = ref('')
+const port = ref(0)
+const domain = ref('')
+const email = ref('')
+const task = ref<any>(null)
+
+async function load() {
+  s.value = await get('/settings')
+  hostname.value = s.value.hostname
+  port.value = s.value.port
+  domain.value = s.value.tls.domain || ''
+  email.value = s.value.tls.email || ''
+}
+onMounted(load)
+
+const saveHost = () => attempt(() => put('/settings', { hostname: hostname.value }), 'Hostname changed')
+
+async function savePort() {
+  if (!(await confirmAction('Change panel port', `The panel restarts on port ${port.value}. Make sure this port is reachable before you continue.`, 'Change port'))) return
+  if (await attempt(() => post('/settings/port', { port: port.value }))) {
+    const url = `${location.protocol}//${location.hostname}:${port.value}/`
+    setTimeout(() => (location.href = url), 2500)
+  }
+}
+
+async function follow(id: number) {
+  task.value = await get(`/tasks/${id}`)
+  if (task.value.status === 'running') setTimeout(() => follow(id), 2000)
+  else if (task.value.status === 'done') setTimeout(() => (location.href = `https://${domain.value}:${s.value.port}/`), 3000)
+}
+
+async function enableTls() {
+  let r: any
+  if (await attempt(async () => (r = await post('/settings/tls', { domain: domain.value, email: email.value })))) follow(r.task)
+}
+
+async function disableTls() {
+  if (!(await confirmAction('Turn off HTTPS', 'The panel restarts on plain HTTP.', 'Turn off'))) return
+  if (await attempt(() => del('/settings/tls'))) setTimeout(() => (location.href = `http://${location.hostname}:${s.value.port}/`), 2500)
+}
+</script>
+
+<template>
+  <div class="page-head"><div><h1>Settings</h1><p>litePanel {{ s?.version }}</p></div></div>
+  <div v-if="s" class="grid g2">
+    <form class="card form" @submit.prevent="saveHost">
+      <h2>Server hostname</h2>
+      <label class="field"><span>Hostname</span><input v-model="hostname" required /><small>For example server1.example.com.</small></label>
+      <div><button class="btn primary">Save</button></div>
+    </form>
+
+    <form class="card form" @submit.prevent="savePort">
+      <h2>Panel port</h2>
+      <label class="field"><span>Port</span><input v-model.number="port" type="number" min="1024" max="65535" required />
+        <small>The firewall and ufw/firewalld are updated for you.</small></label>
+      <div><button class="btn primary" :disabled="port === s.port">Change port</button></div>
+    </form>
+
+    <form class="card form" @submit.prevent="enableTls" style="grid-column: 1 / -1">
+      <div class="spread">
+        <h2 style="margin: 0">HTTPS for the panel</h2>
+        <span class="badge" :class="s.tls.active ? 'ok' : ''">{{ s.tls.active ? 'On' : 'Off' }}</span>
+      </div>
+      <p class="muted" style="margin: 0">A free Let's Encrypt certificate. The domain must point to this server and port 80 must be free and reachable while it is issued. It renews by itself.</p>
+      <div class="form cols">
+        <label class="field"><span>Domain</span><input v-model="domain" placeholder="panel.example.com" required /></label>
+        <label class="field"><span>Email (optional)</span><input v-model="email" type="email" placeholder="For expiry notices" /></label>
+      </div>
+      <div v-if="s.tls.issued_at" class="muted small">Certificate for {{ s.tls.domain }} issued {{ date(s.tls.issued_at) }}.</div>
+      <div v-if="task?.status === 'running'" class="note row"><span class="spin" />Getting the certificate...</div>
+      <div v-else-if="task?.status === 'failed'" class="note bad">{{ task.log }}</div>
+      <div v-else-if="task?.status === 'done'" class="note ok">{{ task.log }}</div>
+      <div class="row">
+        <button class="btn primary" :disabled="task?.status === 'running'">{{ s.tls.enabled ? 'Get a new certificate' : 'Turn on HTTPS' }}</button>
+        <button v-if="s.tls.enabled" type="button" class="btn" @click="disableTls">Turn off HTTPS</button>
+      </div>
+    </form>
+  </div>
+</template>

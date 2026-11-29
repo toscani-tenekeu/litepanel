@@ -1,0 +1,441 @@
+//! Sign-in, sessions, 2FA, API tokens and "log in as".
+
+use super::*;
+use crate::util::{hex, now, random_bytes, sha256_hex};
+use argon2::password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier};
+use argon2::Argon2;
+use axum::extract::{Path, State};
+use axum::http::header::SET_COOKIE;
+use serde::Deserialize;
+
+// ---------- passwords ----------
+
+pub fn hash_password(pw: &str) -> Result<String, String> {
+    Argon2::default().hash_password(pw.as_bytes()).map(|h| h.to_string()).map_err(|e| e.to_string())
+}
+
+pub fn verify_password(pw: &str, hash: &str) -> bool {
+    match PasswordHash::new(hash) {
+        Ok(h) => Argon2::default().verify_password(pw.as_bytes(), &h).is_ok(),
+        Err(_) => false,
+    }
+}
+
+pub async fn hash_async(pw: String) -> Result<String, ApiError> {
+    tokio::task::spawn_blocking(move || hash_password(&pw))
+        .await
+        .map_err(|_| bad("Hashing failed"))?
+        .map_err(bad)
+}
+
+async fn verify_async(pw: String, hash: String) -> bool {
+    tokio::task::spawn_blocking(move || verify_password(&pw, &hash)).await.unwrap_or(false)
+}
+
+pub fn check_password_strength(pw: &str) -> Result<(), ApiError> {
+    if pw.len() < 10 {
+        return Err(bad("Passwords need at least 10 characters"));
+    }
+    if pw.len() > 200 {
+        return Err(bad("Password is too long"));
+    }
+    Ok(())
+}
+
+// A real hash of a random password, so unknown usernames take as long as known ones.
+static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+// ---------- TOTP (RFC 6238) ----------
+
+const B32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+fn base32(data: &[u8]) -> String {
+    let mut out = String::new();
+    let (mut buf, mut bits) = (0u32, 0);
+    for &b in data {
+        buf = (buf << 8) | b as u32;
+        bits += 8;
+        while bits >= 5 {
+            out.push(B32[((buf >> (bits - 5)) & 31) as usize] as char);
+            bits -= 5;
+        }
+    }
+    if bits > 0 {
+        out.push(B32[((buf << (5 - bits)) & 31) as usize] as char);
+    }
+    out
+}
+
+fn unbase32(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let (mut buf, mut bits) = (0u32, 0);
+    for c in s.bytes().filter(|c| *c != b'=') {
+        let v = B32.iter().position(|x| *x == c.to_ascii_uppercase())? as u32;
+        buf = (buf << 5) | v;
+        bits += 5;
+        if bits >= 8 {
+            out.push((buf >> (bits - 8)) as u8);
+            bits -= 8;
+        }
+    }
+    Some(out)
+}
+
+fn hotp(key: &[u8], counter: u64) -> u32 {
+    use hmac::{KeyInit, Mac};
+    let mut mac = hmac::Hmac::<sha1::Sha1>::new_from_slice(key).expect("hmac key");
+    mac.update(&counter.to_be_bytes());
+    let h = mac.finalize().into_bytes();
+    let o = (h[19] & 0xf) as usize;
+    let bin = ((h[o] as u32 & 0x7f) << 24) | ((h[o + 1] as u32) << 16) | ((h[o + 2] as u32) << 8) | h[o + 3] as u32;
+    bin % 1_000_000
+}
+
+pub fn totp_ok(secret: &str, code: &str) -> bool {
+    let code = code.trim().replace(' ', "");
+    let Ok(code) = code.parse::<u32>() else { return false };
+    let Some(key) = unbase32(secret) else { return false };
+    let step = (now() / 30) as u64;
+    [step - 1, step, step + 1].iter().any(|s| hotp(&key, *s) == code)
+}
+
+fn qr_svg(text: &str) -> String {
+    use qrcodegen::{QrCode, QrCodeEcc};
+    let Ok(qr) = QrCode::encode_text(text, QrCodeEcc::Medium) else { return String::new() };
+    let size = qr.size();
+    let border = 2;
+    let dim = size + border * 2;
+    let mut path = String::new();
+    for y in 0..size {
+        for x in 0..size {
+            if qr.get_module(x, y) {
+                path.push_str(&format!("M{},{}h1v1h-1z", x + border, y + border));
+            }
+        }
+    }
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {dim} {dim}\" shape-rendering=\"crispEdges\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path d=\"{path}\" fill=\"#000\"/></svg>"
+    )
+}
+
+// ---------- sessions ----------
+
+fn session_cookie(app: &App, token: &str, max_age: i64) -> HeaderValue {
+    let secure = if app.tls { "; Secure" } else { "" };
+    HeaderValue::from_str(&format!(
+        "{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
+    ))
+    .unwrap()
+}
+
+fn new_session(app: &App, user_id: i64, impersonator: Option<i64>, ip: &str, ua: &str) -> Result<HeaderValue, ApiError> {
+    let token = hex(&random_bytes::<32>());
+    let t = now();
+    app.db.get().execute(
+        "INSERT INTO sessions (token_hash, user_id, impersonator_id, ip, user_agent, created_at, last_seen) VALUES (?1,?2,?3,?4,?5,?6,?6)",
+        params![sha256_hex(token.as_bytes()), user_id, impersonator, ip, ua.chars().take(200).collect::<String>(), t],
+    )?;
+    Ok(session_cookie(app, &token, 30 * 24 * 3600))
+}
+
+fn with_cookie(body: Value, cookie: HeaderValue) -> Response {
+    let mut res = Json(body).into_response();
+    res.headers_mut().insert(SET_COOKIE, cookie);
+    res
+}
+
+/// Counts failed sign-ins; returns true when the key is locked.
+fn limited(app: &App, key: &str, fail: bool) -> bool {
+    const MAX: u32 = 10;
+    const WINDOW: i64 = 15 * 60;
+    let mut m = app.limiter.lock().unwrap_or_else(|e| e.into_inner());
+    let t = now();
+    let e = m.entry(key.to_string()).or_insert((0, t));
+    if t - e.1 > WINDOW {
+        *e = (0, t);
+    }
+    if fail {
+        e.0 += 1;
+    }
+    e.0 >= MAX
+}
+
+#[derive(Deserialize)]
+pub struct LoginBody {
+    username: String,
+    password: String,
+    #[serde(default)]
+    code: Option<String>,
+}
+
+pub async fn login(State(app): State<App>, c: Client, Json(b): Json<LoginBody>) -> Result<Response, ApiError> {
+    let (ip, ua) = (c.ip, c.ua);
+    let username = b.username.trim().to_lowercase();
+    let ip_key = format!("ip:{ip}");
+    let user_key = format!("user:{username}");
+    let too_many = || ApiError(StatusCode::TOO_MANY_REQUESTS, "Too many failed attempts. Try again in 15 minutes.".into());
+    if limited(&app, &ip_key, false) || limited(&app, &user_key, false) {
+        return Err(too_many());
+    }
+
+    let row: Option<(i64, String, String, Option<String>, bool)> = app.db.get().query_row(
+        "SELECT id, password_hash, status, totp_secret, totp_enabled FROM users WHERE username = ?1",
+        [&username],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)? != 0)),
+    ).optional()?;
+
+    let dummy = DUMMY.get_or_init(|| hash_password(&crate::util::random_password(16)).unwrap_or_default()).clone();
+    let hash = row.as_ref().map(|r| r.1.clone()).unwrap_or(dummy);
+    let good = verify_async(b.password.clone(), hash).await && row.is_some();
+    let fail = |app: &App| {
+        limited(app, &ip_key, true);
+        limited(app, &user_key, true);
+        ApiError(StatusCode::UNAUTHORIZED, "Wrong username or password".into())
+    };
+    if !good {
+        return Err(fail(&app));
+    }
+    let (id, _, status, secret, totp) = row.unwrap();
+    if status != "active" {
+        return Err(ApiError(StatusCode::FORBIDDEN, "This account is suspended".into()));
+    }
+    if totp {
+        match b.code.as_deref().filter(|c| !c.trim().is_empty()) {
+            None => return Ok(Json(json!({ "need_code": true })).into_response()),
+            Some(code) => {
+                if !totp_ok(secret.as_deref().unwrap_or(""), code) {
+                    limited(&app, &ip_key, true);
+                    limited(&app, &user_key, true);
+                    return Err(ApiError(StatusCode::UNAUTHORIZED, "Wrong 2FA code".into()));
+                }
+            }
+        }
+    }
+    app.limiter.lock().unwrap_or_else(|e| e.into_inner()).remove(&user_key);
+    let cookie = new_session(&app, id, None, &ip, &ua)?;
+    let user = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
+    let auth = Auth { user: user.clone(), impersonator: None, session_id: None, ip };
+    auth.audit(&app.db, "login", "");
+    Ok(with_cookie(json!({ "user": user }), cookie))
+}
+
+pub async fn logout(State(app): State<App>, auth: Auth) -> Result<Response, ApiError> {
+    if let Some(sid) = auth.session_id {
+        app.db.get().execute("DELETE FROM sessions WHERE id = ?1", [sid])?;
+    }
+    Ok(with_cookie(json!({ "ok": true }), session_cookie(&app, "", 0)))
+}
+
+pub async fn me(State(app): State<App>, auth: Auth) -> Res {
+    let conn = app.db.get();
+    let package = match auth.user.package_id {
+        Some(p) => accounts::package_json(&conn, p)?,
+        None => Value::Null,
+    };
+    let os = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    Ok(Json(json!({
+        "user": auth.user,
+        "package": package,
+        "impersonator": auth.impersonator.as_ref().map(|u| json!({ "id": u.id, "username": u.username, "role": u.role })),
+        "hostname": os.trim(),
+        "version": VERSION,
+    })))
+}
+
+pub async fn login_as(State(app): State<App>, auth: Auth, c: Client, Path(id): Path<i64>) -> Result<Response, ApiError> {
+    if auth.impersonator.is_some() {
+        return Err(bad("Return to your own account first"));
+    }
+    let target = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
+    if !auth.can_manage(&target) || target.id == auth.user.id {
+        return Err(forbidden());
+    }
+    let ua = c.ua;
+    if let Some(sid) = auth.session_id {
+        app.db.get().execute("DELETE FROM sessions WHERE id = ?1", [sid])?;
+    }
+    let cookie = new_session(&app, target.id, Some(auth.user.id), &auth.ip, &ua)?;
+    auth.audit(&app.db, "login_as", &target.username);
+    Ok(with_cookie(json!({ "ok": true }), cookie))
+}
+
+pub async fn return_to_self(State(app): State<App>, auth: Auth, c: Client) -> Result<Response, ApiError> {
+    let Some(orig) = auth.impersonator.clone() else { return Err(bad("You are using your own account")) };
+    let ua = c.ua;
+    if let Some(sid) = auth.session_id {
+        app.db.get().execute("DELETE FROM sessions WHERE id = ?1", [sid])?;
+    }
+    let cookie = new_session(&app, orig.id, None, &auth.ip, &ua)?;
+    Ok(with_cookie(json!({ "ok": true }), cookie))
+}
+
+#[derive(Deserialize)]
+pub struct PasswordBody {
+    current: String,
+    new: String,
+}
+
+pub async fn change_password(State(app): State<App>, auth: Auth, Json(b): Json<PasswordBody>) -> Res {
+    if auth.impersonator.is_some() {
+        return Err(bad("Change this password from the account page instead"));
+    }
+    check_password_strength(&b.new)?;
+    let hash: String = app.db.get().query_row("SELECT password_hash FROM users WHERE id = ?1", [auth.user.id], |r| r.get(0))?;
+    if !verify_async(b.current, hash).await {
+        return Err(bad("The current password is wrong"));
+    }
+    let h = hash_async(b.new).await?;
+    let conn = app.db.get();
+    conn.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![h, auth.user.id])?;
+    // Sign out everywhere else.
+    conn.execute("DELETE FROM sessions WHERE user_id = ?1 AND id != ?2", params![auth.user.id, auth.session_id.unwrap_or(0)])?;
+    drop(conn);
+    auth.audit(&app.db, "password_change", &auth.user.username);
+    ok()
+}
+
+#[derive(Deserialize)]
+pub struct EmailBody {
+    email: String,
+}
+
+pub async fn change_email(State(app): State<App>, auth: Auth, Json(b): Json<EmailBody>) -> Res {
+    let email = b.email.trim();
+    if !email.is_empty() && (!email.contains('@') || email.len() > 200) {
+        return Err(bad("Invalid email address"));
+    }
+    app.db.get().execute("UPDATE users SET email = ?1 WHERE id = ?2", params![email, auth.user.id])?;
+    ok()
+}
+
+pub async fn totp_setup(State(app): State<App>, auth: Auth) -> Res {
+    if auth.user.totp_enabled {
+        return Err(bad("2FA is already on"));
+    }
+    let secret = base32(&random_bytes::<20>());
+    app.db.get().execute("UPDATE users SET totp_secret = ?1 WHERE id = ?2", params![secret, auth.user.id])?;
+    let uri = format!("otpauth://totp/litePanel:{}?secret={secret}&issuer=litePanel", auth.user.username);
+    Ok(Json(json!({ "secret": secret, "uri": uri, "svg": qr_svg(&uri) })))
+}
+
+#[derive(Deserialize)]
+pub struct CodeBody {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    password: String,
+}
+
+pub async fn totp_enable(State(app): State<App>, auth: Auth, Json(b): Json<CodeBody>) -> Res {
+    let secret: Option<String> = app.db.get().query_row("SELECT totp_secret FROM users WHERE id = ?1", [auth.user.id], |r| r.get(0))?;
+    if !totp_ok(secret.as_deref().unwrap_or(""), &b.code) {
+        return Err(bad("Wrong code. Check the time on your phone and try again."));
+    }
+    app.db.get().execute("UPDATE users SET totp_enabled = 1 WHERE id = ?1", [auth.user.id])?;
+    auth.audit(&app.db, "2fa_on", &auth.user.username);
+    ok()
+}
+
+pub async fn totp_disable(State(app): State<App>, auth: Auth, Json(b): Json<CodeBody>) -> Res {
+    let hash: String = app.db.get().query_row("SELECT password_hash FROM users WHERE id = ?1", [auth.user.id], |r| r.get(0))?;
+    if !verify_async(b.password, hash).await {
+        return Err(bad("The password is wrong"));
+    }
+    app.db.get().execute("UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?1", [auth.user.id])?;
+    auth.audit(&app.db, "2fa_off", &auth.user.username);
+    ok()
+}
+
+pub async fn sessions(State(app): State<App>, auth: Auth) -> Res {
+    let conn = app.db.get();
+    let mut st = conn.prepare(
+        "SELECT id, ip, user_agent, created_at, last_seen FROM sessions WHERE user_id = ?1 AND impersonator_id IS NULL ORDER BY last_seen DESC",
+    )?;
+    let rows = st
+        .query_map([auth.user.id], |r| {
+            let id: i64 = r.get(0)?;
+            Ok(json!({ "id": id, "ip": r.get::<_, String>(1)?, "user_agent": r.get::<_, String>(2)?,
+                "created_at": r.get::<_, i64>(3)?, "last_seen": r.get::<_, i64>(4)?, "current": Some(id) == auth.session_id }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(Value::Array(rows)))
+}
+
+pub async fn revoke_session(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    app.db.get().execute("DELETE FROM sessions WHERE id = ?1 AND user_id = ?2", params![id, auth.user.id])?;
+    ok()
+}
+
+pub async fn tokens(State(app): State<App>, auth: Auth) -> Res {
+    let conn = app.db.get();
+    let mut st = conn.prepare("SELECT id, name, scope, created_at, last_used FROM api_tokens WHERE user_id = ?1 ORDER BY id DESC")?;
+    let rows = st
+        .query_map([auth.user.id], |r| {
+            Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "scope": r.get::<_, String>(2)?,
+                "created_at": r.get::<_, i64>(3)?, "last_used": r.get::<_, Option<i64>>(4)? }))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(Value::Array(rows)))
+}
+
+#[derive(Deserialize)]
+pub struct TokenBody {
+    name: String,
+    scope: String,
+}
+
+pub async fn create_token(State(app): State<App>, auth: Auth, Json(b): Json<TokenBody>) -> Res {
+    let name = b.name.trim();
+    if name.is_empty() || name.len() > 60 {
+        return Err(bad("Give the token a name"));
+    }
+    if b.scope != "read" && b.scope != "write" {
+        return Err(bad("Scope must be read or write"));
+    }
+    let token = format!("lpt_{}", hex(&random_bytes::<32>()));
+    app.db.get().execute(
+        "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at) VALUES (?1,?2,?3,?4,?5)",
+        params![auth.user.id, name, sha256_hex(token.as_bytes()), b.scope, now()],
+    )?;
+    auth.audit(&app.db, "token_create", name);
+    Ok(Json(json!({ "token": token })))
+}
+
+pub async fn delete_token(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    app.db.get().execute("DELETE FROM api_tokens WHERE id = ?1 AND user_id = ?2", params![id, auth.user.id])?;
+    ok()
+}
+
+pub async fn cleanup_loop(db: Db) {
+    loop {
+        {
+            let conn = db.get();
+            let t = now();
+            let _ = conn.execute("DELETE FROM sessions WHERE last_seen < ?1", [t - SESSION_IDLE]);
+            let _ = conn.execute("DELETE FROM audit WHERE ts < ?1", [t - 180 * 86400]);
+            let _ = conn.execute("DELETE FROM tasks WHERE finished_at < ?1", [t - 30 * 86400]);
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn totp_rfc6238_vector() {
+        // RFC 6238 test key "12345678901234567890", T = 59 s -> counter 1 -> 287082 (6 digits).
+        assert_eq!(hotp(b"12345678901234567890", 1), 287082);
+        let s = base32(b"12345678901234567890");
+        assert_eq!(s, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+        assert_eq!(unbase32(&s).unwrap(), b"12345678901234567890");
+    }
+
+    #[test]
+    fn password_roundtrip() {
+        let h = hash_password("correct horse battery").unwrap();
+        assert!(verify_password("correct horse battery", &h));
+        assert!(!verify_password("wrong", &h));
+    }
+}

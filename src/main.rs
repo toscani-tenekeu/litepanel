@@ -1,0 +1,62 @@
+mod agent;
+mod cli;
+mod panel;
+mod proto;
+mod util;
+
+const HELP: &str = "litePanel - fast, lightweight Linux control panel
+
+Usage: litepanel <command>
+
+Services (started by systemd):
+  panel                         Run the web panel (as the litepanel user)
+  agent                         Run the root agent
+
+Tools:
+  create-admin <username>       Create an admin account and print its password
+  reset-password <username>     Set a new random password [--disable-2fa]
+  accounts                      List accounts
+  status                        Show panel and agent status
+  version                       Print the version
+";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = args.first().map(String::as_str).unwrap_or("help");
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let rt = || {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(8)
+            .enable_all()
+            .build()
+            .expect("tokio runtime")
+    };
+    let res = match cmd {
+        "panel" => rt().block_on(panel::run()),
+        "agent" => rt().block_on(agent::serve()),
+        "create-admin" => match args.get(1) {
+            Some(u) => cli::create_admin(u),
+            None => Err("usage: litepanel create-admin <username>".into()),
+        },
+        "reset-password" => match args.get(1) {
+            Some(u) => cli::reset_password(u, args.iter().any(|a| a == "--disable-2fa")),
+            None => Err("usage: litepanel reset-password <username> [--disable-2fa]".into()),
+        },
+        "accounts" => cli::accounts(),
+        "status" => rt().block_on(cli::status()),
+        "version" | "--version" | "-V" => {
+            println!("litePanel {}", panel::VERSION);
+            Ok(())
+        }
+        "help" | "--help" | "-h" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        other => Err(format!("unknown command: {other}\n\n{HELP}")),
+    };
+    if let Err(e) = res {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}

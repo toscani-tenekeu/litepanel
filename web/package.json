@@ -1,0 +1,15 @@
+{
+  "name": "litepanel-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts"
+  },
+  "dependencies": {
+    "vue": "3.5.13",
+    "vue-router": "4.5.0"
+  },
+  "devDependencies": {
+    "@vue/compiler-sfc": "3.5.13"
+  }
+}
