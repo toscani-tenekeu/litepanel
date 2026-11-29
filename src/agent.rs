@@ -2,6 +2,7 @@
 //! and runs a fixed list of operations. It never runs a shell, and every input
 //! is validated here again, even though the panel already checks it.
 
+use crate::addons;
 use crate::proto::{Req, Resp};
 use crate::util::{self, AGENT_SOCK, ENV_FILE};
 use serde_json::{json, Value};
@@ -12,6 +13,9 @@ use tokio::process::Command;
 
 const USERS_GROUP: &str = "litepanel-users";
 const FW_FILE: &str = "/etc/litepanel/firewall.nft";
+
+/// One addon change at a time (install, uninstall, enable, settings).
+static ADDON_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn serve() -> Result<(), String> {
     if unsafe { libc::geteuid() } != 0 {
@@ -32,6 +36,7 @@ pub async fn serve() -> Result<(), String> {
     }
     std::fs::set_permissions(AGENT_SOCK, std::fs::Permissions::from_mode(0o660)).ok();
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)).ok();
+    let _ = addons::ensure_root();
     eprintln!("litepanel agent listening on {AGENT_SOCK}");
 
     loop {
@@ -175,6 +180,26 @@ async fn handle(req: Req) -> Resp {
             later(2, &["reboot"]);
             Ok(Value::Null)
         }
+        Req::AddonList => addons::list().await,
+        Req::AddonCatalog => addons::catalog().await,
+        Req::AddonInstall { id } => {
+            let _g = ADDON_LOCK.lock().await;
+            addons::install_from_registry(&id).await
+        }
+        Req::AddonUninstall { id } => {
+            let _g = ADDON_LOCK.lock().await;
+            addons::uninstall(&id).await
+        }
+        Req::AddonEnable { id, enabled } => {
+            let _g = ADDON_LOCK.lock().await;
+            addons::set_enabled(&id, enabled).await
+        }
+        Req::AddonConfigure { id, settings } => {
+            let _g = ADDON_LOCK.lock().await;
+            addons::configure(&id, settings).await
+        }
+        Req::AddonAction { id, action } => addons::action(&id, &action).await,
+        Req::AddonHooks { event, data } => addons::hooks(&event, data).await,
     };
     match res {
         Ok(v) => Resp::ok(v),

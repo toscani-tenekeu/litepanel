@@ -431,6 +431,10 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
         }
         warning = apply_limits(&app.db, &username, id.1).await.unwrap_or_else(Some);
     }
+    if system {
+        let limits = id.1.and_then(|p| load_package(&app.db.get(), p).ok().flatten()).map(|p| pkg_json(&p)).unwrap_or(Value::Null);
+        addons::emit("account.created", json!({ "username": username, "role": b.role, "email": email, "home": addons::home(&username), "package": limits }));
+    }
     auth.audit(&app.db, "account_create", &username);
     Ok(Json(json!({ "id": id.0, "password": if generated { Some(password) } else { None }, "warning": warning })))
 }
@@ -481,6 +485,8 @@ pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Jso
         }
         if target.system_user {
             warning = apply_limits(&app.db, &target.username, Some(pid)).await.map_err(agent_err)?;
+            let limits = load_package(&app.db.get(), pid)?.map(|p| pkg_json(&p)).unwrap_or(Value::Null);
+            addons::emit("account.package_changed", json!({ "username": target.username, "home": addons::home(&target.username), "package": limits }));
         }
         auth.audit(&app.db, "package_change", &target.username);
     }
@@ -512,6 +518,9 @@ async fn set_status(app: &App, auth: &Auth, id: i64, suspend: bool) -> Res {
         if u.system_user {
             let req = if suspend { Req::UserSuspend { name: u.username.clone() } } else { Req::UserUnsuspend { name: u.username.clone() } };
             proto::quick(req).await.map_err(agent_err)?;
+        }
+        if u.system_user {
+            addons::emit(if suspend { "account.suspended" } else { "account.unsuspended" }, json!({ "username": u.username, "home": addons::home(&u.username) }));
         }
         let conn = app.db.get();
         conn.execute("UPDATE users SET status = ?1 WHERE id = ?2", params![status, u.id])?;
@@ -552,6 +561,12 @@ pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> 
         }
         target
     };
+    let domains: Vec<String> = {
+        let conn = app.db.get();
+        let mut st = conn.prepare("SELECT name FROM domains WHERE user_id = ?1 ORDER BY kind = 'domain', name")?;
+        let rows = st.query_map([id], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+        rows
+    };
     if target.system_user {
         if let Err(e) = proto::quick(Req::UserDelete { name: target.username.clone() }).await {
             if !e.contains("No such system user") {
@@ -563,6 +578,9 @@ pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> 
     conn.execute("DELETE FROM packages WHERE owner_id = ?1", [id])?;
     conn.execute("DELETE FROM users WHERE id = ?1", [id])?;
     drop(conn);
+    if target.system_user {
+        addons::emit("account.deleted", json!({ "username": target.username, "home": addons::home(&target.username), "domains": domains }));
+    }
     auth.audit(&app.db, "account_delete", &target.username);
     ok()
 }

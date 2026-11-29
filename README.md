@@ -14,7 +14,7 @@ One 7 MB binary. About 9 MB of RAM. Admin, reseller and user levels. Everything 
 [![SQLite](https://img.shields.io/badge/database-SQLite-0f80cc)](https://sqlite.org)
 [![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-555)](#supported-systems)
 
-[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
+[Install](#install) · [Features](#features) · [Addons](#addons) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
 
 <img src="docs/screenshots/dashboard.png" alt="litePanel dashboard" width="900">
 
@@ -30,7 +30,7 @@ Most control panels install a full stack before you host anything, and use hundr
 | Memory when idle | **~9 MB** (panel + agent) |
 | First page load | **~41 KB** gzipped |
 | Install time | **seconds** |
-| Runtime dependencies | systemd, plus nftables for the firewall |
+| Runtime dependencies | systemd, plus nftables, curl and tar |
 
 Measured on Ubuntu 24.04. Every change is held to these numbers.
 
@@ -78,29 +78,48 @@ x86_64 only for now.
 - **Panel settings:** hostname, panel port, and free HTTPS through Let's Encrypt with automatic renewal.
 - **Activity log:** a record of every action, including who used "log in as".
 
+**Addons**
+- Install from a **signed catalog** in the panel. See [Addons](#addons).
+
 **Security**
 - Argon2id passwords, TOTP two-factor sign-in, sessions you can revoke, and read-only or read-write API tokens.
 - Sign-in rate limiting, SameSite cookies plus a required header against CSRF, and strict security headers.
 - The web panel never runs as root. See [How it works](#how-it-works).
 
+## Addons
+
+Anything beyond the core is an addon: web servers, PHP, databases, mail, security tools. Admins install them from **Addons → Catalog**. The official registry is [litepanel-addons](https://github.com/toscani-tenekeu/litepanel-addons).
+
+- **Signed:** the registry index is signed with Ed25519, and each archive is checked against its SHA-256 before it's unpacked.
+- **Free when idle:** addons are scripts that react to events, with no background process. An addon you don't use costs nothing.
+- **Events:** addons react to accounts and domains being created, suspended, changed and deleted. A web server addon sets up a site when a domain is added, for example.
+- **Settings and actions:** the panel draws each addon's settings form and action buttons from its manifest.
+
+Available now: **Fail2ban**, which protects SSH and the litePanel sign-in page.
+
+To write your own, see the [addon guide](https://github.com/toscani-tenekeu/litepanel-addons#writing-an-addon). Test it on a server with `litepanel addon install-dir ./my-addon`.
+
 ## Screenshots
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/accounts.png" alt="Accounts"><p align="center">Accounts at every level</p></td>
     <td width="50%"><img src="docs/screenshots/packages.png" alt="Packages"><p align="center">Packages and limits</p></td>
+    <td width="50%"><img src="docs/screenshots/firewall.png" alt="Firewall"><p align="center">nftables firewall</p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/updates.png" alt="Updates"><p align="center">Updates: risky ones wait for you</p></td>
-    <td><img src="docs/screenshots/firewall.png" alt="Firewall"><p align="center">nftables firewall</p></td>
+    <td><img src="docs/screenshots/dashboard-dark.png" alt="Dark mode"><p align="center">Dark mode follows your system</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/addon.png" alt="Addon"><p align="center">Addons: settings and actions</p></td>
+    <td><img src="docs/screenshots/accounts.png" alt="Accounts"><p align="center">Accounts at every level</p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/domains.png" alt="Domains"><p align="center">Domains, subdomains and aliases</p></td>
-    <td><img src="docs/screenshots/dashboard-dark.png" alt="Dark mode"><p align="center">Dark mode follows your system</p></td>
+    <td><img src="docs/screenshots/mobile.png" alt="Mobile" style="max-height: 420px"><p align="center">Works on phones too</p></td>
   </tr>
 </table>
 
-<p align="center"><img src="docs/screenshots/mobile.png" alt="Mobile" width="260"><br>Works on phones too</p>
 
 ## How it works
 
@@ -112,13 +131,13 @@ x86_64 only for now.
                      ▼
                     litepanel agent  (root)
                        fixed list of operations, every input checked,
-                       never runs a shell
+                       no shell commands built from input
 ```
 
 Both processes come from the same binary.
 
 - **Panel:** runs as the unprivileged `litepanel` user under a hardened systemd unit (read-only system, no new privileges).
-- **Agent:** the only part that runs as root. It accepts connections only from root and the panel user.
+- **Agent:** the only part that runs as root. It accepts connections only from root and the panel user. It also runs addon scripts, which come only from the signed registry, or from a local folder when root installs one.
 
 | Path | Contents |
 |---|---|
@@ -126,6 +145,7 @@ Both processes come from the same binary.
 | `/var/lib/litepanel/panel.db` | database (SQLite, WAL) |
 | `/etc/litepanel/litepanel.env` | port and bind address |
 | `/etc/litepanel/firewall.nft` | firewall rules loaded at boot |
+| `/var/lib/litepanel-addons` | installed addons and their settings (root only) |
 
 ### Command line
 
@@ -134,6 +154,8 @@ litepanel status                      panel and agent status
 litepanel accounts                    list accounts
 litepanel create-admin <name>         new admin, prints its password
 litepanel reset-password <name>       new random password [--disable-2fa]
+litepanel addon list                  installed addons
+litepanel addon install-dir <path>    install an addon from a folder (development)
 ```
 
 ### Behind a reverse proxy
@@ -143,7 +165,7 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 ## Roadmap
 
 - [x] **Phase 0:** core, accounts, packages, domains, server tools, installer
-- [ ] **Phase 1:** addon system (manifest, signed registry, events, interface slots)
+- [x] **Phase 1:** addon system (manifest, signed registry, events, settings, actions), first addon: Fail2ban
 - [ ] **Phase 2:** web hosting addons (nginx, PHP-FPM, MariaDB, site SSL, file manager, DNS)
 - [ ] **Phase 3:** mail, backups, FTP, cron, one-click apps
 - [ ] **Phase 4:** security and monitoring addons, VPS (Incus/LXC), Docker, billing modules

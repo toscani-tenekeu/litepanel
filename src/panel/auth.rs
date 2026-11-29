@@ -187,7 +187,11 @@ pub async fn login(State(app): State<App>, c: Client, Json(b): Json<LoginBody>) 
     let dummy = DUMMY.get_or_init(|| hash_password(&crate::util::random_password(16)).unwrap_or_default()).clone();
     let hash = row.as_ref().map(|r| r.1.clone()).unwrap_or(dummy);
     let good = verify_async(b.password.clone(), hash).await && row.is_some();
+    // One plain line per failure in the journal, for tools like Fail2ban.
+    let shown = if crate::util::valid_username(&username) || username == "admin" { username.clone() } else { "?".to_string() };
+    let log_fail = |what: &str| eprintln!("failed sign-in for {shown} from {ip} ({what})");
     let fail = |app: &App| {
+        log_fail("password");
         limited(app, &ip_key, true);
         limited(app, &user_key, true);
         ApiError(StatusCode::UNAUTHORIZED, "Wrong username or password".into())
@@ -204,6 +208,7 @@ pub async fn login(State(app): State<App>, c: Client, Json(b): Json<LoginBody>) 
             None => return Ok(Json(json!({ "need_code": true })).into_response()),
             Some(code) => {
                 if !totp_ok(secret.as_deref().unwrap_or(""), code) {
+                    log_fail("2fa code");
                     limited(&app, &ip_key, true);
                     limited(&app, &user_key, true);
                     return Err(ApiError(StatusCode::UNAUTHORIZED, "Wrong 2FA code".into()));

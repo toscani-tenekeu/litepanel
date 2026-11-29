@@ -23,6 +23,7 @@ Only the latest release gets security fixes.
 In scope:
 - the panel
 - the root agent and its socket
+- the addon registry checks (signature, checksum, archive contents)
 - the installer
 - the web interface
 

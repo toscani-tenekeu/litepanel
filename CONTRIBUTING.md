@@ -30,6 +30,7 @@ LP_BINARY=./dist/litepanel-x86_64-linux bash install.sh
 | Path | What |
 |---|---|
 | `src/agent.rs` | root agent: the only code that runs as root |
+| `src/addons.rs` | addon manifest, signed registry, install, hooks and actions |
 | `src/proto.rs` | the list of operations the agent accepts |
 | `src/panel/` | HTTP API, authentication, accounts, domains, system pages |
 | `src/cli.rs` | command-line tools |
@@ -38,7 +39,8 @@ LP_BINARY=./dist/litepanel-x86_64-linux bash install.sh
 
 ## Rules for changes
 
-- **New root operations** go in `proto.rs` and `agent.rs`. The agent checks every input again, even if the panel already did, and never runs a shell.
+- **New root operations** go in `proto.rs` and `agent.rs`. The agent checks every input again, even if the panel already did, and never builds shell commands from input.
+- **New features that aren't core** become addons in [litepanel-addons](https://github.com/toscani-tenekeu/litepanel-addons).
 - **New API routes** check the caller's level (`require_admin`, `require_manager`, `can_manage`) and write to the activity log when they change something.
 - **Interface text** is short and plain. No emoji.
 - **Pull requests** describe what changed and how you tested it, with a screenshot for interface changes.

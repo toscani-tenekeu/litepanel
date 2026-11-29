@@ -28,6 +28,14 @@ pub enum Req {
     SetPanelPort { port: u16 },
     RestartPanel,
     Reboot,
+    AddonList,
+    AddonCatalog,
+    AddonInstall { id: String },
+    AddonUninstall { id: String },
+    AddonEnable { id: String, enabled: bool },
+    AddonConfigure { id: String, settings: serde_json::Map<String, Value> },
+    AddonAction { id: String, action: String },
+    AddonHooks { event: String, data: Value },
 }
 
 #[derive(Debug, Serialize, Deserialize)]

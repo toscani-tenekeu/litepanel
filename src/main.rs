@@ -1,3 +1,4 @@
+mod addons;
 mod agent;
 mod cli;
 mod panel;
@@ -18,6 +19,13 @@ Tools:
   accounts                      List accounts
   status                        Show panel and agent status
   version                       Print the version
+
+Addons:
+  addon list                    List installed addons
+  addon install-dir <path>      Install an addon from a local folder (development)
+  addon keygen <keyfile>        Make an Ed25519 key for signing a registry
+  addon build-registry <dir> <keyfile>
+                                Pack <dir>/addons/*, write <dir>/index.json and sign it
 ";
 
 fn main() {
@@ -44,6 +52,7 @@ fn main() {
             None => Err("usage: litepanel reset-password <username> [--disable-2fa]".into()),
         },
         "accounts" => cli::accounts(),
+        "addon" => rt().block_on(cli::addon(&args[1..])),
         "status" => rt().block_on(cli::status()),
         "version" | "--version" | "-V" => {
             println!("litePanel {}", panel::VERSION);

@@ -29,6 +29,7 @@ const nav = computed(() => {
   if (r === 'admin') {
     g.push({ title: 'Server', items: [
       { to: '/services', label: 'Services', icon: 'services' },
+      { to: '/addons', label: 'Addons', icon: 'puzzle' },
       { to: '/firewall', label: 'Firewall', icon: 'shield' },
       { to: '/updates', label: 'Updates', icon: 'download' },
       { to: '/tasks', label: 'Tasks', icon: 'list' },
