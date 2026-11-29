@@ -496,7 +496,9 @@ async fn updates_check() -> Result<Value, String> {
     let mut list = Vec::new();
     match family() {
         Family::Debian => {
-            run("apt-get", &["update", "-qq"]).await?;
+            // Accept repositories that changed their release info (label, origin,
+            // suite...), as `apt update` does after asking; otherwise the check fails.
+            run("apt-get", &["update", "-qq", "--allow-releaseinfo-change"]).await?;
             let out = run("apt", &["list", "--upgradable"]).await.unwrap_or_default();
             for l in out.lines() {
                 // name/suite version arch [upgradable from: old]

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import Icon from '../components/Icon.vue'
+import Logo from '../components/Logo.vue'
 import { post, loadSession } from '../api'
 
 const router = useRouter()
@@ -37,7 +37,7 @@ async function submit() {
 <template>
   <div class="login">
     <form class="card form" @submit.prevent="submit">
-      <div class="brand"><span class="logo"><Icon name="server" :size="16" /></span>litePanel</div>
+      <div class="brand"><Logo />litePanel</div>
       <template v-if="!needCode">
         <label class="field"><span>Username</span><input v-model="username" autocomplete="username" autofocus required /></label>
         <label class="field"><span>Password</span><input v-model="password" type="password" autocomplete="current-password" required /></label>

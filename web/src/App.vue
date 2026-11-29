@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
+import Logo from './components/Logo.vue'
 import Modal from './components/Modal.vue'
 import { session, post, toasts, ask, attempt, loadSession } from './api'
 
@@ -27,7 +28,7 @@ const nav = computed(() => {
   }
   if (r === 'admin') {
     g.push({ title: 'Server', items: [
-      { to: '/services', label: 'Services', icon: 'server' },
+      { to: '/services', label: 'Services', icon: 'services' },
       { to: '/firewall', label: 'Firewall', icon: 'shield' },
       { to: '/updates', label: 'Updates', icon: 'download' },
       { to: '/tasks', label: 'Tasks', icon: 'list' },
@@ -65,7 +66,7 @@ function answer(v: boolean) {
   <div v-else class="shell">
     <div v-if="open" class="scrim" @click="open = false" />
     <aside class="side" :class="{ open }">
-      <div class="brand"><span class="logo"><Icon name="server" :size="16" /></span>litePanel</div>
+      <div class="brand"><Logo />litePanel</div>
       <nav class="nav">
         <template v-for="grp in nav" :key="grp.title">
           <div v-if="grp.title" class="group">{{ grp.title }}</div>
@@ -85,7 +86,7 @@ function answer(v: boolean) {
     </aside>
     <div class="main">
       <div class="top">
-        <button class="btn ghost icon" @click="open = !open" aria-label="Menu"><Icon name="menu" /></button>litePanel
+        <button class="btn ghost icon" @click="open = !open" aria-label="Menu"><Icon name="menu" /></button><Logo :size="22" />litePanel
       </div>
       <div v-if="session.impersonator" class="banner">
         <span>You are signed in as <b>{{ session.user.username }}</b> ({{ session.impersonator.username }} is acting).</span>
