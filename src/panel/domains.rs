@@ -122,6 +122,10 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
     .map_err(|e| if e.to_string().contains("UNIQUE") { bad("This domain already exists") } else { ApiError::from(e) })?;
     let id = conn.last_insert_rowid();
     drop(conn);
+    addons::emit(
+        "domain.added",
+        json!({ "domain": name, "kind": b.kind, "parent": parent.as_ref().map(|p| p.1.clone()), "username": owner.username, "home": addons::home(&owner.username) }),
+    );
     auth.audit(&app.db, "domain_add", &name);
     Ok(Json(json!({ "id": id, "name": name })))
 }
@@ -138,8 +142,18 @@ pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> 
             return Err(forbidden());
         }
     }
+    // Subdomains and aliases go with their domain; tell addons about each.
+    let owner_name: String = conn.query_row("SELECT username FROM users WHERE id = ?1", [uid], |r| r.get(0))?;
+    let mut st = conn.prepare("SELECT name, kind FROM domains WHERE parent_id = ?1 ORDER BY name")?;
+    let children = st.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+    drop(st);
+    let kind: String = conn.query_row("SELECT kind FROM domains WHERE id = ?1", [id], |r| r.get(0))?;
     conn.execute("DELETE FROM domains WHERE id = ?1", [id])?;
     drop(conn);
+    for (child, ckind) in &children {
+        addons::emit("domain.removed", json!({ "domain": child, "kind": ckind, "parent": name, "username": owner_name, "home": addons::home(&owner_name) }));
+    }
+    addons::emit("domain.removed", json!({ "domain": name, "kind": kind, "parent": Value::Null, "username": owner_name, "home": addons::home(&owner_name) }));
     auth.audit(&app.db, "domain_remove", &name);
     ok()
 }

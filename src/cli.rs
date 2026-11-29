@@ -100,3 +100,100 @@ pub async fn status() -> Result<(), String> {
     }
     Ok(())
 }
+
+// ---------- addons ----------
+
+pub async fn addon(args: &[String]) -> Result<(), String> {
+    let root = || {
+        if unsafe { libc::geteuid() } != 0 { Err("run this as root".to_string()) } else { Ok(()) }
+    };
+    match args.first().map(String::as_str) {
+        Some("list") => {
+            let v = crate::proto::quick(crate::proto::Req::AddonList).await?;
+            println!("{:<20}{:<10}{:<9}{}", "ID", "VERSION", "STATE", "NAME");
+            for a in v.as_array().cloned().unwrap_or_default() {
+                let state = if a["enabled"].as_bool().unwrap_or(false) { "on" } else { "off" };
+                println!("{:<20}{:<10}{:<9}{}", a["id"].as_str().unwrap_or(""), a["version"].as_str().unwrap_or(""), state, a["name"].as_str().unwrap_or(""));
+            }
+            Ok(())
+        }
+        Some("install-dir") => {
+            root()?;
+            let dir = args.get(1).ok_or("usage: litepanel addon install-dir <path>")?;
+            let v = crate::addons::install_from_dir(std::path::Path::new(dir)).await?;
+            if let Some(log) = v["log"].as_str().filter(|l| !l.is_empty()) {
+                println!("{log}");
+            }
+            println!("Installed {} {}{}", v["id"].as_str().unwrap_or(""), v["version"].as_str().unwrap_or(""), if v["upgrade"] == true { " (upgrade)" } else { "" });
+            Ok(())
+        }
+        Some("keygen") => {
+            use ring::signature::{Ed25519KeyPair, KeyPair};
+            use std::os::unix::fs::OpenOptionsExt;
+            let path = args.get(1).ok_or("usage: litepanel addon keygen <keyfile>")?;
+            if std::path::Path::new(path).exists() {
+                return Err(format!("{path} already exists"));
+            }
+            let rng = ring::rand::SystemRandom::new();
+            let pk8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "key generation failed")?;
+            let kp = Ed25519KeyPair::from_pkcs8(pk8.as_ref()).map_err(|_| "bad key")?;
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
+            std::io::Write::write_all(&mut f, crate::util::hex(pk8.as_ref()).as_bytes()).map_err(|e| e.to_string())?;
+            println!("Private key written to {path} (keep it secret).");
+            println!("Public key: {}", crate::util::hex(kp.public_key().as_ref()));
+            Ok(())
+        }
+        Some("build-registry") => {
+            let dir = std::path::Path::new(args.get(1).ok_or("usage: litepanel addon build-registry <dir> <keyfile>")?);
+            let key = args.get(2).ok_or("usage: litepanel addon build-registry <dir> <keyfile>")?;
+            build_registry(dir, key).await
+        }
+        _ => Err("usage: litepanel addon list | install-dir <path> | keygen <keyfile> | build-registry <dir> <keyfile>".into()),
+    }
+}
+
+/// Packs each folder in <dir>/addons into <dir>/dist/<id>-<version>.tar.gz,
+/// writes <dir>/index.json and signs it into <dir>/index.json.sig.
+async fn build_registry(dir: &std::path::Path, keyfile: &str) -> Result<(), String> {
+    use ring::signature::Ed25519KeyPair;
+    use sha2::{Digest, Sha256};
+    let key = crate::addons::unhex(&std::fs::read_to_string(keyfile).map_err(|e| format!("{keyfile}: {e}"))?).ok_or("bad key file")?;
+    let kp = Ed25519KeyPair::from_pkcs8(&key).map_err(|_| "bad key file")?;
+    let dist = dir.join("dist");
+    std::fs::create_dir_all(&dist).map_err(|e| e.to_string())?;
+    let mut ids: Vec<_> = std::fs::read_dir(dir.join("addons")).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    ids.sort();
+    let mut entries = Vec::new();
+    for p in ids {
+        let m = crate::addons::read_manifest(&p)?;
+        crate::addons::validate(&m, &p, if m.families.is_empty() { "debian" } else { &m.families[0] })
+            .map_err(|e| format!("{}: {e}", p.display()))?;
+        let name = format!("{}-{}.tar.gz", m.id, m.version);
+        let out = dist.join(&name);
+        let st = tokio::process::Command::new("tar")
+            .args(["--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@0", "-czf"])
+            .arg(&out)
+            .arg("-C")
+            .arg(&p)
+            .arg(".")
+            .status()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !st.success() {
+            return Err(format!("tar failed for {}", m.id));
+        }
+        let bytes = std::fs::read(&out).map_err(|e| e.to_string())?;
+        entries.push(serde_json::json!({
+            "id": m.id, "name": m.name, "version": m.version, "description": m.description,
+            "author": m.author, "homepage": m.homepage, "category": m.category, "core": m.core,
+            "families": m.families, "permissions": m.permissions,
+            "url": format!("dist/{name}"), "sha256": crate::util::hex(&Sha256::digest(&bytes)), "size": bytes.len(),
+        }));
+        println!("packed {} {} ({} bytes)", m.id, m.version, bytes.len());
+    }
+    let index = serde_json::to_vec_pretty(&serde_json::json!({ "version": 1, "generated": crate::util::now(), "addons": entries })).unwrap();
+    std::fs::write(dir.join("index.json"), &index).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("index.json.sig"), crate::util::hex(kp.sign(&index).as_ref())).map_err(|e| e.to_string())?;
+    println!("wrote and signed {}", dir.join("index.json").display());
+    Ok(())
+}

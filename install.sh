@@ -46,13 +46,17 @@ esac
 
 say "Installing litePanel on $PRETTY_NAME"
 
-# Only nftables is needed (for the firewall); everything else is an addon.
-if ! command -v nft >/dev/null 2>&1; then
-  say "Installing nftables"
+# Only the basics: nftables for the firewall, curl and tar for addons.
+need=""
+command -v nft >/dev/null 2>&1 || need="$need nftables"
+command -v tar >/dev/null 2>&1 || need="$need tar"
+command -v curl >/dev/null 2>&1 || need="$need curl"
+if [ -n "$need" ]; then
+  say "Installing$need"
   if [ "$FAMILY" = debian ]; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nftables >/dev/null
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $need >/dev/null
   else
-    dnf install -y -q nftables >/dev/null
+    dnf install -y -q $need >/dev/null
   fi
 fi
 

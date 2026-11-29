@@ -135,3 +135,22 @@ export const ask = reactive<{ open: boolean; title: string; text: string; action
 export function confirmAction(title: string, text: string, action = 'Confirm'): Promise<boolean> {
   return new Promise((resolve) => Object.assign(ask, { open: true, title, text, action, resolve }))
 }
+
+// ---------- tasks ----------
+
+/** Polls a background task until it ends, then resolves with it. */
+export async function waitTask(id: number, onTick?: (t: any) => void): Promise<any> {
+  for (;;) {
+    const t = await get(`/tasks/${id}`)
+    onTick?.(t)
+    if (t.status !== 'running' && t.status !== 'queued') return t
+    await new Promise((r) => setTimeout(r, 1500))
+  }
+}
+
+export function newer(a: string, b: string): boolean {
+  const pa = a.split('.').map(Number)
+  const pb = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0)
+  return false
+}

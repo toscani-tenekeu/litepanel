@@ -2,6 +2,7 @@
 //! `litepanel` user and asks the root agent for anything that needs root.
 
 pub mod accounts;
+pub mod addons;
 pub mod acme;
 pub mod auth;
 pub mod db;
@@ -307,6 +308,13 @@ pub fn router(app: App) -> Router {
         .route("/api/settings", get(system::settings).put(system::settings_save))
         .route("/api/settings/port", post(system::set_port))
         .route("/api/settings/tls", post(system::enable_tls).delete(system::disable_tls))
+        .route("/api/addons", get(addons::list))
+        .route("/api/addons/catalog", get(addons::catalog))
+        .route("/api/addons/{id}/install", post(addons::install))
+        .route("/api/addons/{id}/uninstall", post(addons::uninstall))
+        .route("/api/addons/{id}/enable", post(addons::enable))
+        .route("/api/addons/{id}/settings", put(addons::settings))
+        .route("/api/addons/{id}/actions/{action}", post(addons::action))
         .route("/api/tasks", get(tasks::list))
         .route("/api/tasks/{id}", get(tasks::get_one))
         .route("/api/audit", get(system::audit))
@@ -353,6 +361,7 @@ pub async fn run() -> Result<(), String> {
     let addr: SocketAddr = format!("{bind}:{port}").parse().map_err(|_| "bad LP_BIND/LP_PORT".to_string())?;
 
     tasks::recover(&db);
+    addons::start_events(db.clone());
     let tls_cfg = acme::tls_config(&db).await;
     let app = App { db: db.clone(), tls: tls_cfg.is_some(), limiter: Arc::new(Mutex::new(HashMap::new())) };
     tokio::spawn(auth::cleanup_loop(db.clone()));

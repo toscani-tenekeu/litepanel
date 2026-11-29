@@ -1,0 +1,842 @@
+//! Addons: manifest, signed registry, install, hooks and actions.
+//!
+//! This code runs as root (inside the agent, or the CLI run by root). Addon
+//! files live under a root-only folder, so the unprivileged panel can never
+//! change code that runs as root.
+
+use crate::util::{self, now};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+
+pub const ROOT: &str = "/var/lib/litepanel-addons";
+pub const DEFAULT_REGISTRY: &str = "https://raw.githubusercontent.com/toscani-tenekeu/litepanel-addons/main";
+const KEYS_FILE: &str = "/etc/litepanel/addon-keys";
+
+/// Ed25519 public keys (hex) trusted for the official registry.
+pub const OFFICIAL_KEYS: &[&str] = &["5c27228cd4d31e1c5eb125242879be349d785629af418b6ba510e5baf03a705f"];
+
+pub const EVENTS: &[&str] = &[
+    "account.created",
+    "account.suspended",
+    "account.unsuspended",
+    "account.deleted",
+    "account.package_changed",
+    "domain.added",
+    "domain.removed",
+];
+
+// ---------- manifest ----------
+
+#[derive(Deserialize, Serialize, Clone, Default)]
+pub struct Scripts {
+    pub install: Option<String>,
+    pub uninstall: Option<String>,
+    pub configure: Option<String>,
+    pub enable: Option<String>,
+    pub disable: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Setting {
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "type", default = "text")]
+    pub kind: String,
+    #[serde(default)]
+    pub default: Value,
+    #[serde(default)]
+    pub help: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub required: bool,
+}
+
+fn text() -> String {
+    "text".into()
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+    pub script: String,
+    #[serde(default)]
+    pub confirm: String,
+    #[serde(default)]
+    pub danger: bool,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub homepage: String,
+    #[serde(default)]
+    pub category: String,
+    /// Minimum litePanel version, e.g. ">=0.2.0".
+    #[serde(default)]
+    pub core: String,
+    /// "debian" and/or "rhel"; empty means both.
+    #[serde(default)]
+    pub families: Vec<String>,
+    #[serde(default)]
+    pub services: Vec<String>,
+    /// What the addon changes on the server, shown before install.
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default)]
+    pub scripts: Scripts,
+    #[serde(default)]
+    pub hooks: BTreeMap<String, String>,
+    #[serde(default)]
+    pub settings: Vec<Setting>,
+    #[serde(default)]
+    pub actions: Vec<Action>,
+}
+
+pub fn valid_id(id: &str) -> bool {
+    (2..=40).contains(&id.len())
+        && id.as_bytes()[0].is_ascii_lowercase()
+        && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+    let mut p = v.trim().split('.').map(|x| x.parse::<u64>().ok());
+    let r = (p.next()??, p.next()??, p.next()??);
+    if p.next().is_some() { None } else { Some(r) }
+}
+
+/// Supports a comma-separated list of ">=x.y.z", "<x.y.z", "=x.y.z".
+pub fn version_ok(req: &str, have: &str) -> bool {
+    let Some(h) = parse_version(have) else { return false };
+    req.split(',').map(str::trim).filter(|r| !r.is_empty()).all(|r| {
+        let (op, v) = if let Some(v) = r.strip_prefix(">=") {
+            (">=", v)
+        } else if let Some(v) = r.strip_prefix("<=") {
+            ("<=", v)
+        } else if let Some(v) = r.strip_prefix('>') {
+            (">", v)
+        } else if let Some(v) = r.strip_prefix('<') {
+            ("<", v)
+        } else {
+            ("=", r.trim_start_matches('='))
+        };
+        match parse_version(v) {
+            Some(w) => match op {
+                ">=" => h >= w,
+                "<=" => h <= w,
+                ">" => h > w,
+                "<" => h < w,
+                _ => h == w,
+            },
+            None => false,
+        }
+    })
+}
+
+fn safe_rel(p: &str) -> bool {
+    !p.is_empty()
+        && !p.starts_with('/')
+        && p.split('/').all(|s| !s.is_empty() && s != ".." && s != ".")
+        && p.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-".contains(&c))
+}
+
+/// Checks a manifest against this system and the files in `dir`.
+pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
+    if !valid_id(&m.id) {
+        return Err(format!("Invalid addon id: {}", m.id));
+    }
+    if m.name.trim().is_empty() || m.name.len() > 60 {
+        return Err("The addon needs a name".into());
+    }
+    if parse_version(&m.version).is_none() {
+        return Err(format!("Invalid version {} (use x.y.z)", m.version));
+    }
+    if !m.core.is_empty() && !version_ok(&m.core, crate::panel::VERSION) {
+        return Err(format!("{} needs litePanel {}; this is {}", m.name, m.core, crate::panel::VERSION));
+    }
+    if !m.families.is_empty() && !m.families.iter().any(|f| f == family) {
+        return Err(format!("{} does not support this system", m.name));
+    }
+    let mut scripts: Vec<&String> = [&m.scripts.install, &m.scripts.uninstall, &m.scripts.configure, &m.scripts.enable, &m.scripts.disable]
+        .into_iter()
+        .flatten()
+        .collect();
+    for (ev, s) in &m.hooks {
+        if !EVENTS.contains(&ev.as_str()) {
+            return Err(format!("Unknown event {ev}"));
+        }
+        scripts.push(s);
+    }
+    for a in &m.actions {
+        if !valid_id(&a.id) || a.label.trim().is_empty() {
+            return Err(format!("Invalid action {}", a.id));
+        }
+        scripts.push(&a.script);
+    }
+    for s in scripts {
+        if !safe_rel(s) {
+            return Err(format!("Invalid script path {s}"));
+        }
+        let p = dir.join(s);
+        match std::fs::symlink_metadata(&p) {
+            Ok(md) if md.file_type().is_file() => {}
+            _ => return Err(format!("Missing script {s}")),
+        }
+    }
+    for s in &m.settings {
+        if s.key.is_empty() || s.key.len() > 40 || !s.key.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+            return Err(format!("Invalid setting key {}", s.key));
+        }
+        if !["text", "password", "number", "bool", "select"].contains(&s.kind.as_str()) {
+            return Err(format!("Invalid setting type {}", s.kind));
+        }
+    }
+    if m.services.iter().any(|u| !util::valid_unit(u)) {
+        return Err("Invalid service name".into());
+    }
+    Ok(())
+}
+
+pub fn read_manifest(dir: &Path) -> Result<Manifest, String> {
+    let text = std::fs::read_to_string(dir.join("addon.toml")).map_err(|_| "addon.toml is missing".to_string())?;
+    toml::from_str(&text).map_err(|e| format!("addon.toml: {e}"))
+}
+
+// ---------- state ----------
+
+#[derive(Deserialize, Serialize, Clone, Default)]
+pub struct State {
+    pub enabled: bool,
+    #[serde(default)]
+    pub settings: Map<String, Value>,
+    #[serde(default)]
+    pub installed_at: i64,
+    #[serde(default)]
+    pub source: String,
+}
+
+pub fn dir_of(id: &str) -> PathBuf {
+    Path::new(ROOT).join("installed").join(id)
+}
+fn state_path(id: &str) -> PathBuf {
+    Path::new(ROOT).join("state").join(format!("{id}.json"))
+}
+fn data_dir(id: &str) -> PathBuf {
+    Path::new(ROOT).join("data").join(id)
+}
+
+pub fn load_state(id: &str) -> Option<State> {
+    serde_json::from_str(&std::fs::read_to_string(state_path(id)).ok()?).ok()
+}
+
+fn save_state(id: &str, s: &State) -> Result<(), String> {
+    let p = state_path(id);
+    std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(s).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::rename(tmp, p).map_err(|e| e.to_string())
+}
+
+pub fn ensure_root() -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    for d in ["", "installed", "state", "data", "cache"] {
+        let p = Path::new(ROOT).join(d);
+        std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).ok();
+    }
+    Ok(())
+}
+
+pub fn installed_ids() -> Vec<String> {
+    let mut ids: Vec<String> = std::fs::read_dir(Path::new(ROOT).join("installed"))
+        .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| valid_id(n)).collect())
+        .unwrap_or_default();
+    ids.sort();
+    ids
+}
+
+/// Fills in defaults and checks every value against the manifest.
+pub fn check_settings(m: &Manifest, input: &Map<String, Value>, old: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    let mut out = Map::new();
+    for s in &m.settings {
+        let mut v = input.get(&s.key).cloned().unwrap_or(Value::Null);
+        // An empty password field keeps the saved one.
+        if s.kind == "password" && v.as_str().map(|x| x.is_empty()).unwrap_or(v.is_null()) {
+            v = old.get(&s.key).cloned().unwrap_or(Value::Null);
+        }
+        if v.is_null() {
+            v = old.get(&s.key).cloned().filter(|_| !input.contains_key(&s.key)).unwrap_or_else(|| s.default.clone());
+        }
+        let v = match s.kind.as_str() {
+            "number" => {
+                let n = v.as_f64().or_else(|| v.as_str().and_then(|x| x.trim().parse().ok()));
+                match n {
+                    Some(n) => {
+                        if s.min.is_some_and(|m| n < m) || s.max.is_some_and(|m| n > m) {
+                            return Err(format!("{} must be between {} and {}", s.label, s.min.unwrap_or(f64::MIN), s.max.unwrap_or(f64::MAX)));
+                        }
+                        json!(n)
+                    }
+                    None if !s.required => Value::Null,
+                    None => return Err(format!("{} must be a number", s.label)),
+                }
+            }
+            "bool" => json!(v.as_bool().unwrap_or(false)),
+            "select" => {
+                let x = v.as_str().unwrap_or("").to_string();
+                if !s.options.contains(&x) {
+                    return Err(format!("Pick a value for {}", s.label));
+                }
+                json!(x)
+            }
+            _ => {
+                let x = v.as_str().map(String::from).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() });
+                if x.len() > 2000 || x.contains('\0') || x.contains('\n') {
+                    return Err(format!("{} is not valid", s.label));
+                }
+                if s.required && x.trim().is_empty() {
+                    return Err(format!("{} is required", s.label));
+                }
+                json!(x)
+            }
+        };
+        out.insert(s.key.clone(), v);
+    }
+    Ok(out)
+}
+
+// ---------- running scripts ----------
+
+pub fn family() -> &'static str {
+    let os = util::read_env_file("/etc/os-release");
+    let get = |k: &str| os.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone()).unwrap_or_default();
+    let id = format!("{} {}", get("ID"), get("ID_LIKE"));
+    if ["rhel", "fedora", "centos", "rocky", "almalinux"].iter().any(|x| id.contains(x)) { "rhel" } else { "debian" }
+}
+
+pub struct Run {
+    pub ok: bool,
+    pub output: String,
+}
+
+fn tail(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut i = s.len() - max;
+    while !s.is_char_boundary(i) {
+        i += 1;
+    }
+    format!("...\n{}", &s[i..])
+}
+
+/// Runs one addon script as root with a clean environment. Settings arrive
+/// as LP_SETTING_<KEY> variables and, with the event data, as JSON on stdin.
+pub async fn run_script(m: &Manifest, rel: &str, settings: &Map<String, Value>, extra_env: &[(&str, String)], stdin: &Value, timeout: Duration) -> Run {
+    let dir = dir_of(&m.id);
+    let data = data_dir(&m.id);
+    let _ = std::fs::create_dir_all(&data);
+    let mut cmd = Command::new("/bin/bash");
+    cmd.arg(dir.join(rel))
+        .current_dir(&dir)
+        .env_clear()
+        .env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+        .env("HOME", "/root")
+        .env("LANG", "C.UTF-8")
+        .env("LC_ALL", "C.UTF-8")
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .env("LP_ADDON_ID", &m.id)
+        .env("LP_ADDON_VERSION", &m.version)
+        .env("LP_ADDON_DIR", &dir)
+        .env("LP_DATA_DIR", &data)
+        .env("LP_FAMILY", family())
+        .env("LP_PANEL_VERSION", crate::panel::VERSION)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    for (k, v) in settings {
+        let val = match v {
+            Value::String(s) => s.clone(),
+            Value::Null => String::new(),
+            Value::Bool(b) => if *b { "1".into() } else { "0".into() },
+            Value::Number(n) => n.as_f64().filter(|f| f.fract() == 0.0).map(|f| format!("{}", f as i64)).unwrap_or_else(|| n.to_string()),
+            other => other.to_string(),
+        };
+        cmd.env(format!("LP_SETTING_{}", k.to_uppercase()), val);
+    }
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return Run { ok: false, output: e.to_string() },
+    };
+    if let Some(mut si) = child.stdin.take() {
+        let body = serde_json::to_vec(stdin).unwrap_or_default();
+        let _ = si.write_all(&body).await;
+    }
+    match tokio::time::timeout(timeout, child.wait_with_output()).await {
+        Ok(Ok(o)) => {
+            let mut s = String::from_utf8_lossy(&o.stdout).into_owned();
+            let e = String::from_utf8_lossy(&o.stderr);
+            if !e.trim().is_empty() {
+                if !s.is_empty() && !s.ends_with('\n') {
+                    s.push('\n');
+                }
+                s.push_str(&e);
+            }
+            Run { ok: o.status.success(), output: tail(s.trim_end(), 16 * 1024) }
+        }
+        Ok(Err(e)) => Run { ok: false, output: e.to_string() },
+        Err(_) => Run { ok: false, output: format!("Stopped after {} seconds", timeout.as_secs()) },
+    }
+}
+
+// ---------- registry ----------
+
+pub fn registry_url() -> String {
+    util::read_env_file(util::ENV_FILE)
+        .into_iter()
+        .find(|(k, _)| k == "LP_ADDON_REGISTRY")
+        .map(|(_, v)| v.trim_end_matches('/').to_string())
+        .filter(|v| v.starts_with("https://"))
+        .unwrap_or_else(|| DEFAULT_REGISTRY.to_string())
+}
+
+fn trusted_keys() -> Vec<Vec<u8>> {
+    let mut keys: Vec<String> = OFFICIAL_KEYS.iter().map(|k| k.to_string()).collect();
+    keys.extend(std::fs::read_to_string(KEYS_FILE).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')));
+    keys.iter().filter_map(|k| unhex(k)).filter(|k| k.len() == 32).collect()
+}
+
+pub fn unhex(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+}
+
+pub fn verify(data: &[u8], sig_hex: &str) -> bool {
+    let Some(sig) = unhex(sig_hex) else { return false };
+    trusted_keys().iter().any(|k| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, k).verify(data, &sig).is_ok())
+}
+
+async fn fetch(url: &str, out: &Path, max_bytes: u64) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Addons are only downloaded over HTTPS".into());
+    }
+    let max = max_bytes.to_string();
+    let o = Command::new("curl")
+        .args(["-fsSL", "--proto", "=https", "--max-time", "120", "--max-filesize", &max, "-o"])
+        .arg(out)
+        .arg(url)
+        .output()
+        .await
+        .map_err(|e| format!("curl: {e}"))?;
+    if o.status.success() {
+        Ok(())
+    } else {
+        Err(format!("Download failed: {url} ({})", String::from_utf8_lossy(&o.stderr).trim()))
+    }
+}
+
+/// Downloads the registry index and checks its signature.
+pub async fn catalog() -> Result<Value, String> {
+    ensure_root()?;
+    let base = registry_url();
+    let cache = Path::new(ROOT).join("cache");
+    let idx = cache.join("index.json");
+    let sig = cache.join("index.json.sig");
+    fetch(&format!("{base}/index.json"), &idx, 5 << 20).await?;
+    fetch(&format!("{base}/index.json.sig"), &sig, 4096).await?;
+    let body = std::fs::read(&idx).map_err(|e| e.to_string())?;
+    let sig = std::fs::read_to_string(&sig).map_err(|e| e.to_string())?;
+    if !verify(&body, &sig) {
+        return Err("The addon registry signature is not valid. Nothing was installed.".into());
+    }
+    let mut v: Value = serde_json::from_slice(&body).map_err(|_| "The addon registry index is not valid JSON".to_string())?;
+    let fam = family();
+    if let Some(list) = v["addons"].as_array_mut() {
+        for a in list {
+            let core = a["core"].as_str().unwrap_or("");
+            let fams: Vec<String> = a["families"].as_array().map(|x| x.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default();
+            a["compatible"] = json!((core.is_empty() || version_ok(core, crate::panel::VERSION)) && (fams.is_empty() || fams.iter().any(|f| f == fam)));
+        }
+    }
+    Ok(v)
+}
+
+fn sha256_file(p: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let data = std::fs::read(p).map_err(|e| e.to_string())?;
+    Ok(util::hex(&Sha256::digest(&data)))
+}
+
+/// Lists an archive and refuses links, absolute paths and "..".
+async fn check_archive(file: &Path) -> Result<(), String> {
+    let o = Command::new("tar").arg("-tvzf").arg(file).env("LC_ALL", "C").output().await.map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        return Err("The addon archive is damaged".into());
+    }
+    for line in String::from_utf8_lossy(&o.stdout).lines() {
+        let kind = line.chars().next().unwrap_or('?');
+        if kind != '-' && kind != 'd' {
+            return Err("The addon archive contains links or special files".into());
+        }
+    }
+    let o = Command::new("tar").arg("-tzf").arg(file).output().await.map_err(|e| e.to_string())?;
+    for name in String::from_utf8_lossy(&o.stdout).lines() {
+        let n = name.trim_start_matches("./");
+        if name.starts_with('/') || n.split('/').any(|s| s == "..") {
+            return Err("The addon archive contains unsafe paths".into());
+        }
+    }
+    Ok(())
+}
+
+/// Copies a folder tree, skipping links.
+fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+        let ft = e.file_type().map_err(|e| e.to_string())?;
+        let dest = to.join(e.file_name());
+        if ft.is_dir() {
+            copy_tree(&e.path(), &dest)?;
+        } else if ft.is_file() {
+            std::fs::copy(e.path(), &dest).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn lock_down(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::process::Command::new("chown").args(["-R", "root:root"]).arg(dir).status();
+    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+}
+
+/// Moves a staged addon into place and runs its install script.
+async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
+    let fam = family();
+    let m = read_manifest(staged)?;
+    validate(&m, staged, fam)?;
+    lock_down(staged);
+    let dest = dir_of(&m.id);
+    let old = Path::new(ROOT).join("cache").join(format!("{}.previous", m.id));
+    let _ = std::fs::remove_dir_all(&old);
+    let upgrade = dest.exists();
+    if upgrade {
+        std::fs::rename(&dest, &old).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(staged, &dest).map_err(|e| e.to_string())?;
+
+    let mut state = load_state(&m.id).unwrap_or(State { enabled: true, ..Default::default() });
+    let settings = check_settings(&m, &Map::new(), &state.settings).unwrap_or_default();
+    let mut log = String::new();
+    if let Some(s) = &m.scripts.install {
+        let env = [("LP_UPGRADE", if upgrade { "1".to_string() } else { "0".to_string() })];
+        let r = run_script(&m, s, &settings, &env, &json!({ "settings": settings }), Duration::from_secs(900)).await;
+        log.push_str(&r.output);
+        if !r.ok {
+            let _ = std::fs::remove_dir_all(&dest);
+            if upgrade {
+                let _ = std::fs::rename(&old, &dest);
+            }
+            return Err(format!("The install script failed:\n{}", r.output));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    state.settings = settings;
+    state.source = source.to_string();
+    state.installed_at = now();
+    save_state(&m.id, &state)?;
+    if !upgrade && !m.settings.is_empty() {
+        if let Some(s) = &m.scripts.configure {
+            let r = run_script(&m, s, &state.settings, &[], &json!({ "settings": state.settings }), Duration::from_secs(300)).await;
+            log.push_str(&format!("\n{}", r.output));
+        }
+    }
+    Ok(json!({ "id": m.id, "version": m.version, "upgrade": upgrade, "log": log.trim() }))
+}
+
+pub async fn install_from_registry(id: &str) -> Result<Value, String> {
+    if !valid_id(id) {
+        return Err("Invalid addon id".into());
+    }
+    let cat = catalog().await?;
+    let entry = cat["addons"]
+        .as_array()
+        .and_then(|l| l.iter().find(|a| a["id"].as_str() == Some(id)))
+        .cloned()
+        .ok_or("This addon is not in the registry")?;
+    if entry["compatible"] != json!(true) {
+        return Err("This addon does not support this system or litePanel version".into());
+    }
+    let url = entry["url"].as_str().ok_or("The registry entry has no download")?;
+    let url = if url.starts_with("https://") { url.to_string() } else { format!("{}/{}", registry_url(), url.trim_start_matches('/')) };
+    let want = entry["sha256"].as_str().unwrap_or("").to_lowercase();
+    let file = Path::new(ROOT).join("cache").join(format!("{id}.tar.gz"));
+    fetch(&url, &file, 50 << 20).await?;
+    let got = sha256_file(&file)?;
+    if want.len() != 64 || got != want {
+        let _ = std::fs::remove_file(&file);
+        return Err("The downloaded addon does not match the signed registry. Nothing was installed.".into());
+    }
+    check_archive(&file).await?;
+    let staged = Path::new(ROOT).join("cache").join(format!("{id}.new"));
+    let _ = std::fs::remove_dir_all(&staged);
+    std::fs::create_dir_all(&staged).map_err(|e| e.to_string())?;
+    let o = Command::new("tar")
+        .args(["-xzf"])
+        .arg(&file)
+        .args(["--no-same-owner", "--no-same-permissions", "-C"])
+        .arg(&staged)
+        .output()
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&file);
+    if !o.status.success() {
+        return Err("Could not unpack the addon".into());
+    }
+    let m = read_manifest(&staged)?;
+    if m.id != id || Some(m.version.as_str()) != entry["version"].as_str() {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err("The addon archive does not match the registry entry".into());
+    }
+    activate(&staged, "registry").await
+}
+
+/// Installs an addon from a local folder. Root only (the CLI), for development.
+pub async fn install_from_dir(src: &Path) -> Result<Value, String> {
+    ensure_root()?;
+    let m = read_manifest(src)?;
+    if !valid_id(&m.id) {
+        return Err("Invalid addon id".into());
+    }
+    let staged = Path::new(ROOT).join("cache").join(format!("{}.new", m.id));
+    let _ = std::fs::remove_dir_all(&staged);
+    copy_tree(src, &staged)?;
+    activate(&staged, "local").await
+}
+
+pub async fn uninstall(id: &str) -> Result<Value, String> {
+    let (m, st) = load(id)?;
+    let mut log = String::new();
+    if let Some(s) = &m.scripts.uninstall {
+        let r = run_script(&m, s, &st.settings, &[], &json!({ "settings": st.settings }), Duration::from_secs(600)).await;
+        log = r.output;
+        if !r.ok {
+            return Err(format!("The uninstall script failed:\n{log}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir_of(id));
+    let _ = std::fs::remove_file(state_path(id));
+    let _ = std::fs::remove_dir_all(data_dir(id));
+    Ok(json!({ "log": log }))
+}
+
+pub fn load(id: &str) -> Result<(Manifest, State), String> {
+    if !valid_id(id) {
+        return Err("Invalid addon id".into());
+    }
+    let dir = dir_of(id);
+    let m = read_manifest(&dir).map_err(|_| "This addon is not installed".to_string())?;
+    Ok((m, load_state(id).unwrap_or_default()))
+}
+
+// ---------- listing, settings, actions, hooks ----------
+
+async fn unit_state(unit: &str) -> String {
+    match Command::new("systemctl").args(["is-active", unit]).output().await {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        Err(_) => "unknown".into(),
+    }
+}
+
+fn public_settings(m: &Manifest, st: &State) -> Map<String, Value> {
+    // Never send saved passwords back to the browser.
+    let mut out = st.settings.clone();
+    for s in &m.settings {
+        if s.kind == "password" {
+            let set = out.get(&s.key).and_then(|v| v.as_str()).is_some_and(|v| !v.is_empty());
+            out.insert(s.key.clone(), json!(if set { "********" } else { "" }));
+        }
+    }
+    out
+}
+
+pub async fn list() -> Result<Value, String> {
+    let mut out = Vec::new();
+    for id in installed_ids() {
+        let Ok((m, st)) = load(&id) else { continue };
+        let mut services = Vec::new();
+        for u in &m.services {
+            services.push(json!({ "unit": u, "active": unit_state(u).await }));
+        }
+        out.push(json!({
+            "id": m.id, "name": m.name, "version": m.version, "description": m.description,
+            "author": m.author, "homepage": m.homepage, "category": m.category,
+            "permissions": m.permissions, "settings_schema": m.settings,
+            "actions": m.actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger })).collect::<Vec<_>>(),
+            "hooks": m.hooks.keys().collect::<Vec<_>>(),
+            "enabled": st.enabled, "settings": public_settings(&m, &st),
+            "installed_at": st.installed_at, "source": st.source, "services": services,
+        }));
+    }
+    Ok(Value::Array(out))
+}
+
+pub async fn set_enabled(id: &str, enabled: bool) -> Result<Value, String> {
+    let (m, mut st) = load(id)?;
+    let script = if enabled { &m.scripts.enable } else { &m.scripts.disable };
+    let mut log = String::new();
+    if let Some(s) = script {
+        let r = run_script(&m, s, &st.settings, &[], &json!({ "settings": st.settings }), Duration::from_secs(300)).await;
+        log = r.output;
+        if !r.ok {
+            return Err(format!("The {} script failed:\n{log}", if enabled { "enable" } else { "disable" }));
+        }
+    }
+    st.enabled = enabled;
+    save_state(id, &st)?;
+    Ok(json!({ "log": log }))
+}
+
+pub async fn configure(id: &str, input: Map<String, Value>) -> Result<Value, String> {
+    let (m, mut st) = load(id)?;
+    let settings = check_settings(&m, &input, &st.settings)?;
+    let mut log = String::new();
+    if let Some(s) = &m.scripts.configure {
+        let r = run_script(&m, s, &settings, &[], &json!({ "settings": settings }), Duration::from_secs(300)).await;
+        log = r.output;
+        if !r.ok {
+            return Err(format!("The new settings were not applied:\n{log}"));
+        }
+    }
+    st.settings = settings;
+    save_state(id, &st)?;
+    Ok(json!({ "log": log }))
+}
+
+pub async fn action(id: &str, action: &str) -> Result<Value, String> {
+    let (m, st) = load(id)?;
+    let a = m.actions.iter().find(|a| a.id == action).ok_or("Unknown action")?.clone();
+    let r = run_script(&m, &a.script, &st.settings, &[("LP_ACTION", a.id.clone())], &json!({ "settings": st.settings }), Duration::from_secs(300)).await;
+    Ok(json!({ "ok": r.ok, "output": r.output }))
+}
+
+/// Runs every enabled addon's hook for an event, one after another.
+pub async fn hooks(event: &str, data: Value) -> Result<Value, String> {
+    if !EVENTS.contains(&event) {
+        return Err("Unknown event".into());
+    }
+    let mut results = Vec::new();
+    for id in installed_ids() {
+        let Ok((m, st)) = load(&id) else { continue };
+        if !st.enabled {
+            continue;
+        }
+        let Some(script) = m.hooks.get(event) else { continue };
+        let body = json!({ "event": event, "data": data, "settings": st.settings });
+        let r = run_script(&m, script, &st.settings, &[("LP_EVENT", event.to_string())], &body, Duration::from_secs(180)).await;
+        results.push(json!({ "addon": m.id, "name": m.name, "ok": r.ok, "output": r.output }));
+    }
+    Ok(Value::Array(results))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert!(version_ok(">=0.2.0", "0.2.0"));
+        assert!(version_ok(">=0.2.0, <1.0.0", "0.9.3"));
+        assert!(!version_ok(">=0.3.0", "0.2.9"));
+        assert!(!version_ok("<1.0.0", "1.0.0"));
+        assert!(version_ok("", "0.2.0"));
+        assert!(parse_version("1.2").is_none());
+    }
+
+    #[test]
+    fn paths_and_ids() {
+        assert!(safe_rel("hooks/domain-added.sh"));
+        assert!(!safe_rel("../x.sh"));
+        assert!(!safe_rel("/etc/passwd"));
+        assert!(!safe_rel("a/./b.sh"));
+        assert!(valid_id("fail2ban"));
+        assert!(!valid_id("Fail2ban"));
+        assert!(!valid_id("x"));
+    }
+
+    #[test]
+    fn settings_rules() {
+        let m: Manifest = toml::from_str(
+            r#"
+            id = "demo"
+            name = "Demo"
+            version = "1.0.0"
+            [[settings]]
+            key = "maxretry"
+            label = "Max retries"
+            type = "number"
+            default = 5
+            min = 1
+            max = 50
+            [[settings]]
+            key = "mode"
+            label = "Mode"
+            type = "select"
+            options = ["a", "b"]
+            default = "a"
+            [[settings]]
+            key = "token"
+            label = "Token"
+            type = "password"
+            "#,
+        )
+        .unwrap();
+        let s = check_settings(&m, &Map::new(), &Map::new()).unwrap();
+        assert_eq!(s["maxretry"], json!(5.0));
+        assert_eq!(s["mode"], json!("a"));
+        let mut bad = Map::new();
+        bad.insert("maxretry".into(), json!(500));
+        assert!(check_settings(&m, &bad, &Map::new()).is_err());
+        let mut old = Map::new();
+        old.insert("token".into(), json!("secret"));
+        let mut keep = Map::new();
+        keep.insert("token".into(), json!(""));
+        assert_eq!(check_settings(&m, &keep, &old).unwrap()["token"], json!("secret"));
+    }
+
+    #[test]
+    fn signatures() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let rng = ring::rand::SystemRandom::new();
+        let pk8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let kp = Ed25519KeyPair::from_pkcs8(pk8.as_ref()).unwrap();
+        let sig = util::hex(kp.sign(b"index").as_ref());
+        let pubk = kp.public_key().as_ref().to_vec();
+        let ok = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &pubk).verify(b"index", &unhex(&sig).unwrap()).is_ok();
+        assert!(ok);
+        // Not signed by a trusted key.
+        assert!(!verify(b"index", &sig));
+    }
+}

@@ -29,6 +29,7 @@ const paths: Record<string, string> = {
   file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   power: 'M12 3v9M7 6.3a7 7 0 1 0 10 0',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  puzzle: 'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',
 }
 </script>
 
