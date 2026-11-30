@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { t, locale, learn } from './i18n'
+import { t, tLines, locale, learn } from './i18n'
 
 export interface User {
   id: number
@@ -112,7 +112,7 @@ export const toasts = reactive<{ id: number; text: string; kind: 'ok' | 'error' 
 let tid = 0
 export function toast(text: string, kind: 'ok' | 'error' = 'ok') {
   const id = ++tid
-  toasts.push({ id, text: t(text), kind })
+  toasts.push({ id, text: text.includes('\n') ? tLines(text) : t(text), kind })
   setTimeout(() => toasts.splice(toasts.findIndex((t) => t.id === id), 1), kind === 'error' ? 6000 : 3000)
 }
 

@@ -103,11 +103,11 @@ async function remove(row: any) {
       </div>
     </div>
     <div v-if="message" class="note ok spread" style="margin-bottom: 16px">
-      <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ $t(message) }}</pre>
+      <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ $tl(message) }}</pre>
       <button class="btn sm ghost icon" @click="message = ''"><Icon name="x" :size="14" /></button>
     </div>
     <div class="card flush">
-      <div v-if="error" class="note bad" style="margin: 14px 18px">{{ $t(error) }}</div>
+      <div v-if="error" class="note bad" style="margin: 14px 18px">{{ $tl(error) }}</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th v-for="c in page.columns" :key="c.key">{{ $t(c.label) }}</th><th></th></tr></thead>
