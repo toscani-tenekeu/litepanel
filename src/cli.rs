@@ -183,7 +183,15 @@ async fn build_registry(dir: &std::path::Path, keyfile: &str) -> Result<(), Stri
             return Err(format!("tar failed for {}", m.id));
         }
         let bytes = std::fs::read(&out).map_err(|e| e.to_string())?;
+        // The catalog only shows the name, description, category and permissions.
+        let shown: Vec<&String> = [&m.name, &m.description, &m.category].into_iter().chain(m.permissions.iter()).collect();
+        let translations: std::collections::BTreeMap<&String, std::collections::BTreeMap<&String, &String>> = m
+            .translations
+            .iter()
+            .map(|(lang, t)| (lang, t.iter().filter(|(k, _)| shown.contains(k)).collect()))
+            .collect();
         entries.push(serde_json::json!({
+            "translations": translations,
             "id": m.id, "name": m.name, "version": m.version, "description": m.description,
             "author": m.author, "homepage": m.homepage, "category": m.category, "core": m.core,
             "families": m.families, "permissions": m.permissions,

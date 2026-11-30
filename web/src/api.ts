@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { t, locale } from './i18n'
+import { t, locale, learn } from './i18n'
 
 export interface User {
   id: number
@@ -60,7 +60,9 @@ export async function loadSession() {
   try {
     const me = await get('/me')
     Object.assign(session, me, { loaded: true })
-    session.pages = me.user.role !== 'reseller' ? await get('/pages').catch(() => []) : []
+    const pages = me.user.role !== 'reseller' ? await get('/pages').catch(() => []) : []
+    learn(pages)
+    session.pages = pages
   } catch {
     session.user = null
     session.loaded = true

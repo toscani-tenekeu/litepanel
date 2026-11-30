@@ -30,7 +30,11 @@ export async function loadLanguage() {
   if (lang === 'en') return
   table = (await loaders[lang]()).default
   // Keys with {0}, {1}... also match server messages that carry values.
-  // Only keys with enough fixed text, longest first, so "{0} of {1}" can't swallow a sentence.
+  buildPatterns()
+}
+
+// Only keys with enough fixed text, longest first, so "{0} of {1}" can't swallow a sentence.
+function buildPatterns() {
   patterns = Object.keys(table)
     .filter((k) => /\{\d\}/.test(k) && k.replace(/\{\d\}/g, '').trim().length >= 12)
     .sort((a, b) => b.length - a.length)
@@ -60,6 +64,16 @@ export function t(text: string, args: unknown[] = []): string {
     }
   }
   return s
+}
+
+/** Adds addon translations ({ fr: { "English": "Français" } }) without replacing the panel's own. */
+export function learn(items: { translations?: Record<string, Record<string, string>> }[] | undefined) {
+  if (lang === 'en' || !items) return
+  for (const it of items) {
+    const m = it?.translations?.[lang]
+    if (m) for (const k in m) if (!(k in table)) table[k] = m[k]
+  }
+  buildPatterns()
 }
 
 export function setLanguage(l: Lang) {

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import { get, post, put, attempt, confirmAction, toast, waitTask, date } from '../api'
+import { learn } from '../i18n'
 
 const route = useRoute()
 const router = useRouter()
@@ -15,6 +16,7 @@ const out = ref<{ title: string; text: string; ok: boolean } | null>(null)
 
 async function load() {
   const list = await get('/addons')
+  learn(list)
   a.value = list.find((x: any) => x.id === id) || null
   if (!a.value) return
   const f: Record<string, any> = {}
@@ -76,9 +78,9 @@ async function remove() {
   <template v-else>
     <div class="page-head">
       <div>
-        <div class="row"><span class="addon-mark"><Icon name="puzzle" :size="18" /></span><h1>{{ a.name }}</h1>
+        <div class="row"><span class="addon-mark"><Icon name="puzzle" :size="18" /></span><h1>{{ $t(a.name) }}</h1>
           <span class="badge" :class="a.enabled ? 'ok' : ''">{{ a.enabled ? $t('On') : $t('Off') }}</span></div>
-        <p>{{ a.description }}</p>
+        <p>{{ $t(a.description) }}</p>
         <p class="small">{{ $t('Version {0}', [a.version]) }}<template v-if="a.author"> {{ $t('· by {0}', [a.author]) }}</template> {{ $t('· installed {0}', [date(a.installed_at)]) }}<template v-if="a.homepage"> · <a :href="a.homepage" target="_blank" rel="noopener">{{ $t('Website') }}</a></template></p>
       </div>
       <div class="row">
@@ -91,13 +93,13 @@ async function remove() {
       <form v-if="schema.length" class="card form" @submit.prevent="save">
         <h2>{{ $t('Settings') }}</h2>
         <template v-for="s in schema" :key="s.key">
-          <label v-if="s.type === 'bool'" class="check"><input type="checkbox" v-model="form[s.key]" />{{ s.label }}</label>
-          <label v-else class="field"><span>{{ s.label }}</span>
-            <select v-if="s.type === 'select'" v-model="form[s.key]"><option v-for="o in s.options" :key="o" :value="o">{{ o }}</option></select>
+          <label v-if="s.type === 'bool'" class="check"><input type="checkbox" v-model="form[s.key]" />{{ $t(s.label) }}</label>
+          <label v-else class="field"><span>{{ $t(s.label) }}</span>
+            <select v-if="s.type === 'select'" v-model="form[s.key]"><option v-for="o in s.options" :key="o" :value="o">{{ $t(o) }}</option></select>
             <input v-else-if="s.type === 'number'" v-model.number="form[s.key]" type="number" :min="s.min" :max="s.max" :required="s.required" step="any" />
             <input v-else-if="s.type === 'password'" v-model="form[s.key]" type="password" autocomplete="new-password" :placeholder="a.settings[s.key] ? $t('Saved. Leave empty to keep.') : ''" />
             <input v-else v-model="form[s.key]" :required="s.required" />
-            <small v-if="s.help">{{ s.help }}</small>
+            <small v-if="s.help">{{ $t(s.help) }}</small>
           </label>
         </template>
         <div><button class="btn primary" :disabled="!!busy"><span v-if="busy === 'save'" class="spin" />{{ $t('Save and apply') }}</button></div>
@@ -115,13 +117,13 @@ async function remove() {
           <h2>{{ $t('Actions') }}</h2>
           <div class="row">
             <button v-for="act in a.actions" :key="act.id" class="btn" :class="{ danger: act.danger }" :disabled="!!busy" @click="run(act)">
-              <span v-if="busy === act.id" class="spin" />{{ act.label }}
+              <span v-if="busy === act.id" class="spin" />{{ $t(act.label) }}
             </button>
           </div>
         </div>
         <div class="card">
           <h2>{{ $t('What it does') }}</h2>
-          <ul v-if="a.permissions.length" style="margin: 0 0 10px; padding-left: 18px"><li v-for="p in a.permissions" :key="p">{{ p }}</li></ul>
+          <ul v-if="a.permissions.length" style="margin: 0 0 10px; padding-left: 18px"><li v-for="p in a.permissions" :key="p">{{ $t(p) }}</li></ul>
           <div v-if="a.hooks.length" class="muted small">{{ $t('Reacts to: {0}', [a.hooks.join(', ')]) }}</div>
           <div v-else class="muted small">{{ $t('Does not react to account or domain changes.') }}</div>
         </div>
@@ -131,6 +133,6 @@ async function remove() {
 
   <Modal v-if="out" :title="out.title" wide @close="out = null">
     <div v-if="!out.ok" class="note bad" style="margin-bottom: 12px">{{ $t('The script reported an error.') }}</div>
-    <pre>{{ out.text }}</pre>
+    <pre>{{ $t(out.text) }}</pre>
   </Modal>
 </template>
