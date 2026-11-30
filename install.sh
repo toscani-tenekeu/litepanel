@@ -239,6 +239,10 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/local/lib/litepanel/quota-setup.sh
 TimeoutStartSec=900
+# It may install a kernel module package (and rebuild the initramfs): stay out of the way.
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
 
 [Install]
 WantedBy=multi-user.target

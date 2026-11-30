@@ -435,7 +435,8 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
 
     let mut warning = None;
     if system {
-        if let Err(e) = proto::quick(Req::UserCreate { name: username.clone() }).await {
+        // Longer than a quick call: on a busy disk (just after install, for example) useradd can be slow.
+        if let Err(e) = proto::call(&Req::UserCreate { name: username.clone() }, std::time::Duration::from_secs(90)).await {
             app.db.get().execute("DELETE FROM users WHERE id = ?1", [id.0])?;
             return Err(agent_err(e));
         }
