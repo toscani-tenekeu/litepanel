@@ -205,3 +205,6 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 .uploads { padding: 10px 18px; border-bottom: 1px solid var(--border); display: grid; gap: 4px; }
 .card.dropping { outline: 2px dashed var(--brand); outline-offset: -6px; }
 .editor { width: 100%; min-height: 60vh; font: 13px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; tab-size: 4; white-space: pre; resize: vertical; }
+
+/* long values in addon page tables (DKIM keys...) wrap instead of widening the table */
+td.long { word-break: break-all; white-space: normal; min-width: 220px; max-width: 520px; }

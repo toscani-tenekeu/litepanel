@@ -113,7 +113,7 @@ async function remove(row: any) {
           <thead><tr><th v-for="c in page.columns" :key="c.key">{{ c.label }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="r in rows" :key="r.id">
-              <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24 }">
+              <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
                 <b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
               </td>
               <td class="actions">

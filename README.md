@@ -106,6 +106,7 @@ Available now:
 | **SSL certificates** | Free Let's Encrypt certificates, issued when a domain is added and renewed automatically, with optional HTTPS redirect. |
 | **MariaDB** | Accounts create their own databases, each with its own user and password. Database users are locked while the account is suspended. |
 | **DNS server** | PowerDNS: a zone for every domain, made automatically. Accounts edit their own records. |
+| **Mail** | Postfix, Dovecot and DKIM: mailboxes with quotas in each account's home, forwarders, IMAP/POP3/SMTP over TLS, and one-click mail DNS records. |
 | **One-click apps** | WordPress on any domain in one step, with its own database. |
 | **Backups** | Daily backups of each account's files and databases, with optional SFTP copy to another server. Accounts back up and restore on their own. |
 | **SFTP access** | Accounts upload with any SFTP client, using a password or SSH key. No shell and no tunnels. |
@@ -136,6 +137,10 @@ To write your own, see the [addon guide](https://github.com/toscani-tenekeu/lite
   <tr>
     <td><img src="docs/screenshots/dns.png" alt="DNS records"><p align="center">DNS records, from the DNS addon</p></td>
     <td><img src="docs/screenshots/apps.png" alt="Apps"><p align="center">One-click WordPress</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/mail.png" alt="Email accounts"><p align="center">Email accounts</p></td>
+    <td><img src="docs/screenshots/maildns.png" alt="Mail DNS"><p align="center">Mail DNS, added in one click</p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/backups.png" alt="Backups"><p align="center">Backups and restore</p></td>
@@ -200,8 +205,8 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 - [x] **Phase 0:** core, accounts, packages, domains, server tools, installer
 - [x] **Phase 1:** addon system (manifest, signed registry, events, settings, actions), first addon: Fail2ban
 - [x] **Phase 2:** web hosting: nginx, PHP-FPM, site SSL, MariaDB, DNS (PowerDNS), file manager
-- [ ] **Phase 3:** ~~backups~~, ~~SFTP~~, ~~cron jobs~~, ~~one-click WordPress~~ done; mail next
-- [ ] **Phase 4:** security and monitoring addons, VPS (Incus/LXC), Docker, billing modules
+- [x] **Phase 3:** mail, backups, SFTP, cron jobs, one-click WordPress
+- [ ] **Phase 4:** webmail, security and monitoring addons, VPS (Incus/LXC), Docker, billing modules
 
 ## Build from source
 
