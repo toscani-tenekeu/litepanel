@@ -576,5 +576,12 @@ export default {
  "· Linux user {0}, home /home/{1}": "· utilisateur Linux {0}, dossier /home/{1}",
  "· by {0}": "· par {0}",
  "· installed {0}": "· installé le {0}",
- "· up to {0} each": "· jusqu'à {0} chacun"
+ "· up to {0} each": "· jusqu'à {0} chacun",
+ "Light mode": "Mode clair",
+ "Dark mode": "Mode sombre",
+ "Keep sidebar open": "Garder le menu ouvert",
+ "Use automatic sidebar": "Menu automatique",
+ "Your server, light and fast.": "Votre serveur, léger et rapide.",
+ "Accounts, websites, mail and DNS from one small panel. Everything else is an addon.": "Comptes, sites, e-mails et DNS depuis un petit panneau. Tout le reste est un addon.",
+ "Use your litePanel account.": "Utilisez votre compte litePanel."
 } as Record<string, string>

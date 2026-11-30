@@ -2,6 +2,8 @@
 import { ref, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import Logo from '../components/Logo.vue'
+import Icon from '../components/Icon.vue'
+import { isDark, toggleTheme } from '../theme'
 import { post, loadSession } from '../api'
 import { languages, lang, setLanguage, type Lang } from '../i18n'
 
@@ -37,22 +39,37 @@ async function submit() {
 
 <template>
   <div class="login">
-    <form class="card form" @submit.prevent="submit">
-      <div class="brand"><Logo />{{ $t('litePanel') }}</div>
-      <template v-if="!needCode">
-        <label class="field"><span>{{ $t('Username') }}</span><input v-model="username" autocomplete="username" autofocus required /></label>
-        <label class="field"><span>{{ $t('Password') }}</span><input v-model="password" type="password" autocomplete="current-password" required /></label>
-      </template>
-      <label v-else class="field">
-        <span>{{ $t('2FA code') }}</span>
-        <input ref="codeInput" v-model="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required />
-        <small>{{ $t('Open your authenticator app and enter the 6-digit code.') }}</small>
-      </label>
-      <div v-if="error" class="note bad">{{ $t(error) }}</div>
-      <button class="btn primary" :disabled="busy"><span v-if="busy" class="spin" />{{ $t('Sign in') }}</button>
-      <div class="lang-switch">
-        <button v-for="(name, code) in languages" :key="code" type="button" class="btn ghost sm" :class="{ on: code === lang }" @click="code !== lang && setLanguage(code as Lang)">{{ name }}</button>
+    <section class="login-brand" aria-hidden="true">
+      <div class="brand"><span class="mark"><Logo :size="32" /></span>{{ $t('litePanel') }}</div>
+      <div>
+        <h1>{{ $t('Your server, light and fast.') }}</h1>
+        <p>{{ $t('Accounts, websites, mail and DNS from one small panel. Everything else is an addon.') }}</p>
       </div>
-    </form>
+      <div class="small" style="color: #a6c8ff">litePanel</div>
+    </section>
+    <div class="login-side">
+      <form class="login-card form" @submit.prevent="submit">
+        <div class="brand"><Logo />{{ $t('litePanel') }}</div>
+        <div>
+          <h2>{{ $t('Sign in') }}</h2>
+          <p class="muted" style="margin: 0">{{ $t('Use your litePanel account.') }}</p>
+        </div>
+        <template v-if="!needCode">
+          <label class="field"><span>{{ $t('Username') }}</span><input v-model="username" autocomplete="username" autofocus required /></label>
+          <label class="field"><span>{{ $t('Password') }}</span><input v-model="password" type="password" autocomplete="current-password" required /></label>
+        </template>
+        <label v-else class="field">
+          <span>{{ $t('2FA code') }}</span>
+          <input ref="codeInput" v-model="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required />
+          <small>{{ $t('Open your authenticator app and enter the 6-digit code.') }}</small>
+        </label>
+        <div v-if="error" class="note bad">{{ $t(error) }}</div>
+        <button class="btn primary" :disabled="busy">{{ $t('Sign in') }}<span v-if="busy" class="spin" /><Icon v-else name="arrow" /></button>
+        <div class="lang-switch">
+          <button v-for="(name, code) in languages" :key="code" type="button" class="btn ghost sm" :class="{ on: code === lang }" @click="code !== lang && setLanguage(code as Lang)">{{ name }}</button>
+          <button type="button" class="btn ghost sm icon" @click="toggleTheme" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')"><Icon :name="isDark ? 'sun' : 'moon'" :size="16" /></button>
+        </div>
+      </form>
+    </div>
   </div>
 </template>

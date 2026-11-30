@@ -68,7 +68,7 @@ async function deleteToken(t: any) {
 
 <template>
   <div class="page-head"><div><h1>{{ $t('Security') }}</h1><p>{{ $t('Sign-in settings for {0}.', [session.user?.username]) }}</p></div></div>
-  <div class="tabs">
+  <div v-thumb class="tabs">
     <button v-for="[k, l] in [['password', 'Password'], ['2fa', 'Two-factor'], ['sessions', 'Sessions'], ['tokens', 'API tokens'], ['language', 'Language']]" :key="k" :class="{ on: tab === k }" @click="tab = k">{{ $t(l) }}</button>
   </div>
 

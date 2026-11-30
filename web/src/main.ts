@@ -4,6 +4,7 @@ import App from './App.vue'
 import { session, loadSession } from './api'
 import { loadLanguage, t, tLines } from './i18n'
 import './style.css'
+import { thumb } from './theme'
 
 
 const routes = [
@@ -42,5 +43,6 @@ loadLanguage().finally(() => {
   const app = createApp(App)
   app.config.globalProperties.$t = t
   app.config.globalProperties.$tl = tLines
+  app.directive('thumb', thumb)
   app.use(router).mount('#app')
 })
