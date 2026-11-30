@@ -38,6 +38,7 @@ const paths: Record<string, string> = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   apps: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
+  mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
   puzzle: 'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',
 }
 </script>
@@ -45,6 +46,6 @@ const paths: Record<string, string> = {
 <template>
   <svg :width="props.size ?? 18" :height="props.size ?? 18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path :d="paths[props.name] || ''" />
+    <path :d="paths[props.name] || paths.puzzle" />
   </svg>
 </template>
