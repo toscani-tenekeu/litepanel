@@ -397,7 +397,13 @@ async fn as_user(name: &str, req: &Value, stdout: std::process::Stdio) -> Result
     if uid == 0 {
         return Err("Refusing to act as root".into());
     }
+    // After an update replaced the binary, current_exe() names the old, deleted file
+    // ("/usr/local/bin/litepanel (deleted)"); the new one is at the same path.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(p) if std::path::Path::new(p).exists() => std::path::PathBuf::from(p),
+        _ => exe,
+    };
     let mut child = Command::new("setpriv")
         .args(["--reuid", &uid.to_string(), "--regid", &gid.to_string(), "--init-groups", "--reset-env", "--"])
         .arg(exe)
