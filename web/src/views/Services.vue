@@ -40,38 +40,38 @@ async function showLogs(s: any) {
 
 <template>
   <div class="page-head">
-    <div><h1>Services</h1><p>systemd services on this server.</p></div>
-    <button class="btn" @click="load"><Icon name="refresh" />Refresh</button>
+    <div><h1>{{ $t('Services') }}</h1><p>{{ $t('systemd services on this server.') }}</p></div>
+    <button class="btn" @click="load"><Icon name="refresh" />{{ $t('Refresh') }}</button>
   </div>
   <div class="tabs">
-    <button :class="{ on: filter === 'active' }" @click="filter = 'active'">Running</button>
-    <button :class="{ on: filter === 'failed' }" @click="filter = 'failed'">Failed ({{ failed }})</button>
-    <button :class="{ on: filter === 'all' }" @click="filter = 'all'">All</button>
+    <button :class="{ on: filter === 'active' }" @click="filter = 'active'">{{ $t('Running') }}</button>
+    <button :class="{ on: filter === 'failed' }" @click="filter = 'failed'">{{ $t('Failed ({0})', [failed]) }}</button>
+    <button :class="{ on: filter === 'all' }" @click="filter = 'all'">{{ $t('All') }}</button>
   </div>
   <div class="card flush">
-    <div class="card-head"><input v-model="q" class="search" placeholder="Search services" /><span class="muted small">{{ rows.length }} services</span></div>
+    <div class="card-head"><input v-model="q" class="search" :placeholder="$t('Search services')" /><span class="muted small">{{ $t('{0} services', [rows.length]) }}</span></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Service</th><th>State</th><th>On boot</th><th></th></tr></thead>
+        <thead><tr><th>{{ $t('Service') }}</th><th>{{ $t('State') }}</th><th>{{ $t('On boot') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="s in rows" :key="s.unit">
             <td><b class="mono">{{ s.unit }}</b><div class="muted small">{{ s.description }}</div></td>
-            <td><span class="row" style="gap: 6px"><span class="dot" :class="{ ok: s.active === 'active', bad: s.active === 'failed' }" />{{ s.sub }}</span></td>
+            <td><span class="row" style="gap: 6px"><span class="dot" :class="{ ok: s.active === 'active', bad: s.active === 'failed' }" />{{ $t(s.sub) }}</span></td>
             <td><span class="badge" :class="s.enabled === 'enabled' ? 'ok' : ''">{{ s.enabled || '-' }}</span></td>
             <td class="actions">
-              <button class="btn sm ghost" @click="showLogs(s)"><Icon name="file" :size="15" />Logs</button>
-              <button v-if="s.active !== 'active'" class="btn sm" :disabled="!!busy" @click="act(s, 'start')"><Icon name="play" :size="14" />Start</button>
+              <button class="btn sm ghost" @click="showLogs(s)"><Icon name="file" :size="15" />{{ $t('Logs') }}</button>
+              <button v-if="s.active !== 'active'" class="btn sm" :disabled="!!busy" @click="act(s, 'start')"><Icon name="play" :size="14" />{{ $t('Start') }}</button>
               <template v-else>
-                <button class="btn sm" :disabled="!!busy" @click="act(s, 'restart')"><Icon name="refresh" :size="14" />Restart</button>
-                <button v-if="!s.unit.startsWith('litepanel')" class="btn sm" :disabled="!!busy" @click="act(s, 'stop')"><Icon name="stop" :size="14" />Stop</button>
+                <button class="btn sm" :disabled="!!busy" @click="act(s, 'restart')"><Icon name="refresh" :size="14" />{{ $t('Restart') }}</button>
+                <button v-if="!s.unit.startsWith('litepanel')" class="btn sm" :disabled="!!busy" @click="act(s, 'stop')"><Icon name="stop" :size="14" />{{ $t('Stop') }}</button>
               </template>
-              <button v-if="s.enabled === 'disabled'" class="btn sm ghost" :disabled="!!busy" @click="act(s, 'enable')">Enable</button>
-              <button v-else-if="s.enabled === 'enabled' && !s.unit.startsWith('litepanel')" class="btn sm ghost" :disabled="!!busy" @click="act(s, 'disable')">Disable</button>
+              <button v-if="s.enabled === 'disabled'" class="btn sm ghost" :disabled="!!busy" @click="act(s, 'enable')">{{ $t('Enable') }}</button>
+              <button v-else-if="s.enabled === 'enabled' && !s.unit.startsWith('litepanel')" class="btn sm ghost" :disabled="!!busy" @click="act(s, 'disable')">{{ $t('Disable') }}</button>
             </td>
           </tr>
         </tbody>
       </table>
-      <div v-if="!rows.length" class="empty">No services match.</div>
+      <div v-if="!rows.length" class="empty">{{ $t('No services match.') }}</div>
     </div>
   </div>
   <Modal v-if="logs" :title="logs.unit" wide @close="logs = null"><pre>{{ logs.text }}</pre></Modal>

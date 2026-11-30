@@ -14,25 +14,25 @@ const cls = (s: string) => (s === 'done' ? 'ok' : s === 'failed' ? 'bad' : 'bran
 
 <template>
   <div class="page-head">
-    <div><h1>Tasks</h1><p>Long jobs such as updates and certificates.</p></div>
-    <button class="btn" @click="load"><Icon name="refresh" />Refresh</button>
+    <div><h1>{{ $t('Tasks') }}</h1><p>{{ $t('Long jobs such as updates and certificates.') }}</p></div>
+    <button class="btn" @click="load"><Icon name="refresh" />{{ $t('Refresh') }}</button>
   </div>
   <div class="card flush">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Task</th><th>Status</th><th>Started by</th><th>Started</th><th>Finished</th></tr></thead>
+        <thead><tr><th>{{ $t('Task') }}</th><th>{{ $t('Status') }}</th><th>{{ $t('Started by') }}</th><th>{{ $t('Started') }}</th><th>{{ $t('Finished') }}</th></tr></thead>
         <tbody>
           <tr v-for="t in list" :key="t.id" style="cursor: pointer" @click="show(t)">
             <td><b>{{ t.title }}</b></td>
-            <td><span class="badge" :class="cls(t.status)">{{ t.status }}</span></td>
+            <td><span class="badge" :class="cls(t.status)">{{ $t(t.status) }}</span></td>
             <td>{{ t.created_by }}</td>
             <td class="muted small">{{ date(t.created_at) }}</td>
             <td class="muted small">{{ date(t.finished_at) }}</td>
           </tr>
         </tbody>
       </table>
-      <div v-if="!list.length" class="empty">No tasks yet.</div>
+      <div v-if="!list.length" class="empty">{{ $t('No tasks yet.') }}</div>
     </div>
   </div>
-  <Modal v-if="open" :title="open.title" wide @close="open = null"><pre>{{ open.log || 'No output.' }}</pre></Modal>
+  <Modal v-if="open" :title="open.title" wide @close="open = null"><pre>{{ open.log || $t('No output.') }}</pre></Modal>
 </template>

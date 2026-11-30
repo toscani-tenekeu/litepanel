@@ -65,49 +65,49 @@ async function loginAs() {
     <div class="page-head">
       <div>
         <div class="row"><h1>{{ a.username }}</h1>
-          <span class="badge" :class="a.role === 'reseller' ? 'brand' : a.role === 'admin' ? 'bad' : ''">{{ a.role }}</span>
-          <span class="badge" :class="a.status === 'active' ? 'ok' : 'warn'">{{ a.status }}</span></div>
-        <p>Created {{ date(a.created_at) }}<template v-if="a.parent"> by {{ a.parent }}</template><template v-if="a.system_user"> · Linux user {{ a.username }}, home /home/{{ a.username }}</template></p>
+          <span class="badge" :class="a.role === 'reseller' ? 'brand' : a.role === 'admin' ? 'bad' : ''">{{ $t(a.role) }}</span>
+          <span class="badge" :class="a.status === 'active' ? 'ok' : 'warn'">{{ $t(a.status) }}</span></div>
+        <p>{{ $t('Created {0}', [date(a.created_at)]) }}<template v-if="a.parent"> {{ $t('by {0}', [a.parent]) }}</template><template v-if="a.system_user"> {{ $t('· Linux user {0}, home /home/{1}', [a.username, a.username]) }}</template></p>
       </div>
       <div class="row" v-if="a.id !== session.user?.id">
-        <button class="btn" @click="loginAs"><Icon name="login" />Log in as</button>
-        <button class="btn" @click="toggle">{{ a.status === 'active' ? 'Suspend' : 'Unsuspend' }}</button>
-        <button class="btn danger" @click="remove"><Icon name="trash" />Delete</button>
+        <button class="btn" @click="loginAs"><Icon name="login" />{{ $t('Log in as') }}</button>
+        <button class="btn" @click="toggle">{{ a.status === 'active' ? $t('Suspend') : $t('Unsuspend') }}</button>
+        <button class="btn danger" @click="remove"><Icon name="trash" />{{ $t('Delete') }}</button>
       </div>
     </div>
 
     <div class="grid g2">
       <form class="card form" @submit.prevent="save">
-        <h2>Details</h2>
-        <label class="field"><span>Email</span><input v-model="email" type="email" /></label>
-        <label v-if="a.role !== 'admin'" class="field"><span>Package</span>
+        <h2>{{ $t('Details') }}</h2>
+        <label class="field"><span>{{ $t('Email') }}</span><input v-model="email" type="email" /></label>
+        <label v-if="a.role !== 'admin'" class="field"><span>{{ $t('Package') }}</span>
           <select v-model="pkg"><option v-for="p in choices" :key="p.id" :value="p.id">{{ p.name }}</option></select>
         </label>
-        <label class="field"><span>New password</span><input v-model="password" type="password" autocomplete="new-password" minlength="10" placeholder="Leave empty to keep" />
-          <small>Setting a password signs the account out everywhere.</small></label>
-        <div><button class="btn primary">Save</button></div>
+        <label class="field"><span>{{ $t('New password') }}</span><input v-model="password" type="password" autocomplete="new-password" minlength="10" :placeholder="$t('Leave empty to keep')" />
+          <small>{{ $t('Setting a password signs the account out everywhere.') }}</small></label>
+        <div><button class="btn primary">{{ $t('Save') }}</button></div>
       </form>
 
       <div class="card" v-if="L">
-        <h2>Package: {{ L.name }}</h2>
+        <h2>{{ $t('Package: {0}', [L.name]) }}</h2>
         <table><tbody>
-          <tr><td class="muted">Disk</td><td>{{ mb(L.disk_mb) }}</td></tr>
-          <tr><td class="muted">Bandwidth</td><td>{{ mb(L.bandwidth_mb) }}</td></tr>
-          <tr><td class="muted">Domains / subdomains / aliases</td><td>{{ limit(L.domains) }} / {{ limit(L.subdomains) }} / {{ limit(L.aliases) }}</td></tr>
-          <tr><td class="muted">CPU / memory</td><td>{{ L.cpu_pct ? L.cpu_pct + '%' : 'Unlimited' }} / {{ mb(L.ram_mb) }}</td></tr>
-          <tr v-if="a.role === 'reseller'"><td class="muted">Accounts</td><td>{{ a.users }} of {{ limit(L.max_users) }}</td></tr>
+          <tr><td class="muted">{{ $t('Disk') }}</td><td>{{ mb(L.disk_mb) }}</td></tr>
+          <tr><td class="muted">{{ $t('Bandwidth') }}</td><td>{{ mb(L.bandwidth_mb) }}</td></tr>
+          <tr><td class="muted">{{ $t('Domains / subdomains / aliases') }}</td><td>{{ limit(L.domains) }} / {{ limit(L.subdomains) }} / {{ limit(L.aliases) }}</td></tr>
+          <tr><td class="muted">{{ $t('CPU / memory') }}</td><td>{{ L.cpu_pct ? L.cpu_pct + '%' : $t('Unlimited') }} / {{ mb(L.ram_mb) }}</td></tr>
+          <tr v-if="a.role === 'reseller'"><td class="muted">{{ $t('Accounts') }}</td><td>{{ $t('{0} of {1}', [a.users, limit(L.max_users)]) }}</td></tr>
         </tbody></table>
       </div>
     </div>
 
     <div v-if="a.role === 'user'" class="card flush" style="margin-top: 16px">
-      <div class="card-head"><h2>Domains</h2><span class="muted small">{{ domains.length }}</span></div>
+      <div class="card-head"><h2>{{ $t('Domains') }}</h2><span class="muted small">{{ domains.length }}</span></div>
       <table>
         <tbody>
-          <tr v-for="d in domains" :key="d.id"><td><b>{{ d.name }}</b></td><td><span class="badge">{{ d.kind }}</span></td><td class="muted small">{{ date(d.created_at) }}</td></tr>
+          <tr v-for="d in domains" :key="d.id"><td><b>{{ d.name }}</b></td><td><span class="badge">{{ $t(d.kind) }}</span></td><td class="muted small">{{ date(d.created_at) }}</td></tr>
         </tbody>
       </table>
-      <div v-if="!domains.length" class="empty">No domains yet.</div>
+      <div v-if="!domains.length" class="empty">{{ $t('No domains yet.') }}</div>
     </div>
   </template>
 </template>

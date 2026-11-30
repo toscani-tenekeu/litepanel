@@ -87,6 +87,9 @@ x86_64 only for now.
 - Sign-in rate limiting, SameSite cookies plus a required header against CSRF, and strict security headers.
 - The web panel never runs as root. See [How it works](#how-it-works).
 
+**Languages**
+- English and French. The panel follows the browser's language, and each person can switch on the sign-in page or under Security. A language is downloaded only by those who use it.
+
 **Billing**
 - [WHMCS module](integrations/whmcs): create, suspend, terminate, change package and password, and one-click "Log in to litePanel" with single-use links.
 
@@ -217,7 +220,8 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 - [x] **Phase 2:** web hosting: nginx, PHP-FPM, site SSL, MariaDB, DNS (PowerDNS), file manager
 - [x] **Phase 3:** mail, backups, SFTP, cron jobs, one-click WordPress
 - [x] **Phase 4:** webmail, alerts, malware scan, VPS (Incus), Docker, WHMCS billing module
-- [ ] **Next:** more billing systems (Blesta, HostBill), more languages, third-party addon registries
+- [x] **Languages:** English and French
+- [ ] **Next:** addon translations, more billing systems (Blesta, HostBill), third-party addon registries
 
 ## Build from source
 

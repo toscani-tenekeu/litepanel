@@ -3,6 +3,7 @@ import { ref, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import Logo from '../components/Logo.vue'
 import { post, loadSession } from '../api'
+import { languages, lang, setLanguage, type Lang } from '../i18n'
 
 const router = useRouter()
 const username = ref('')
@@ -37,18 +38,21 @@ async function submit() {
 <template>
   <div class="login">
     <form class="card form" @submit.prevent="submit">
-      <div class="brand"><Logo />litePanel</div>
+      <div class="brand"><Logo />{{ $t('litePanel') }}</div>
       <template v-if="!needCode">
-        <label class="field"><span>Username</span><input v-model="username" autocomplete="username" autofocus required /></label>
-        <label class="field"><span>Password</span><input v-model="password" type="password" autocomplete="current-password" required /></label>
+        <label class="field"><span>{{ $t('Username') }}</span><input v-model="username" autocomplete="username" autofocus required /></label>
+        <label class="field"><span>{{ $t('Password') }}</span><input v-model="password" type="password" autocomplete="current-password" required /></label>
       </template>
       <label v-else class="field">
-        <span>2FA code</span>
+        <span>{{ $t('2FA code') }}</span>
         <input ref="codeInput" v-model="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required />
-        <small>Open your authenticator app and enter the 6-digit code.</small>
+        <small>{{ $t('Open your authenticator app and enter the 6-digit code.') }}</small>
       </label>
-      <div v-if="error" class="note bad">{{ error }}</div>
-      <button class="btn primary" :disabled="busy"><span v-if="busy" class="spin" />Sign in</button>
+      <div v-if="error" class="note bad">{{ $t(error) }}</div>
+      <button class="btn primary" :disabled="busy"><span v-if="busy" class="spin" />{{ $t('Sign in') }}</button>
+      <div class="lang-switch">
+        <button v-for="(name, code) in languages" :key="code" type="button" class="btn ghost sm" :class="{ on: code === lang }" @click="code !== lang && setLanguage(code as Lang)">{{ name }}</button>
+      </div>
     </form>
   </div>
 </template>

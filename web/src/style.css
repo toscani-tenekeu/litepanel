@@ -208,3 +208,7 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 
 /* long values in addon page tables (DKIM keys...) wrap instead of widening the table */
 td.long { word-break: break-all; white-space: normal; min-width: 220px; max-width: 520px; }
+
+/* language switch on the sign-in page */
+.lang-switch { display: flex; justify-content: center; gap: 4px; }
+.lang-switch .btn.on { color: var(--brand); font-weight: 600; }

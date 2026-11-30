@@ -40,51 +40,51 @@ async function remove(p: any) {
 
 <template>
   <div class="page-head">
-    <div><h1>Packages</h1><p>Limits you give to accounts. 0 means unlimited.</p></div>
-    <button class="btn primary" @click="edit = blank()"><Icon name="plus" />New package</button>
+    <div><h1>{{ $t('Packages') }}</h1><p>{{ $t('Limits you give to accounts. 0 means unlimited.') }}</p></div>
+    <button class="btn primary" @click="edit = blank()"><Icon name="plus" />{{ $t('New package') }}</button>
   </div>
 
   <div class="card flush">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Name</th><th>Type</th><th>Disk</th><th>Bandwidth</th><th>Domains</th><th>CPU</th><th>Memory</th><th>Accounts</th><th v-if="isAdmin">Owner</th><th></th></tr></thead>
+        <thead><tr><th>{{ $t('Name') }}</th><th>{{ $t('Type') }}</th><th>{{ $t('Disk') }}</th><th>{{ $t('Bandwidth') }}</th><th>{{ $t('Domains') }}</th><th>{{ $t('CPU') }}</th><th>{{ $t('Memory') }}</th><th>{{ $t('Accounts') }}</th><th v-if="isAdmin">{{ $t('Owner') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="p in list" :key="p.id">
             <td><b>{{ p.name }}</b></td>
-            <td><span class="badge" :class="p.kind === 'reseller' ? 'brand' : ''">{{ p.kind }}</span></td>
+            <td><span class="badge" :class="p.kind === 'reseller' ? 'brand' : ''">{{ $t(p.kind) }}</span></td>
             <td>{{ mb(p.disk_mb) }}</td>
             <td>{{ mb(p.bandwidth_mb) }}</td>
             <td>{{ limit(p.domains) }}</td>
-            <td>{{ p.cpu_pct ? p.cpu_pct + '%' : 'Unlimited' }}</td>
+            <td>{{ p.cpu_pct ? p.cpu_pct + '%' : $t('Unlimited') }}</td>
             <td>{{ mb(p.ram_mb) }}</td>
-            <td>{{ p.users }}<span v-if="p.kind === 'reseller'" class="muted small"> · up to {{ limit(p.max_users) }} each</span></td>
-            <td v-if="isAdmin">{{ p.owner || 'admin' }}</td>
+            <td>{{ p.users }}<span v-if="p.kind === 'reseller'" class="muted small"> {{ $t('· up to {0} each', [limit(p.max_users)]) }}</span></td>
+            <td v-if="isAdmin">{{ p.owner || $t('admin') }}</td>
             <td class="actions">
-              <button class="btn sm icon ghost" title="Edit" @click="edit = { ...p }"><Icon name="edit" :size="16" /></button>
-              <button class="btn sm icon ghost danger" title="Delete" @click="remove(p)"><Icon name="trash" :size="16" /></button>
+              <button class="btn sm icon ghost" :title="$t('Edit')" @click="edit = { ...p }"><Icon name="edit" :size="16" /></button>
+              <button class="btn sm icon ghost danger" :title="$t('Delete')" @click="remove(p)"><Icon name="trash" :size="16" /></button>
             </td>
           </tr>
         </tbody>
       </table>
-      <div v-if="!list.length" class="empty">No packages yet. Create one before adding accounts.</div>
+      <div v-if="!list.length" class="empty">{{ $t('No packages yet. Create one before adding accounts.') }}</div>
     </div>
   </div>
 
-  <Modal v-if="edit" :title="edit.id ? 'Edit package' : 'New package'" @close="edit = null">
+  <Modal v-if="edit" :title="$t(edit.id ? 'Edit package' : 'New package')" @close="edit = null">
     <form id="pkg" class="form" @submit.prevent="save">
-      <label class="field"><span>Name</span><input v-model="edit.name" required maxlength="60" /></label>
-      <label v-if="isAdmin && !edit.id" class="field"><span>Type</span>
-        <select v-model="edit.kind"><option value="user">User package</option><option value="reseller">Reseller package</option></select>
-        <small v-if="edit.kind === 'reseller'">For resellers, disk, bandwidth and domains are totals they can share among their accounts.</small>
+      <label class="field"><span>{{ $t('Name') }}</span><input v-model="edit.name" required maxlength="60" /></label>
+      <label v-if="isAdmin && !edit.id" class="field"><span>{{ $t('Type') }}</span>
+        <select v-model="edit.kind"><option value="user">{{ $t('User package') }}</option><option value="reseller">{{ $t('Reseller package') }}</option></select>
+        <small v-if="edit.kind === 'reseller'">{{ $t('For resellers, disk, bandwidth and domains are totals they can share among their accounts.') }}</small>
       </label>
       <div class="form cols">
-        <label v-for="[k, label] in fields" :key="k" class="field"><span>{{ label }}</span><input v-model.number="edit[k]" type="number" min="0" /></label>
-        <label v-if="edit.kind === 'reseller'" class="field"><span>Max accounts</span><input v-model.number="edit.max_users" type="number" min="0" /></label>
+        <label v-for="[k, label] in fields" :key="k" class="field"><span>{{ $t(label) }}</span><input v-model.number="edit[k]" type="number" min="0" /></label>
+        <label v-if="edit.kind === 'reseller'" class="field"><span>{{ $t('Max accounts') }}</span><input v-model.number="edit.max_users" type="number" min="0" /></label>
       </div>
     </form>
     <template #foot>
-      <button class="btn" @click="edit = null">Cancel</button>
-      <button class="btn primary" form="pkg" :disabled="busy">Save</button>
+      <button class="btn" @click="edit = null">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="pkg" :disabled="busy">{{ $t('Save') }}</button>
     </template>
   </Modal>
 </template>

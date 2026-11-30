@@ -72,31 +72,31 @@ function answer(v: boolean) {
   <div v-else class="shell">
     <div v-if="open" class="scrim" @click="open = false" />
     <aside class="side" :class="{ open }">
-      <div class="brand"><Logo />litePanel</div>
+      <div class="brand"><Logo />{{ $t('litePanel') }}</div>
       <nav class="nav">
         <template v-for="grp in nav" :key="grp.title">
-          <div v-if="grp.title" class="group">{{ grp.title }}</div>
+          <div v-if="grp.title" class="group">{{ $t(grp.title) }}</div>
           <router-link v-for="i in grp.items" :key="i.to" :to="i.to"
             :class="{ active: i.to !== '/' && route.path.startsWith(i.to) }">
-            <Icon :name="i.icon" />{{ i.label }}
+            <Icon :name="i.icon" />{{ $t(i.label) }}
           </router-link>
         </template>
       </nav>
       <div class="side-foot spread">
         <div style="min-width: 0">
           <div style="font-weight: 600; overflow: hidden; text-overflow: ellipsis">{{ session.user.username }}</div>
-          <div class="muted small">{{ session.user.role }} · {{ session.hostname }}</div>
+          <div class="muted small">{{ $t(session.user.role) }} · {{ session.hostname }}</div>
         </div>
-        <button class="btn ghost icon" title="Sign out" @click="logout"><Icon name="logout" /></button>
+        <button class="btn ghost icon" :title="$t('Sign out')" @click="logout"><Icon name="logout" /></button>
       </div>
     </aside>
     <div class="main">
       <div class="top">
-        <button class="btn ghost icon" @click="open = !open" aria-label="Menu"><Icon name="menu" /></button><Logo :size="22" />litePanel
+        <button class="btn ghost icon" @click="open = !open" :aria-label="$t('Menu')"><Icon name="menu" /></button><Logo :size="22" />{{ $t('litePanel') }}
       </div>
       <div v-if="session.impersonator" class="banner">
-        <span>You are signed in as <b>{{ session.user.username }}</b> ({{ session.impersonator.username }} is acting).</span>
-        <button class="btn sm" @click="back">Back to {{ session.impersonator.username }}</button>
+        <span>{{ $t('You are signed in as') }} <b>{{ session.user.username }}</b> {{ $t('({0} is acting).', [session.impersonator.username]) }}</span>
+        <button class="btn sm" @click="back">{{ $t('Back to {0}', [session.impersonator.username]) }}</button>
       </div>
       <div class="content"><router-view :key="route.path" /></div>
     </div>
@@ -105,7 +105,7 @@ function answer(v: boolean) {
   <Modal v-if="ask.open" :title="ask.title" @close="answer(false)">
     <p style="margin: 0">{{ ask.text }}</p>
     <template #foot>
-      <button class="btn" @click="answer(false)">Cancel</button>
+      <button class="btn" @click="answer(false)">{{ $t('Cancel') }}</button>
       <button class="btn danger solid" @click="answer(true)">{{ ask.action }}</button>
     </template>
   </Modal>

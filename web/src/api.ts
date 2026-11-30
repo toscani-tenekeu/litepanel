@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { t, locale } from './i18n'
 
 export interface User {
   id: number
@@ -44,7 +45,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
       session.user = null
       if (location.pathname !== '/login') location.href = '/login'
     }
-    throw new ApiError(res.status, data?.error || `Request failed (${res.status})`)
+    throw new ApiError(res.status, t(data?.error || `Request failed (${res.status})`))
   }
   return data as T
 }
@@ -69,38 +70,38 @@ export async function loadSession() {
 // ---------- formatting ----------
 
 export function bytes(n: number): string {
-  if (!n) return '0 B'
+  if (!n) return '0 ' + t('B')
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
   const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)))
-  return (n / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]
+  return (n / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + t(u[i])
 }
 
 export function mb(n: number): string {
-  return n ? bytes(n * 1024 * 1024) : 'Unlimited'
+  return n ? bytes(n * 1024 * 1024) : t('Unlimited')
 }
 
 export function limit(n: number): string {
-  return n ? String(n) : 'Unlimited'
+  return n ? String(n) : t('Unlimited')
 }
 
 export function date(ts: number | null | undefined): string {
   if (!ts) return '-'
-  return new Date(ts * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  return new Date(ts * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export function ago(ts: number): string {
   const s = Date.now() / 1000 - ts
-  if (s < 60) return 'just now'
-  if (s < 3600) return Math.floor(s / 60) + ' min ago'
-  if (s < 86400) return Math.floor(s / 3600) + ' h ago'
-  return Math.floor(s / 86400) + ' days ago'
+  if (s < 60) return t('just now')
+  if (s < 3600) return t('{0} min ago', [Math.floor(s / 60)])
+  if (s < 86400) return t('{0} h ago', [Math.floor(s / 3600)])
+  return t('{0} days ago', [Math.floor(s / 86400)])
 }
 
 export function duration(s: number): string {
   const d = Math.floor(s / 86400)
   const h = Math.floor((s % 86400) / 3600)
   const m = Math.floor((s % 3600) / 60)
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`
+  return d ? t('{0}d {1}h', [d, h]) : h ? `${h}h ${m}m` : `${m}m`
 }
 
 // ---------- toasts ----------
@@ -109,7 +110,7 @@ export const toasts = reactive<{ id: number; text: string; kind: 'ok' | 'error' 
 let tid = 0
 export function toast(text: string, kind: 'ok' | 'error' = 'ok') {
   const id = ++tid
-  toasts.push({ id, text, kind })
+  toasts.push({ id, text: t(text), kind })
   setTimeout(() => toasts.splice(toasts.findIndex((t) => t.id === id), 1), kind === 'error' ? 6000 : 3000)
 }
 
@@ -136,7 +137,7 @@ export const ask = reactive<{ open: boolean; title: string; text: string; action
 })
 
 export function confirmAction(title: string, text: string, action = 'Confirm'): Promise<boolean> {
-  return new Promise((resolve) => Object.assign(ask, { open: true, title, text, action, resolve }))
+  return new Promise((resolve) => Object.assign(ask, { open: true, title: t(title), text: t(text), action: t(action), resolve }))
 }
 
 // ---------- tasks ----------

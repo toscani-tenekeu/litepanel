@@ -21,64 +21,64 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
 
 <template>
   <div class="page-head">
-    <div><h1>Dashboard</h1><p>Welcome back, {{ session.user?.username }}.</p></div>
+    <div><h1>{{ $t('Dashboard') }}</h1><p>{{ $t('Welcome back, {0}.', [session.user?.username]) }}</p></div>
   </div>
 
   <div v-if="session.user?.role === 'admin'" class="stack">
     <div class="grid g4">
       <div class="card stat">
-        <div class="label">CPU</div>
+        <div class="label">{{ $t('CPU') }}</div>
         <div class="value">{{ s ? s.cpu.toFixed(1) : '-' }}%</div>
-        <div class="sub">Load {{ s ? s.load.map((x: number) => x.toFixed(2)).join(' ') : '-' }}</div>
+        <div class="sub">{{ $t('Load {0}', [s ? s.load.map((x: number) => x.toFixed(2)).join(' ') : '-']) }}</div>
         <Meter :used="s?.cpu || 0" :total="100" />
       </div>
       <div class="card stat">
-        <div class="label">Memory</div>
+        <div class="label">{{ $t('Memory') }}</div>
         <div class="value">{{ s ? pct(s.mem_used, s.mem_total) : '-' }}%</div>
-        <div class="sub">{{ s ? bytes(s.mem_used) + ' of ' + bytes(s.mem_total) : '-' }}</div>
+        <div class="sub">{{ s ? $t('{0} of {1}', [bytes(s.mem_used), bytes(s.mem_total)]) : '-' }}</div>
         <Meter :used="s?.mem_used || 0" :total="s?.mem_total || 0" />
       </div>
       <div class="card stat">
-        <div class="label">Disk (/)</div>
+        <div class="label">{{ $t('Disk (/)') }}</div>
         <div class="value">{{ s ? pct(s.disk_used, s.disk_total) : '-' }}%</div>
-        <div class="sub">{{ s ? bytes(s.disk_used) + ' of ' + bytes(s.disk_total) : '-' }}</div>
+        <div class="sub">{{ s ? $t('{0} of {1}', [bytes(s.disk_used), bytes(s.disk_total)]) : '-' }}</div>
         <Meter :used="s?.disk_used || 0" :total="s?.disk_total || 0" />
       </div>
       <div class="card stat">
-        <div class="label">Network</div>
+        <div class="label">{{ $t('Network') }}</div>
         <div class="value" style="font-size: 18px; margin-top: 6px">
-          {{ s ? bytes(s.rx_rate) : '-' }}/s in
+          {{ $t('{0}/s in', [s ? bytes(s.rx_rate) : '-']) }}
         </div>
-        <div class="sub">{{ s ? bytes(s.tx_rate) + '/s out' : '-' }}</div>
+        <div class="sub">{{ s ? $t('{0}/s out', [bytes(s.tx_rate)]) : '-' }}</div>
       </div>
     </div>
     <div class="grid g2" v-if="ov">
       <div class="card">
-        <h2>Server</h2>
+        <h2>{{ $t('Server') }}</h2>
         <table>
           <tbody>
-            <tr><td class="muted">Hostname</td><td>{{ ov.host.hostname }}</td></tr>
-            <tr><td class="muted">System</td><td>{{ ov.host.os }}</td></tr>
-            <tr><td class="muted">Kernel</td><td>{{ ov.host.kernel }}</td></tr>
-            <tr><td class="muted">CPU</td><td>{{ ov.host.cpus }} × {{ ov.host.cpu_model || 'CPU' }}</td></tr>
-            <tr><td class="muted">Uptime</td><td>{{ s ? duration(s.uptime) : '-' }}</td></tr>
-            <tr><td class="muted">Swap</td><td>{{ s ? bytes(s.swap_used) + ' of ' + bytes(s.swap_total) : '-' }}</td></tr>
+            <tr><td class="muted">{{ $t('Hostname') }}</td><td>{{ ov.host.hostname }}</td></tr>
+            <tr><td class="muted">{{ $t('System') }}</td><td>{{ ov.host.os }}</td></tr>
+            <tr><td class="muted">{{ $t('Kernel') }}</td><td>{{ ov.host.kernel }}</td></tr>
+            <tr><td class="muted">{{ $t('CPU') }}</td><td>{{ ov.host.cpus }} × {{ ov.host.cpu_model || $t('CPU') }}</td></tr>
+            <tr><td class="muted">{{ $t('Uptime') }}</td><td>{{ s ? duration(s.uptime) : '-' }}</td></tr>
+            <tr><td class="muted">{{ $t('Swap') }}</td><td>{{ s ? $t('{0} of {1}', [bytes(s.swap_used), bytes(s.swap_total)]) : '-' }}</td></tr>
           </tbody>
         </table>
       </div>
       <div class="card">
-        <h2>Accounts</h2>
+        <h2>{{ $t('Accounts') }}</h2>
         <div class="grid gs">
-          <div class="stat"><div class="label">Users</div><div class="value">{{ ov.users }}</div></div>
-          <div class="stat"><div class="label">Resellers</div><div class="value">{{ ov.resellers }}</div></div>
-          <div class="stat"><div class="label">Admins</div><div class="value">{{ ov.admins }}</div></div>
-          <div class="stat"><div class="label">Domains</div><div class="value">{{ ov.domains }}</div></div>
-          <div class="stat"><div class="label">Packages</div><div class="value">{{ ov.packages }}</div></div>
-          <div class="stat"><div class="label">Suspended</div><div class="value">{{ ov.suspended }}</div></div>
+          <div class="stat"><div class="label">{{ $t('Users') }}</div><div class="value">{{ ov.users }}</div></div>
+          <div class="stat"><div class="label">{{ $t('Resellers') }}</div><div class="value">{{ ov.resellers }}</div></div>
+          <div class="stat"><div class="label">{{ $t('Admins') }}</div><div class="value">{{ ov.admins }}</div></div>
+          <div class="stat"><div class="label">{{ $t('Domains') }}</div><div class="value">{{ ov.domains }}</div></div>
+          <div class="stat"><div class="label">{{ $t('Packages') }}</div><div class="value">{{ ov.packages }}</div></div>
+          <div class="stat"><div class="label">{{ $t('Suspended') }}</div><div class="value">{{ ov.suspended }}</div></div>
         </div>
         <div class="row" style="margin-top: 16px">
-          <router-link class="btn" to="/accounts">Manage accounts</router-link>
-          <router-link class="btn" to="/services">Services</router-link>
+          <router-link class="btn" to="/accounts">{{ $t('Manage accounts') }}</router-link>
+          <router-link class="btn" to="/services">{{ $t('Services') }}</router-link>
         </div>
       </div>
     </div>
@@ -87,68 +87,68 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
   <div v-else-if="session.user?.role === 'reseller' && ov" class="stack">
     <div class="grid g4">
       <div class="card stat">
-        <div class="label">Accounts</div>
+        <div class="label">{{ $t('Accounts') }}</div>
         <div class="value">{{ ov.users }}</div>
-        <div class="sub">of {{ limit(ov.package?.max_users) }}</div>
+        <div class="sub">{{ $t('of {0}', [limit(ov.package?.max_users)]) }}</div>
         <Meter v-if="ov.package?.max_users" :used="ov.users" :total="ov.package.max_users" />
       </div>
       <div class="card stat">
-        <div class="label">Disk given out</div>
+        <div class="label">{{ $t('Disk given out') }}</div>
         <div class="value">{{ mb(ov.allocated.disk_mb) }}</div>
-        <div class="sub">of {{ mb(ov.package?.disk_mb) }}</div>
+        <div class="sub">{{ $t('of {0}', [mb(ov.package?.disk_mb)]) }}</div>
         <Meter v-if="ov.package?.disk_mb" :used="ov.allocated.disk_mb" :total="ov.package.disk_mb" />
       </div>
       <div class="card stat">
-        <div class="label">Bandwidth given out</div>
+        <div class="label">{{ $t('Bandwidth given out') }}</div>
         <div class="value">{{ mb(ov.allocated.bandwidth_mb) }}</div>
-        <div class="sub">of {{ mb(ov.package?.bandwidth_mb) }}</div>
+        <div class="sub">{{ $t('of {0}', [mb(ov.package?.bandwidth_mb)]) }}</div>
         <Meter v-if="ov.package?.bandwidth_mb" :used="ov.allocated.bandwidth_mb" :total="ov.package.bandwidth_mb" />
       </div>
       <div class="card stat">
-        <div class="label">Domains</div>
+        <div class="label">{{ $t('Domains') }}</div>
         <div class="value">{{ ov.domains }}</div>
-        <div class="sub">{{ ov.allocated.domains }} given out of {{ limit(ov.package?.domains) }}</div>
+        <div class="sub">{{ $t('{0} given out of {1}', [ov.allocated.domains, limit(ov.package?.domains)]) }}</div>
       </div>
     </div>
     <div class="row">
-      <router-link class="btn primary" to="/accounts">Manage accounts</router-link>
-      <router-link class="btn" to="/packages">Packages</router-link>
+      <router-link class="btn primary" to="/accounts">{{ $t('Manage accounts') }}</router-link>
+      <router-link class="btn" to="/packages">{{ $t('Packages') }}</router-link>
     </div>
   </div>
 
   <div v-else-if="ov" class="stack">
     <div class="grid g4">
       <div class="card stat">
-        <div class="label">Domains</div>
+        <div class="label">{{ $t('Domains') }}</div>
         <div class="value">{{ ov.domains }}</div>
-        <div class="sub">of {{ limit(ov.package?.domains) }}</div>
+        <div class="sub">{{ $t('of {0}', [limit(ov.package?.domains)]) }}</div>
         <Meter v-if="ov.package?.domains" :used="ov.domains" :total="ov.package.domains" />
       </div>
       <div class="card stat">
-        <div class="label">Subdomains</div>
+        <div class="label">{{ $t('Subdomains') }}</div>
         <div class="value">{{ ov.subdomains }}</div>
-        <div class="sub">of {{ limit(ov.package?.subdomains) }}</div>
+        <div class="sub">{{ $t('of {0}', [limit(ov.package?.subdomains)]) }}</div>
         <Meter v-if="ov.package?.subdomains" :used="ov.subdomains" :total="ov.package.subdomains" />
       </div>
       <div class="card stat">
-        <div class="label">Aliases</div>
+        <div class="label">{{ $t('Aliases') }}</div>
         <div class="value">{{ ov.aliases }}</div>
-        <div class="sub">of {{ limit(ov.package?.aliases) }}</div>
+        <div class="sub">{{ $t('of {0}', [limit(ov.package?.aliases)]) }}</div>
       </div>
       <div class="card stat">
-        <div class="label">Package</div>
-        <div class="value" style="font-size: 18px; margin-top: 6px">{{ ov.package?.name || 'None' }}</div>
+        <div class="label">{{ $t('Package') }}</div>
+        <div class="value" style="font-size: 18px; margin-top: 6px">{{ ov.package?.name || $t('None') }}</div>
       </div>
     </div>
     <div class="card" v-if="ov.package">
-      <h2>Your limits</h2>
+      <h2>{{ $t('Your limits') }}</h2>
       <div class="grid gs">
-        <div class="stat"><div class="label">Disk</div><div class="value" style="font-size: 17px">{{ mb(ov.package.disk_mb) }}</div></div>
-        <div class="stat"><div class="label">Bandwidth</div><div class="value" style="font-size: 17px">{{ mb(ov.package.bandwidth_mb) }}</div></div>
-        <div class="stat"><div class="label">CPU</div><div class="value" style="font-size: 17px">{{ ov.package.cpu_pct ? ov.package.cpu_pct + '%' : 'Unlimited' }}</div></div>
-        <div class="stat"><div class="label">Memory</div><div class="value" style="font-size: 17px">{{ mb(ov.package.ram_mb) }}</div></div>
+        <div class="stat"><div class="label">{{ $t('Disk') }}</div><div class="value" style="font-size: 17px">{{ mb(ov.package.disk_mb) }}</div></div>
+        <div class="stat"><div class="label">{{ $t('Bandwidth') }}</div><div class="value" style="font-size: 17px">{{ mb(ov.package.bandwidth_mb) }}</div></div>
+        <div class="stat"><div class="label">{{ $t('CPU') }}</div><div class="value" style="font-size: 17px">{{ ov.package.cpu_pct ? ov.package.cpu_pct + '%' : $t('Unlimited') }}</div></div>
+        <div class="stat"><div class="label">{{ $t('Memory') }}</div><div class="value" style="font-size: 17px">{{ mb(ov.package.ram_mb) }}</div></div>
       </div>
     </div>
-    <router-link class="btn primary" to="/domains">Manage domains</router-link>
+    <router-link class="btn primary" to="/domains">{{ $t('Manage domains') }}</router-link>
   </div>
 </template>

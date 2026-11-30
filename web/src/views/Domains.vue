@@ -46,62 +46,62 @@ async function remove(d: any) {
 
 <template>
   <div class="page-head">
-    <div><h1>Domains</h1><p>Domains, subdomains and aliases. Install a web server addon to serve sites on them.</p></div>
-    <button class="btn primary" @click="open"><Icon name="plus" />Add domain</button>
+    <div><h1>{{ $t('Domains') }}</h1><p>{{ $t('Domains, subdomains and aliases. Install a web server addon to serve sites on them.') }}</p></div>
+    <button class="btn primary" @click="open"><Icon name="plus" />{{ $t('Add domain') }}</button>
   </div>
 
   <div class="card flush">
     <div class="card-head">
-      <input v-model="q" class="search" placeholder="Search domains" />
-      <span class="muted small">{{ rows.length }} records</span>
+      <input v-model="q" class="search" :placeholder="$t('Search domains')" />
+      <span class="muted small">{{ $t('{0} records', [rows.length]) }}</span>
     </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Name</th><th>Type</th><th>Points to</th><th v-if="manager">Account</th><th>Added</th><th></th></tr></thead>
+        <thead><tr><th>{{ $t('Name') }}</th><th>{{ $t('Type') }}</th><th>{{ $t('Points to') }}</th><th v-if="manager">{{ $t('Account') }}</th><th>{{ $t('Added') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="d in rows" :key="d.id">
             <td><b :style="{ paddingLeft: d.kind === 'domain' ? 0 : '14px' }">{{ d.name }}</b></td>
-            <td><span class="badge" :class="d.kind === 'domain' ? 'brand' : ''">{{ d.kind }}</span></td>
+            <td><span class="badge" :class="d.kind === 'domain' ? 'brand' : ''">{{ $t(d.kind) }}</span></td>
             <td class="muted">{{ d.parent || '-' }}</td>
             <td v-if="manager">{{ d.owner }}</td>
             <td class="muted small">{{ date(d.created_at) }}</td>
-            <td class="actions"><button class="btn sm icon ghost danger" title="Remove" @click="remove(d)"><Icon name="trash" :size="16" /></button></td>
+            <td class="actions"><button class="btn sm icon ghost danger" :title="$t('Remove')" @click="remove(d)"><Icon name="trash" :size="16" /></button></td>
           </tr>
         </tbody>
       </table>
-      <div v-if="!rows.length" class="empty">No domains yet.</div>
+      <div v-if="!rows.length" class="empty">{{ $t('No domains yet.') }}</div>
     </div>
   </div>
 
-  <Modal v-if="show" title="Add domain" @close="show = false">
+  <Modal v-if="show" :title="$t('Add domain')" @close="show = false">
     <form id="dom" class="form" @submit.prevent="create">
-      <label v-if="manager" class="field"><span>Account</span>
+      <label v-if="manager" class="field"><span>{{ $t('Account') }}</span>
         <select v-model="form.user_id" required @change="form.parent_id = null">
           <option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }}</option>
         </select>
-        <small v-if="!users.length">Create a user account first.</small>
+        <small v-if="!users.length">{{ $t('Create a user account first.') }}</small>
       </label>
-      <label class="field"><span>Type</span>
+      <label class="field"><span>{{ $t('Type') }}</span>
         <select v-model="form.kind">
-          <option value="domain">Domain</option>
-          <option value="subdomain">Subdomain</option>
-          <option value="alias">Alias (another name for a domain)</option>
+          <option value="domain">{{ $t('Domain') }}</option>
+          <option value="subdomain">{{ $t('Subdomain') }}</option>
+          <option value="alias">{{ $t('Alias (another name for a domain)') }}</option>
         </select>
       </label>
-      <label v-if="form.kind !== 'domain'" class="field"><span>{{ form.kind === 'alias' ? 'Alias of' : 'Parent domain' }}</span>
+      <label v-if="form.kind !== 'domain'" class="field"><span>{{ form.kind === 'alias' ? $t('Alias of') : $t('Parent domain') }}</span>
         <select v-model="form.parent_id" required>
           <option v-for="p in parents" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
-        <small v-if="!parents.length">Add a domain first.</small>
+        <small v-if="!parents.length">{{ $t('Add a domain first.') }}</small>
       </label>
-      <label class="field"><span>{{ form.kind === 'subdomain' ? 'Subdomain' : 'Domain name' }}</span>
+      <label class="field"><span>{{ form.kind === 'subdomain' ? $t('Subdomain') : $t('Domain name') }}</span>
         <input v-model="form.name" required :placeholder="form.kind === 'subdomain' ? 'blog' : 'example.com'" autocomplete="off" />
         <small v-if="form.kind === 'subdomain' && form.parent_id">Becomes {{ form.name || 'blog' }}.{{ parents.find((p) => p.id === form.parent_id)?.name }}</small>
       </label>
     </form>
     <template #foot>
-      <button class="btn" @click="show = false">Cancel</button>
-      <button class="btn primary" form="dom">Add</button>
+      <button class="btn" @click="show = false">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="dom">{{ $t('Add') }}</button>
     </template>
   </Modal>
 </template>
