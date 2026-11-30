@@ -205,25 +205,25 @@ async fn handle(req: Req) -> Resp {
         Req::FsDownload { user, path } => fs_download(&user, &path).await,
         Req::AddonResources => addons::resources(),
         Req::AddonResList { addon, res, user, domains } => {
-            match managed(&user).await {
+            match if user.is_empty() { Ok(()) } else { managed(&user).await } {
                 Ok(()) => addons::res_list(&addon, &res, &user, &domains).await,
                 Err(e) => Err(e),
             }
         }
         Req::AddonResCreate { addon, res, user, inputs, domains } => {
-            match managed(&user).await {
+            match if user.is_empty() { Ok(()) } else { managed(&user).await } {
                 Ok(()) => addons::res_create(&addon, &res, &user, inputs, &domains).await,
                 Err(e) => Err(e),
             }
         }
         Req::AddonResDelete { addon, res, user, id, domains } => {
-            match managed(&user).await {
+            match if user.is_empty() { Ok(()) } else { managed(&user).await } {
                 Ok(()) => addons::res_delete(&addon, &res, &user, &id, &domains).await,
                 Err(e) => Err(e),
             }
         }
         Req::AddonResAction { addon, res, user, id, action, inputs, domains } => {
-            match managed(&user).await {
+            match if user.is_empty() { Ok(()) } else { managed(&user).await } {
                 Ok(()) => addons::res_action(&addon, &res, &user, &id, &action, inputs, &domains).await,
                 Err(e) => Err(e),
             }

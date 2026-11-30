@@ -63,6 +63,10 @@ fn text() -> String {
     "text".into()
 }
 
+fn user_scope() -> String {
+    "user".into()
+}
+
 fn default_order() -> i64 {
     50
 }
@@ -124,6 +128,9 @@ pub struct RowAction {
 #[derive(Deserialize, Serialize, Clone)]
 pub struct Resource {
     pub id: String,
+    /// "user" (hosting accounts, the default) or "admin" (the admin's sidebar).
+    #[serde(default = "user_scope")]
+    pub scope: String,
     pub label: String,
     #[serde(default)]
     pub description: String,
@@ -269,9 +276,9 @@ pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
         }
         scripts.push(&a.script);
     }
-    let field_kinds = ["text", "name", "password", "number", "select", "domain", "bool"];
+    let field_kinds = ["text", "name", "password", "number", "select", "domain", "bool", "textarea"];
     for r in &m.resources {
-        if !valid_id(&r.id) || r.label.trim().is_empty() {
+        if !valid_id(&r.id) || r.label.trim().is_empty() || (r.scope != "user" && r.scope != "admin") {
             return Err(format!("Invalid page {}", r.id));
         }
         scripts.push(&r.list);
@@ -985,7 +992,7 @@ pub fn resources() -> Result<Value, String> {
         }
         for r in &m.resources {
             out.push(json!({
-                "addon": m.id, "addon_name": m.name, "id": r.id, "label": r.label, "description": r.description,
+                "addon": m.id, "addon_name": m.name, "id": r.id, "scope": r.scope, "label": r.label, "description": r.description,
                 "icon": r.icon, "columns": r.columns, "fields": r.fields, "create_label": r.create_label, "create_confirm": r.create_confirm,
                 "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm,
                 "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields })).collect::<Vec<_>>(),
@@ -995,12 +1002,16 @@ pub fn resources() -> Result<Value, String> {
     Ok(Value::Array(out))
 }
 
-fn find_res(addon: &str, res: &str) -> Result<(Manifest, State, Resource), String> {
+/// An empty user means the admin: admin pages need it, account pages refuse it.
+fn find_res(addon: &str, res: &str, user: &str) -> Result<(Manifest, State, Resource), String> {
     let (m, st) = load(addon)?;
     if !st.enabled {
         return Err("This addon is turned off".into());
     }
     let r = m.resources.iter().find(|r| r.id == res).cloned().ok_or("Unknown page")?;
+    if (r.scope == "admin") != user.is_empty() {
+        return Err("This page is not available here".into());
+    }
     Ok((m, st, r))
 }
 
@@ -1010,7 +1021,7 @@ pub fn check_inputs(fields: &[Field], inputs: &Map<String, Value>, domains: &[St
     for f in fields {
         let v = inputs.get(&f.key).cloned().unwrap_or_else(|| f.default.clone());
         let text = match &v {
-            Value::String(s) => s.trim().to_string(),
+            Value::String(s) => if f.kind == "textarea" { s.trim_end().to_string() } else { s.trim().to_string() },
             Value::Number(n) => n.to_string(),
             Value::Bool(b) => if *b { "1".into() } else { "0".into() },
             Value::Null => String::new(),
@@ -1023,8 +1034,9 @@ pub fn check_inputs(fields: &[Field], inputs: &Map<String, Value>, domains: &[St
             env.push((format!("LP_INPUT_{}", f.key.to_uppercase()), String::new()));
             continue;
         }
-        let max = f.max_length.unwrap_or(255);
-        if text.len() > max || text.contains('\n') || text.contains('\0') {
+        let multi = f.kind == "textarea";
+        let max = f.max_length.unwrap_or(if multi { 20000 } else { 255 }).min(100_000);
+        if text.len() > max || (!multi && text.contains('\n')) || text.contains('\0') {
             return Err(format!("{} is too long or has invalid characters", f.label));
         }
         let ok = match f.kind.as_str() {
@@ -1034,6 +1046,7 @@ pub fn check_inputs(fields: &[Field], inputs: &Map<String, Value>, domains: &[St
             "domain" => domains.contains(&text),
             "bool" => text == "1" || text == "0",
             "password" => text.len() >= 8,
+            "textarea" => text.chars().all(|c| !c.is_control() || c == '\n' || c == '\t' || c == '\r'),
             _ => text.chars().all(|c| !c.is_control()),
         };
         if !ok {
@@ -1052,7 +1065,8 @@ pub fn check_inputs(fields: &[Field], inputs: &Map<String, Value>, domains: &[St
 async fn res_run(m: &Manifest, st: &State, script: &str, user: &str, domains: &[String], extra: Vec<(String, String)>) -> Result<String, String> {
     let mut env: Vec<(String, String)> = vec![
         ("LP_USER".into(), user.to_string()),
-        ("LP_HOME".into(), format!("/home/{user}")),
+        ("LP_ROLE".into(), if user.is_empty() { "admin".into() } else { "user".into() }),
+        ("LP_HOME".into(), if user.is_empty() { String::new() } else { format!("/home/{user}") }),
         ("LP_DOMAINS".into(), domains.iter().filter(|d| util::valid_domain(d)).cloned().collect::<Vec<_>>().join(" ")),
     ];
     env.extend(extra);
@@ -1062,7 +1076,7 @@ async fn res_run(m: &Manifest, st: &State, script: &str, user: &str, domains: &[
 }
 
 pub async fn res_list(addon: &str, res: &str, user: &str, domains: &[String]) -> Result<Value, String> {
-    let (m, st, r) = find_res(addon, res)?;
+    let (m, st, r) = find_res(addon, res, user)?;
     let out = res_run(&m, &st, &r.list, user, domains, vec![]).await?;
     let rows: Value = serde_json::from_str(out.trim()).map_err(|_| "The addon returned a list the panel can't read".to_string())?;
     if !rows.is_array() {
@@ -1072,7 +1086,7 @@ pub async fn res_list(addon: &str, res: &str, user: &str, domains: &[String]) ->
 }
 
 pub async fn res_create(addon: &str, res: &str, user: &str, inputs: Map<String, Value>, domains: &[String]) -> Result<Value, String> {
-    let (m, st, r) = find_res(addon, res)?;
+    let (m, st, r) = find_res(addon, res, user)?;
     let script = r.create.clone().ok_or("This page has no create form")?;
     let env = check_inputs(&r.fields, &inputs, domains)?;
     let out = res_run(&m, &st, &script, user, domains, env).await?;
@@ -1084,7 +1098,7 @@ fn valid_row_id(id: &str) -> bool {
 }
 
 pub async fn res_delete(addon: &str, res: &str, user: &str, id: &str, domains: &[String]) -> Result<Value, String> {
-    let (m, st, r) = find_res(addon, res)?;
+    let (m, st, r) = find_res(addon, res, user)?;
     let script = r.delete.clone().ok_or("Items on this page cannot be deleted")?;
     if !valid_row_id(id) {
         return Err("Invalid item".into());
@@ -1094,13 +1108,14 @@ pub async fn res_delete(addon: &str, res: &str, user: &str, id: &str, domains: &
 }
 
 pub async fn res_action(addon: &str, res: &str, user: &str, id: &str, action: &str, inputs: Map<String, Value>, domains: &[String]) -> Result<Value, String> {
-    let (m, st, r) = find_res(addon, res)?;
+    let (m, st, r) = find_res(addon, res, user)?;
     let a = r.row_actions.iter().find(|a| a.id == action).cloned().ok_or("Unknown action")?;
     if !valid_row_id(id) {
         return Err("Invalid item".into());
     }
     let mut env = check_inputs(&a.fields, &inputs, domains)?;
     env.push(("LP_ROW_ID".into(), id.to_string()));
+    env.push(("LP_ACTION".into(), a.id.clone()));
     let out = res_run(&m, &st, &a.script, user, domains, env).await?;
     Ok(json!({ "message": out.trim() }))
 }
