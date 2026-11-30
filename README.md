@@ -69,6 +69,7 @@ x86_64 only for now.
 - Each user is a Linux account. CPU and memory limits are enforced with cgroups v2.
 - Suspend, unsuspend, delete, change package, and **log in as** any account you manage.
 - Domains, subdomains and aliases. An account cannot claim a name under someone else's domain.
+- **File manager:** browse, upload (drag and drop), download, edit, rename and delete. Every file operation runs as the account's own Linux user, so the kernel enforces access.
 
 **Server**
 - **Live dashboard:** CPU, memory, disk, network and load, streamed to the browser.
@@ -94,6 +95,7 @@ Anything beyond the core is an addon: web servers, PHP, databases, mail, securit
 - **Free when idle:** addons are scripts that react to events, with no background process. An addon you don't use costs nothing.
 - **Events:** addons react to accounts and domains being created, suspended, changed and deleted. A web server addon sets up a site when a domain is added, for example.
 - **Settings and actions:** the panel draws each addon's settings form and action buttons from its manifest.
+- **Pages for accounts:** an addon can give hosting accounts their own page (like *Databases* or *DNS records*): a list, a create form and row buttons, all declared in its manifest.
 
 Available now:
 
@@ -102,6 +104,8 @@ Available now:
 | **nginx** | A website for every domain and subdomain, with aliases. Suspended accounts show a "suspended" page. |
 | **PHP** | PHP-FPM with one pool per account, running as that account's user, locked to its home. No PHP processes run until a page is requested. |
 | **SSL certificates** | Free Let's Encrypt certificates, issued when a domain is added and renewed automatically, with optional HTTPS redirect. |
+| **MariaDB** | Accounts create their own databases, each with its own user and password. Database users are locked while the account is suspended. |
+| **DNS server** | PowerDNS: a zone for every domain, made automatically. Accounts edit their own records. |
 | **Fail2ban** | Bans IPs that keep failing to sign in over SSH or to litePanel. |
 
 To write your own, see the [addon guide](https://github.com/toscani-tenekeu/litepanel-addons#writing-an-addon). Test it on a server with `litepanel addon install-dir ./my-addon`.
@@ -110,20 +114,28 @@ To write your own, see the [addon guide](https://github.com/toscani-tenekeu/lite
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/packages.png" alt="Packages"><p align="center">Packages and limits</p></td>
-    <td width="50%"><img src="docs/screenshots/firewall.png" alt="Firewall"><p align="center">nftables firewall</p></td>
+    <td width="50%"><img src="docs/screenshots/files.png" alt="Files"><p align="center">File manager</p></td>
+    <td width="50%"><img src="docs/screenshots/databases.png" alt="Databases"><p align="center">Databases, from the MariaDB addon</p></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/updates.png" alt="Updates"><p align="center">Updates: risky ones wait for you</p></td>
     <td><img src="docs/screenshots/dashboard-dark.png" alt="Dark mode"><p align="center">Dark mode follows your system</p></td>
+    <td><img src="docs/screenshots/packages.png" alt="Packages"><p align="center">Packages and limits</p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/addon.png" alt="Addon"><p align="center">Addons: settings and actions</p></td>
     <td><img src="docs/screenshots/accounts.png" alt="Accounts"><p align="center">Accounts at every level</p></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/firewall.png" alt="Firewall"><p align="center">nftables firewall</p></td>
     <td><img src="docs/screenshots/domains.png" alt="Domains"><p align="center">Domains, subdomains and aliases</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/dns.png" alt="DNS records"><p align="center">DNS records, from the DNS addon</p></td>
+    <td><img src="docs/screenshots/updates.png" alt="Updates"><p align="center">Updates: risky ones wait for you</p></td>
+  </tr>
+  <tr>
     <td><img src="docs/screenshots/mobile.png" alt="Mobile" style="max-height: 420px"><p align="center">Works on phones too</p></td>
+    <td></td>
   </tr>
 </table>
 
@@ -175,7 +187,7 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 
 - [x] **Phase 0:** core, accounts, packages, domains, server tools, installer
 - [x] **Phase 1:** addon system (manifest, signed registry, events, settings, actions), first addon: Fail2ban
-- [ ] **Phase 2:** web hosting addons: ~~nginx~~, ~~PHP-FPM~~, ~~site SSL~~ done; MariaDB, file manager, DNS next
+- [x] **Phase 2:** web hosting: nginx, PHP-FPM, site SSL, MariaDB, DNS (PowerDNS), file manager
 - [ ] **Phase 3:** mail, backups, FTP, cron, one-click apps
 - [ ] **Phase 4:** security and monitoring addons, VPS (Incus/LXC), Docker, billing modules
 

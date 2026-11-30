@@ -200,6 +200,34 @@ async fn handle(req: Req) -> Resp {
         }
         Req::AddonAction { id, action } => addons::action(&id, &action).await,
         Req::AddonHooks { event, data } => addons::hooks(&event, data).await,
+        Req::FsOp { user, req } => fs_op(&user, req).await,
+        Req::FsUpload { user, tmp, dir, name, overwrite } => fs_upload(&user, &tmp, &dir, &name, overwrite).await,
+        Req::FsDownload { user, path } => fs_download(&user, &path).await,
+        Req::AddonResources => addons::resources(),
+        Req::AddonResList { addon, res, user, domains } => {
+            match managed(&user).await {
+                Ok(()) => addons::res_list(&addon, &res, &user, &domains).await,
+                Err(e) => Err(e),
+            }
+        }
+        Req::AddonResCreate { addon, res, user, inputs, domains } => {
+            match managed(&user).await {
+                Ok(()) => addons::res_create(&addon, &res, &user, inputs, &domains).await,
+                Err(e) => Err(e),
+            }
+        }
+        Req::AddonResDelete { addon, res, user, id, domains } => {
+            match managed(&user).await {
+                Ok(()) => addons::res_delete(&addon, &res, &user, &id, &domains).await,
+                Err(e) => Err(e),
+            }
+        }
+        Req::AddonResAction { addon, res, user, id, action, inputs, domains } => {
+            match managed(&user).await {
+                Ok(()) => addons::res_action(&addon, &res, &user, &id, &action, inputs, &domains).await,
+                Err(e) => Err(e),
+            }
+        }
     };
     match res {
         Ok(v) => Resp::ok(v),
@@ -332,6 +360,152 @@ async fn user_limits(name: &str, disk_mb: u64, inodes: u64, cpu_pct: u32, ram_mb
         warning = Some("Disk quota not applied: quota tools are not installed".into());
     }
     Ok(json!({ "warning": warning }))
+}
+
+// ---------- file manager ----------
+
+pub const PANEL_TMP: &str = "/var/lib/litepanel/tmp";
+
+/// Starts `litepanel _fs` as the account's user, with its own uid, gid and groups.
+async fn as_user(name: &str, req: &Value, stdout: std::process::Stdio) -> Result<tokio::process::Child, String> {
+    managed(name).await?;
+    let c = std::ffi::CString::new(name).map_err(|_| "Invalid user")?;
+    let pw = unsafe { libc::getpwnam(c.as_ptr()) };
+    if pw.is_null() {
+        return Err("No such system user".into());
+    }
+    let (uid, gid) = unsafe { ((*pw).pw_uid, (*pw).pw_gid) };
+    if uid == 0 {
+        return Err("Refusing to act as root".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new("setpriv")
+        .args(["--reuid", &uid.to_string(), "--regid", &gid.to_string(), "--init-groups", "--reset-env", "--"])
+        .arg(exe)
+        .arg("_fs")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir("/")
+        .stdin(std::process::Stdio::piped())
+        .stdout(stdout)
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("setpriv: {e}"))?;
+    let mut body = req.clone();
+    body["home"] = json!(format!("/home/{name}"));
+    if let Some(mut si) = child.stdin.take() {
+        si.write_all(body.to_string().as_bytes()).await.map_err(|e| e.to_string())?;
+    }
+    Ok(child)
+}
+
+async fn fs_op(name: &str, req: Value) -> Result<Value, String> {
+    if req["op"] == json!("cat") {
+        return Err("Use download".into());
+    }
+    let child = as_user(name, &req, std::process::Stdio::piped()).await?;
+    let out = tokio::time::timeout(std::time::Duration::from_secs(120), child.wait_with_output())
+        .await
+        .map_err(|_| "The file operation took too long".to_string())?
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| {
+        let err = String::from_utf8_lossy(&out.stderr);
+        if err.trim().is_empty() { "The file helper failed".to_string() } else { last_lines(err.trim(), 3) }
+    })?;
+    if v["ok"] == json!(true) { Ok(v["data"].clone()) } else { Err(v["error"].as_str().unwrap_or("Error").to_string()) }
+}
+
+/// A file in the panel's own temp folder, given by its bare name.
+fn panel_tmp(tmp: &str) -> Result<std::path::PathBuf, String> {
+    if tmp.is_empty() || !tmp.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'.') || tmp.starts_with('.') {
+        return Err("Invalid upload".into());
+    }
+    let p = std::path::Path::new(PANEL_TMP).join(tmp);
+    let md = std::fs::symlink_metadata(&p).map_err(|_| "The upload is gone".to_string())?;
+    if !md.file_type().is_file() {
+        return Err("Invalid upload".into());
+    }
+    Ok(p)
+}
+
+async fn fs_upload(name: &str, tmp: &str, dir: &str, file: &str, overwrite: bool) -> Result<Value, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    managed(name).await?;
+    let src = panel_tmp(tmp)?;
+    let c = std::ffi::CString::new(name).map_err(|_| "Invalid user")?;
+    let pw = unsafe { libc::getpwnam(c.as_ptr()) };
+    if pw.is_null() {
+        let _ = std::fs::remove_file(&src);
+        return Err("No such system user".into());
+    }
+    let (uid, gid) = unsafe { ((*pw).pw_uid, (*pw).pw_gid) };
+    // Copy into the home folder as a new file owned by the user (no links
+    // followed), then let the user's own helper move it into place.
+    let stage_name = format!(".lp-upload-{}", util::hex(&util::random_bytes::<8>()));
+    let stage = std::path::Path::new("/home").join(name).join(&stage_name);
+    let res = (|| -> Result<(), String> {
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(&stage)
+            .map_err(|e| format!("Could not stage the upload: {e}"))?;
+        std::os::unix::fs::fchown(&out, Some(uid), Some(gid)).map_err(|e| e.to_string())?;
+        let mut inp = std::fs::File::open(&src).map_err(|e| e.to_string())?;
+        std::io::copy(&mut inp, &mut out).map_err(|e| format!("Could not save the upload: {e}"))?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&src);
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&stage);
+        return Err(e);
+    }
+    let r = fs_op(name, json!({ "op": "place", "src": stage_name, "dir": dir, "name": file, "overwrite": overwrite })).await;
+    if r.is_err() {
+        let _ = std::fs::remove_file(&stage);
+    }
+    r
+}
+
+async fn fs_download(name: &str, path: &str) -> Result<Value, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let out_name = format!("dl-{}", util::hex(&util::random_bytes::<12>()));
+    let out_path = std::path::Path::new(PANEL_TMP).join(&out_name);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(&out_path)
+        .map_err(|e| format!("Could not prepare the download: {e}"))?;
+    if let Some(panel) = lookup_user("litepanel") {
+        let _ = std::os::unix::fs::fchown(&file, Some(panel), None);
+    }
+    let child = match as_user(name, &json!({ "op": "cat", "path": path }), std::process::Stdio::from(file)).await {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = std::fs::remove_file(&out_path);
+            return Err(e);
+        }
+    };
+    let out = tokio::time::timeout(std::time::Duration::from_secs(1800), child.wait_with_output()).await;
+    match out {
+        Ok(Ok(o)) if o.status.success() => {
+            let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+            Ok(json!({ "file": out_name, "size": size }))
+        }
+        Ok(Ok(o)) => {
+            let _ = std::fs::remove_file(&out_path);
+            let err = String::from_utf8_lossy(&o.stderr);
+            Err(err.trim().trim_start_matches("error: ").to_string())
+        }
+        _ => {
+            let _ = std::fs::remove_file(&out_path);
+            Err("The download took too long".into())
+        }
+    }
 }
 
 // ---------- systemd services ----------

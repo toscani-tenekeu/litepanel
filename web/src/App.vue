@@ -24,7 +24,11 @@ const nav = computed(() => {
       { to: '/domains', label: 'Domains', icon: 'globe' },
     ] })
   } else {
-    g.push({ title: 'Hosting', items: [{ to: '/domains', label: 'Domains', icon: 'globe' }] })
+    g.push({ title: 'Hosting', items: [
+      { to: '/domains', label: 'Domains', icon: 'globe' },
+      ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }] : []),
+      ...session.pages.map((p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle' })),
+    ] })
   }
   if (r === 'admin') {
     g.push({ title: 'Server', items: [

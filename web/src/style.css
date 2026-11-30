@@ -198,3 +198,10 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 /* addons */
 .addon-mark { width: 34px; height: 34px; border-radius: 9px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; flex-shrink: 0; }
 .card.addon:hover { border-color: var(--brand); }
+
+/* files */
+.crumbs { gap: 6px; font-weight: 500; }
+.crumbs a { display: inline-flex; align-items: center; gap: 6px; }
+.uploads { padding: 10px 18px; border-bottom: 1px solid var(--border); display: grid; gap: 4px; }
+.card.dropping { outline: 2px dashed var(--brand); outline-offset: -6px; }
+.editor { width: 100%; min-height: 60vh; font: 13px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; tab-size: 4; white-space: pre; resize: vertical; }

@@ -1,6 +1,7 @@
 mod addons;
 mod agent;
 mod cli;
+mod fs;
 mod panel;
 mod proto;
 mod util;
@@ -47,6 +48,7 @@ fn main() {
     };
     let res = match cmd {
         "panel" => rt().block_on(panel::run()),
+        "_fs" => fs::helper(),
         "agent" => rt().block_on(agent::serve()),
         "create-admin" => match args.get(1) {
             Some(u) => cli::create_admin(u),
