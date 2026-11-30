@@ -84,6 +84,7 @@ fn lookup_group(name: &str) -> Option<u32> {
 
 /// Runs a program with arguments (no shell) and returns stdout.
 async fn run(prog: &str, args: &[&str]) -> Result<String, String> {
+    let started = std::time::Instant::now();
     let out = Command::new(prog)
         .args(args)
         .env("LC_ALL", "C")
@@ -92,6 +93,10 @@ async fn run(prog: &str, args: &[&str]) -> Result<String, String> {
         .output()
         .await
         .map_err(|e| format!("{prog}: {e}"))?;
+    let took = started.elapsed();
+    if took.as_secs() >= 5 {
+        eprintln!("slow command: {prog} {} took {:.1}s", args.join(" "), took.as_secs_f32());
+    }
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {

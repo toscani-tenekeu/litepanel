@@ -63,9 +63,11 @@ ok "API p95 ${p95} ms (budget ${MAX_P95_MS} ms)"
 awk -v a="$p95" -v b="$MAX_P95_MS" 'BEGIN {exit !(a > b)}' && fail "API p95 ${p95} ms"
 
 # 4. Account lifecycle.
-pkg=$(api -X POST "$B/api/packages" -d '{"name":"CI","disk_mb":500,"bandwidth_mb":0,"domains":2}' | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+pkg=$(api -X POST "$B/api/packages" -d '{"name":"CI","disk_mb":500,"bandwidth_mb":0,"domains":2}') || fail "create package"
+pkg=$(printf '%s' "$pkg" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
 [ -n "$pkg" ] || fail "create package"
-acc=$(api -X POST "$B/api/accounts" -d "{\"username\":\"citest\",\"password\":\"Ci-test-pass-1\",\"role\":\"user\",\"package_id\":$pkg}" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+acc=$(api -X POST "$B/api/accounts" -d "{\"username\":\"citest\",\"password\":\"Ci-test-pass-1\",\"role\":\"user\",\"package_id\":$pkg}") || fail "create account"
+acc=$(printf '%s' "$acc" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
 [ -n "$acc" ] || fail "create account"
 id citest >/dev/null 2>&1 || fail "Linux user citest was not created"
 api -X POST "$B/api/domains" -d "{\"name\":\"ci.example\",\"kind\":\"domain\",\"user_id\":$acc}" >/dev/null || fail "add domain"
