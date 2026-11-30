@@ -95,7 +95,14 @@ Anything beyond the core is an addon: web servers, PHP, databases, mail, securit
 - **Events:** addons react to accounts and domains being created, suspended, changed and deleted. A web server addon sets up a site when a domain is added, for example.
 - **Settings and actions:** the panel draws each addon's settings form and action buttons from its manifest.
 
-Available now: **Fail2ban**, which protects SSH and the litePanel sign-in page.
+Available now:
+
+| Addon | What it does |
+|---|---|
+| **nginx** | A website for every domain and subdomain, with aliases. Suspended accounts show a "suspended" page. |
+| **PHP** | PHP-FPM with one pool per account, running as that account's user, locked to its home. No PHP processes run until a page is requested. |
+| **SSL certificates** | Free Let's Encrypt certificates, issued when a domain is added and renewed automatically, with optional HTTPS redirect. |
+| **Fail2ban** | Bans IPs that keep failing to sign in over SSH or to litePanel. |
 
 To write your own, see the [addon guide](https://github.com/toscani-tenekeu/litepanel-addons#writing-an-addon). Test it on a server with `litepanel addon install-dir ./my-addon`.
 
@@ -156,6 +163,8 @@ litepanel create-admin <name>         new admin, prints its password
 litepanel reset-password <name>       new random password [--disable-2fa]
 litepanel addon list                  installed addons
 litepanel addon install-dir <path>    install an addon from a folder (development)
+litepanel domains                     list domains (used by addons to sync)
+litepanel cert issue|renew ...        Let's Encrypt certificates (used by the SSL addon)
 ```
 
 ### Behind a reverse proxy
@@ -166,7 +175,7 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 
 - [x] **Phase 0:** core, accounts, packages, domains, server tools, installer
 - [x] **Phase 1:** addon system (manifest, signed registry, events, settings, actions), first addon: Fail2ban
-- [ ] **Phase 2:** web hosting addons (nginx, PHP-FPM, MariaDB, site SSL, file manager, DNS)
+- [ ] **Phase 2:** web hosting addons: ~~nginx~~, ~~PHP-FPM~~, ~~site SSL~~ done; MariaDB, file manager, DNS next
 - [ ] **Phase 3:** mail, backups, FTP, cron, one-click apps
 - [ ] **Phase 4:** security and monitoring addons, VPS (Incus/LXC), Docker, billing modules
 

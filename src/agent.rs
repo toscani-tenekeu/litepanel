@@ -259,9 +259,16 @@ async fn user_create(name: &str) -> Result<Value, String> {
 async fn user_delete(name: &str) -> Result<Value, String> {
     managed(name).await?;
     let uid = lookup_user(name);
-    let _ = run("pkill", &["-KILL", "-u", name]).await;
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    run("userdel", &["-r", name]).await.or_else(|e| {
+    stop_processes(name).await;
+    let res = match run("userdel", &["-r", name]).await {
+        // A PHP or cron process can start again in between; stop it and force.
+        Err(e) if e.contains("currently used") => {
+            stop_processes(name).await;
+            run("userdel", &["-r", "-f", name]).await
+        }
+        r => r,
+    };
+    res.or_else(|e| {
         // userdel returns 12 when the mail spool is missing; the user is gone anyway.
         if lookup_user(name).is_none() { Ok(String::new()) } else { Err(e) }
     })?;
@@ -272,11 +279,22 @@ async fn user_delete(name: &str) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+/// Kills every process of a user, waiting up to 5 seconds for them to end.
+async fn stop_processes(name: &str) {
+    for _ in 0..25 {
+        let _ = run("pkill", &["-KILL", "-u", name]).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        if run("pgrep", &["-u", name]).await.is_err() {
+            return;
+        }
+    }
+}
+
 async fn user_suspend(name: &str, suspend: bool) -> Result<Value, String> {
     managed(name).await?;
     if suspend {
         run("usermod", &["-L", "-e", "1", name]).await?;
-        let _ = run("pkill", &["-KILL", "-u", name]).await;
+        stop_processes(name).await;
     } else {
         run("usermod", &["-U", "-e", "", name]).await.or_else(|e| {
             // usermod -U refuses when there is no password at all; that is fine.

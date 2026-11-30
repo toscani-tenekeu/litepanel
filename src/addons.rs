@@ -63,6 +63,10 @@ fn text() -> String {
     "text".into()
 }
 
+fn default_order() -> i64 {
+    50
+}
+
 #[derive(Deserialize, Serialize, Clone)]
 pub struct Action {
     pub id: String,
@@ -95,6 +99,12 @@ pub struct Manifest {
     pub families: Vec<String>,
     #[serde(default)]
     pub services: Vec<String>,
+    /// Other addons that must be installed first.
+    #[serde(default)]
+    pub requires: Vec<String>,
+    /// Hook order between addons: lower runs first (default 50).
+    #[serde(default = "default_order")]
+    pub order: i64,
     /// What the addon changes on the server, shown before install.
     #[serde(default)]
     pub permissions: Vec<String>,
@@ -208,6 +218,9 @@ pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
     }
     if m.services.iter().any(|u| !util::valid_unit(u)) {
         return Err("Invalid service name".into());
+    }
+    if m.requires.iter().any(|r| !valid_id(r) || r == &m.id) {
+        return Err("Invalid requires list".into());
     }
     Ok(())
 }
@@ -537,6 +550,11 @@ async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
     let fam = family();
     let m = read_manifest(staged)?;
     validate(&m, staged, fam)?;
+    let missing: Vec<&String> = m.requires.iter().filter(|r| !dir_of(r).join("addon.toml").exists()).collect();
+    if !missing.is_empty() {
+        let _ = std::fs::remove_dir_all(staged);
+        return Err(format!("Install {} first", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
+    }
     lock_down(staged);
     let dest = dir_of(&m.id);
     let old = Path::new(ROOT).join("cache").join(format!("{}.previous", m.id));
@@ -638,6 +656,10 @@ pub async fn install_from_dir(src: &Path) -> Result<Value, String> {
 
 pub async fn uninstall(id: &str) -> Result<Value, String> {
     let (m, st) = load(id)?;
+    let users: Vec<String> = installed_ids().into_iter().filter(|o| o != id).filter(|o| load(o).map(|(om, _)| om.requires.iter().any(|r| r == id)).unwrap_or(false)).collect();
+    if !users.is_empty() {
+        return Err(format!("Remove {} first: {} need{} it", users.join(", "), users.join(", "), if users.len() == 1 { "s" } else { "" }));
+    }
     let mut log = String::new();
     if let Some(s) = &m.scripts.uninstall {
         let r = run_script(&m, s, &st.settings, &[], &json!({ "settings": st.settings }), Duration::from_secs(600)).await;
@@ -695,7 +717,7 @@ pub async fn list() -> Result<Value, String> {
             "author": m.author, "homepage": m.homepage, "category": m.category,
             "permissions": m.permissions, "settings_schema": m.settings,
             "actions": m.actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger })).collect::<Vec<_>>(),
-            "hooks": m.hooks.keys().collect::<Vec<_>>(),
+            "hooks": m.hooks.keys().collect::<Vec<_>>(), "requires": m.requires,
             "enabled": st.enabled, "settings": public_settings(&m, &st),
             "installed_at": st.installed_at, "source": st.source, "services": services,
         }));
@@ -747,15 +769,33 @@ pub async fn hooks(event: &str, data: Value) -> Result<Value, String> {
     if !EVENTS.contains(&event) {
         return Err("Unknown event".into());
     }
-    let mut results = Vec::new();
-    for id in installed_ids() {
-        let Ok((m, st)) = load(&id) else { continue };
-        if !st.enabled {
-            continue;
+    // Event data as plain variables too: LP_EVENT_DOMAIN, LP_EVENT_USERNAME...
+    // Lists are joined with spaces; nested objects stay in the JSON on stdin.
+    let mut env: Vec<(String, String)> = vec![("LP_EVENT".into(), event.to_string())];
+    if let Some(obj) = data.as_object() {
+        for (k, v) in obj {
+            if !k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                continue;
+            }
+            let val = match v {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => n.to_string(),
+                Value::Bool(b) => if *b { "1".into() } else { "0".into() },
+                Value::Null => String::new(),
+                Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>().join(" "),
+                Value::Object(_) => continue,
+            };
+            env.push((format!("LP_EVENT_{}", k.to_uppercase()), val));
         }
+    }
+    let mut addons: Vec<(Manifest, State)> = installed_ids().into_iter().filter_map(|id| load(&id).ok()).filter(|(_, st)| st.enabled).collect();
+    addons.sort_by(|a, b| (a.0.order, &a.0.id).cmp(&(b.0.order, &b.0.id)));
+    let mut results = Vec::new();
+    for (m, st) in addons {
         let Some(script) = m.hooks.get(event) else { continue };
         let body = json!({ "event": event, "data": data, "settings": st.settings });
-        let r = run_script(&m, script, &st.settings, &[("LP_EVENT", event.to_string())], &body, Duration::from_secs(180)).await;
+        let env_ref: Vec<(&str, String)> = env.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+        let r = run_script(&m, script, &st.settings, &env_ref, &body, Duration::from_secs(180)).await;
         results.push(json!({ "addon": m.id, "name": m.name, "ok": r.ok, "output": r.output }));
     }
     Ok(Value::Array(results))

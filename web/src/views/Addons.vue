@@ -37,6 +37,8 @@ onMounted(async () => {
 })
 
 const byId = computed(() => Object.fromEntries(installed.value.map((a) => [a.id, a])))
+const missing = (a: any) => (a.requires || []).filter((r: string) => !byId.value[r])
+const nameOf = (id: string) => (catalog.value || []).find((c) => c.id === id)?.name || id
 const updates = computed(() => (catalog.value || []).filter((c) => byId.value[c.id] && newer(c.version, byId.value[c.id].version)))
 
 async function install(a: any) {
@@ -109,6 +111,7 @@ function size(n: number) {
           <span v-else class="badge warn">Not for this system</span>
         </div>
         <p class="muted" style="margin: 12px 0 0">{{ a.description }}</p>
+        <p v-if="a.requires?.length" class="small muted" style="margin: 8px 0 0">Needs {{ a.requires.map(nameOf).join(', ') }}</p>
       </div>
     </div>
   </template>
@@ -120,11 +123,12 @@ function size(n: number) {
         <div class="small" style="font-weight: 600; margin-bottom: 6px">This addon will:</div>
         <ul style="margin: 0; padding-left: 18px"><li v-for="p in confirm.permissions" :key="p">{{ p }}</li></ul>
       </div>
+      <div v-if="missing(confirm).length" class="note warn">Install {{ missing(confirm).map(nameOf).join(', ') }} first.</div>
       <div class="note small">Addons run with full root access on this server. This one comes from the signed litePanel registry{{ confirm.author ? ', by ' + confirm.author : '' }}.</div>
     </div>
     <template #foot>
       <button class="btn" @click="confirm = null">Cancel</button>
-      <button class="btn primary" @click="install(confirm)">{{ byId[confirm.id] ? 'Update' : 'Install' }}</button>
+      <button class="btn primary" :disabled="missing(confirm).length > 0" @click="install(confirm)">{{ byId[confirm.id] ? 'Update' : 'Install' }}</button>
     </template>
   </Modal>
   <Modal v-if="log" :title="log.title" wide @close="log = null"><pre>{{ log.text }}</pre></Modal>
