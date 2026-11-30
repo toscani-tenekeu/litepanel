@@ -137,6 +137,7 @@ async function remove(row: any) {
         <label v-else class="field"><span>{{ f.label }}</span>
           <select v-if="f.type === 'select'" v-model="form.values[f.key]" :required="f.required"><option v-for="o in f.options" :key="o" :value="o">{{ o }}</option></select>
           <select v-else-if="f.type === 'domain'" v-model="form.values[f.key]" :required="f.required"><option v-for="d in page?.domains" :key="d" :value="d">{{ d }}</option></select>
+          <textarea v-else-if="f.type === 'textarea'" v-model="form.values[f.key]" :required="f.required" :placeholder="f.placeholder" rows="14" class="mono" spellcheck="false" />
           <input v-else-if="f.type === 'number'" v-model.number="form.values[f.key]" type="number" :min="f.min" :max="f.max" :required="f.required" />
           <input v-else-if="f.type === 'password'" v-model="form.values[f.key]" type="password" autocomplete="new-password" :required="f.required" :placeholder="f.placeholder" />
           <input v-else v-model="form.values[f.key]" :required="f.required" :placeholder="f.placeholder" :maxlength="f.max_length || 255" />

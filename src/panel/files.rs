@@ -206,25 +206,44 @@ fn user_domains(app: &App, user_id: i64) -> Result<Vec<String>, ApiError> {
     Ok(rows)
 }
 
-/// Pages enabled addons offer to this account (empty for admins and resellers).
+/// Who acts on an addon page: the hosting account's user, or "" for the admin.
+/// Resellers have no addon pages. The agent checks the page's scope matches.
+fn page_actor(app: &App, auth: &Auth) -> Result<(String, Vec<String>), ApiError> {
+    if auth.is_admin() {
+        return Ok((String::new(), Vec::new()));
+    }
+    let u = owner(auth)?;
+    Ok((u, user_domains(app, auth.user.id)?))
+}
+
+/// Pages enabled addons offer: account pages to hosting accounts, admin pages to admins.
 pub async fn pages(State(app): State<App>, auth: Auth) -> Res {
-    if owner(&auth).is_err() {
+    let want = if auth.is_admin() {
+        "admin"
+    } else if owner(&auth).is_ok() {
+        "user"
+    } else {
         return Ok(Json(json!([])));
-    }
-    let mut v = proto::quick(Req::AddonResources).await.map_err(agent_err)?;
+    };
+    let v = proto::quick(Req::AddonResources).await.map_err(agent_err)?;
     // Forms with a domain field get this account's domains as choices.
-    let domains = user_domains(&app, auth.user.id)?;
-    if let Some(list) = v.as_array_mut() {
-        for page in list {
-            page["domains"] = json!(domains);
-        }
-    }
-    Ok(Json(v))
+    let domains = if want == "user" { user_domains(&app, auth.user.id)? } else { Vec::new() };
+    let list: Vec<Value> = v
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p["scope"].as_str().unwrap_or("user") == want)
+        .map(|mut p| {
+            p["domains"] = json!(domains);
+            p
+        })
+        .collect();
+    Ok(Json(Value::Array(list)))
 }
 
 pub async fn page_list(State(app): State<App>, auth: Auth, Path((addon, res)): Path<(String, String)>) -> Res {
-    let u = owner(&auth)?;
-    let domains = user_domains(&app, auth.user.id)?;
+    let (u, domains) = page_actor(&app, &auth)?;
     Ok(Json(proto::call(&Req::AddonResList { addon, res, user: u, domains }, Duration::from_secs(130)).await.map_err(bad)?))
 }
 
@@ -235,24 +254,21 @@ pub struct InputsBody {
 }
 
 pub async fn page_create(State(app): State<App>, auth: Auth, Path((addon, res)): Path<(String, String)>, Json(b): Json<InputsBody>) -> Res {
-    let u = owner(&auth)?;
-    let domains = user_domains(&app, auth.user.id)?;
+    let (u, domains) = page_actor(&app, &auth)?;
     let v = proto::call(&Req::AddonResCreate { addon: addon.clone(), res: res.clone(), user: u, inputs: b.inputs, domains }, Duration::from_secs(130)).await.map_err(bad)?;
     auth.audit(&app.db, "addon_item_create", &format!("{addon}/{res}"));
     Ok(Json(v))
 }
 
 pub async fn page_delete(State(app): State<App>, auth: Auth, Path((addon, res, id)): Path<(String, String, String)>) -> Res {
-    let u = owner(&auth)?;
-    let domains = user_domains(&app, auth.user.id)?;
+    let (u, domains) = page_actor(&app, &auth)?;
     let v = proto::call(&Req::AddonResDelete { addon: addon.clone(), res: res.clone(), user: u, id: id.clone(), domains }, Duration::from_secs(130)).await.map_err(bad)?;
     auth.audit(&app.db, "addon_item_delete", &format!("{addon}/{res} {id}"));
     Ok(Json(v))
 }
 
 pub async fn page_action(State(app): State<App>, auth: Auth, Path((addon, res, id, action)): Path<(String, String, String, String)>, Json(b): Json<InputsBody>) -> Res {
-    let u = owner(&auth)?;
-    let domains = user_domains(&app, auth.user.id)?;
+    let (u, domains) = page_actor(&app, &auth)?;
     let v = proto::call(&Req::AddonResAction { addon: addon.clone(), res: res.clone(), user: u, id: id.clone(), action: action.clone(), inputs: b.inputs, domains }, Duration::from_secs(130))
         .await
         .map_err(bad)?;

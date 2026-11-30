@@ -59,7 +59,7 @@ export async function loadSession() {
   try {
     const me = await get('/me')
     Object.assign(session, me, { loaded: true })
-    session.pages = me.user.role === 'user' ? await get('/pages').catch(() => []) : []
+    session.pages = me.user.role !== 'reseller' ? await get('/pages').catch(() => []) : []
   } catch {
     session.user = null
     session.loaded = true
