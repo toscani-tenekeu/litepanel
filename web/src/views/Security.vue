@@ -81,7 +81,7 @@ async function deleteToken(t: any) {
     </label>
   </div>
 
-  <div v-if="tab === 'password'" class="grid g2">
+  <div v-else-if="tab === 'password'" class="grid g2">
     <form class="card form" @submit.prevent="changePw">
       <h2>{{ $t('Change password') }}</h2>
       <label class="field"><span>{{ $t('Current password') }}</span><input v-model="cur" type="password" autocomplete="current-password" required /></label>

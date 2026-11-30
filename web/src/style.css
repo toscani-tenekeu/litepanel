@@ -236,11 +236,13 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 }
 .card > h2:first-child { margin-top: -0.25rem; }
 .card.flush { padding: 0 1.5rem 1.5rem; }
-@media (max-width: 671px) { .card { padding: 1rem; } .card.flush { padding: 0 1rem 1rem; } .card.flush > :first-child:not(.card-head) { margin-top: 1rem; } }
-.card.flush > :first-child:not(.card-head) { margin-top: 1.5rem; }
+@media (max-width: 671px) { .card { padding: 1rem; } .card.flush { padding: 0 1rem 1rem; } .card.flush:not(:has(> .card-head)) { padding-top: 1rem; } }
+.card.flush:not(:has(> .card-head)) { padding-top: 1.5rem; }
 .card .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 1.25rem 0 1rem; flex-wrap: wrap; }
 .card .card-head h2 { margin: 0; }
 .grid { display: grid; gap: 1rem; }
+/* Blocks of a page never touch: always a gap between cards, grids, forms and notes. */
+.content > :is(.card, .grid, .stack, .note, .table-wrap) + :is(.card, .grid, .stack, .note, .table-wrap) { margin-top: 1.5rem; }
 .g2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .g3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .g4 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }

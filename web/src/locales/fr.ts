@@ -584,5 +584,6 @@ export default {
  "Your server, light and fast.": "Votre serveur, léger et rapide.",
  "Accounts, websites, mail and DNS from one small panel. Everything else is an addon.": "Comptes, sites, e-mails et DNS depuis un petit panneau. Tout le reste est un addon.",
  "Use your litePanel account.": "Utilisez votre compte litePanel.",
- "Loading": "Chargement"
+ "Loading": "Chargement",
+ "{0} will be installed first.": "{0} sera installé d'abord."
 } as Record<string, string>
