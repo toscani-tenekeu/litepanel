@@ -30,7 +30,14 @@ pub enum Req {
     Reboot,
     AddonList,
     AddonCatalog,
-    AddonInstall { id: String },
+    AddonInstall {
+        id: String,
+        #[serde(default = "official")]
+        registry: String,
+    },
+    AddonRegistries,
+    AddonRegistryAdd { name: String, url: String, key: String },
+    AddonRegistryRemove { id: String },
     AddonUninstall { id: String },
     AddonEnable { id: String, enabled: bool },
     AddonConfigure { id: String, settings: serde_json::Map<String, Value> },
@@ -91,4 +98,8 @@ pub async fn call(req: &Req, timeout: Duration) -> Result<Value, String> {
 
 pub async fn quick(req: Req) -> Result<Value, String> {
     call(&req, Duration::from_secs(30)).await
+}
+
+fn official() -> String {
+    "official".into()
 }

@@ -65,18 +65,28 @@ pub async fn catalog(auth: Auth) -> Res {
     Ok(Json(proto::call(&Req::AddonCatalog, Duration::from_secs(90)).await.map_err(agent_err)?))
 }
 
-pub async fn install(State(app): State<App>, auth: Auth, Path(id): Path<String>) -> Res {
+#[derive(Deserialize, Default)]
+pub struct InstallBody {
+    #[serde(default)]
+    registry: Option<String>,
+}
+
+/// The body is optional: no body (or no "registry") means the official source.
+pub async fn install(State(app): State<App>, auth: Auth, Path(id): Path<String>, body: axum::body::Bytes) -> Res {
     auth.require_admin()?;
     if !crate::addons::valid_id(&id) {
         return Err(bad("Invalid addon id"));
     }
+    let b: InstallBody = if body.iter().all(|c| c.is_ascii_whitespace()) { InstallBody::default() } else { serde_json::from_slice(&body).map_err(|_| bad("Invalid request"))? };
+    let registry = b.registry.filter(|r| !r.is_empty()).unwrap_or_else(|| "official".into());
     let job_id = id.clone();
+    let job_reg = registry.clone();
     let task = tasks::spawn(&app.db, "addon", &format!("Install addon {id}"), &auth.user.username, async move {
-        let v = proto::call(&Req::AddonInstall { id: job_id }, Duration::from_secs(1200)).await?;
+        let v = proto::call(&Req::AddonInstall { id: job_id, registry: job_reg }, Duration::from_secs(1200)).await?;
         let head = format!("Installed {} {}{}.", v["id"].as_str().unwrap_or(""), v["version"].as_str().unwrap_or(""), if v["upgrade"] == json!(true) { " (update)" } else { "" });
         Ok(format!("{head}\n\n{}", v["log"].as_str().unwrap_or("")).trim().to_string())
     })?;
-    auth.audit(&app.db, "addon_install", &id);
+    auth.audit(&app.db, "addon_install", &if registry == "official" { id.clone() } else { format!("{id} from {registry}") });
     Ok(Json(json!({ "task": task })))
 }
 
@@ -121,5 +131,34 @@ pub async fn action(State(app): State<App>, auth: Auth, Path((id, action)): Path
     auth.require_admin()?;
     let v = proto::call(&Req::AddonAction { id: id.clone(), action: action.clone() }, Duration::from_secs(330)).await.map_err(agent_err)?;
     auth.audit(&app.db, "addon_action", &format!("{id} {action}"));
+    Ok(Json(v))
+}
+
+// ---------- catalogs ----------
+
+pub async fn registries(auth: Auth) -> Res {
+    auth.require_admin()?;
+    Ok(Json(proto::quick(Req::AddonRegistries).await.map_err(agent_err)?))
+}
+
+#[derive(Deserialize)]
+pub struct RegistryBody {
+    name: String,
+    url: String,
+    key: String,
+}
+
+pub async fn registry_add(State(app): State<App>, auth: Auth, Json(b): Json<RegistryBody>) -> Res {
+    auth.require_admin()?;
+    let url = b.url.clone();
+    let v = proto::call(&Req::AddonRegistryAdd { name: b.name, url: b.url, key: b.key }, Duration::from_secs(90)).await.map_err(bad)?;
+    auth.audit(&app.db, "addon_registry_add", &url);
+    Ok(Json(v))
+}
+
+pub async fn registry_remove(State(app): State<App>, auth: Auth, Path(id): Path<String>) -> Res {
+    auth.require_admin()?;
+    let v = proto::call(&Req::AddonRegistryRemove { id: id.clone() }, Duration::from_secs(30)).await.map_err(bad)?;
+    auth.audit(&app.db, "addon_registry_remove", &id);
     Ok(Json(v))
 }

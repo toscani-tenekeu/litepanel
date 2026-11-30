@@ -539,10 +539,54 @@ pub fn registry_url() -> String {
         .unwrap_or_else(|| DEFAULT_REGISTRY.to_string())
 }
 
-fn trusted_keys() -> Vec<Vec<u8>> {
+/// Keys for the official catalog: the built-in ones plus any in /etc/litepanel/addon-keys.
+fn official_keys() -> Vec<String> {
     let mut keys: Vec<String> = OFFICIAL_KEYS.iter().map(|k| k.to_string()).collect();
     keys.extend(std::fs::read_to_string(KEYS_FILE).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty() && !l.starts_with('#')));
-    keys.iter().filter_map(|k| unhex(k)).filter(|k| k.len() == 32).collect()
+    keys
+}
+
+/// An addon catalog. "official" is built in; others are added by the admin.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Registry {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    /// Hex Ed25519 public keys; a catalog's index must be signed by one of its own keys.
+    pub keys: Vec<String>,
+    #[serde(default)]
+    pub added_at: i64,
+}
+
+const OFFICIAL: &str = "official";
+
+fn registries_file() -> PathBuf {
+    Path::new(ROOT).join("registries.json")
+}
+
+fn extra_registries() -> Vec<Registry> {
+    std::fs::read(registries_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn registries() -> Vec<Registry> {
+    let mut v = vec![Registry { id: OFFICIAL.into(), name: "litePanel".into(), url: registry_url(), keys: official_keys(), added_at: 0 }];
+    v.extend(extra_registries());
+    v
+}
+
+fn save_registries(list: &[Registry]) -> Result<(), String> {
+    ensure_root()?;
+    let tmp = registries_file().with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(list).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, registries_file()).map_err(|e| e.to_string())
+}
+
+/// Which catalog an installed addon came from ("registry" was the official one before 0.9.0).
+pub fn source_registry(source: &str) -> Option<&str> {
+    match source {
+        "registry" => Some(OFFICIAL),
+        s => s.strip_prefix("registry:"),
+    }
 }
 
 pub fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -553,9 +597,12 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
-pub fn verify(data: &[u8], sig_hex: &str) -> bool {
+pub fn verify_with(keys: &[String], data: &[u8], sig_hex: &str) -> bool {
     let Some(sig) = unhex(sig_hex) else { return false };
-    trusted_keys().iter().any(|k| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, k).verify(data, &sig).is_ok())
+    keys.iter()
+        .filter_map(|k| unhex(k))
+        .filter(|k| k.len() == 32)
+        .any(|k| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, k).verify(data, &sig).is_ok())
 }
 
 async fn fetch(url: &str, out: &Path, max_bytes: u64) -> Result<(), String> {
@@ -577,30 +624,134 @@ async fn fetch(url: &str, out: &Path, max_bytes: u64) -> Result<(), String> {
     }
 }
 
-/// Downloads the registry index and checks its signature.
-pub async fn catalog() -> Result<Value, String> {
-    ensure_root()?;
-    let base = registry_url();
-    let cache = Path::new(ROOT).join("cache");
+/// Downloads one catalog's index and checks it against that catalog's own keys.
+async fn fetch_index(reg: &Registry) -> Result<Value, String> {
+    let cache = Path::new(ROOT).join("cache").join(format!("registry-{}", reg.id));
+    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let idx = cache.join("index.json");
     let sig = cache.join("index.json.sig");
-    fetch(&format!("{base}/index.json"), &idx, 5 << 20).await?;
-    fetch(&format!("{base}/index.json.sig"), &sig, 4096).await?;
+    fetch(&format!("{}/index.json", reg.url), &idx, 5 << 20).await?;
+    fetch(&format!("{}/index.json.sig", reg.url), &sig, 4096).await?;
     let body = std::fs::read(&idx).map_err(|e| e.to_string())?;
     let sig = std::fs::read_to_string(&sig).map_err(|e| e.to_string())?;
-    if !verify(&body, &sig) {
-        return Err("The addon registry signature is not valid. Nothing was installed.".into());
+    if !verify_with(&reg.keys, &body, &sig) {
+        return Err(format!("The index of {} is not signed with its key", reg.name));
     }
     let mut v: Value = serde_json::from_slice(&body).map_err(|_| "The addon registry index is not valid JSON".to_string())?;
     let fam = family();
     if let Some(list) = v["addons"].as_array_mut() {
+        list.retain(|a| a["id"].as_str().is_some_and(valid_id));
         for a in list {
             let core = a["core"].as_str().unwrap_or("");
             let fams: Vec<String> = a["families"].as_array().map(|x| x.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default();
             a["compatible"] = json!((core.is_empty() || version_ok(core, crate::panel::VERSION)) && (fams.is_empty() || fams.iter().any(|f| f == fam)));
+            a["registry"] = json!(reg.id);
+            a["registry_name"] = json!(reg.name);
+            a["official"] = json!(reg.id == OFFICIAL);
         }
+    } else {
+        v["addons"] = json!([]);
     }
     Ok(v)
+}
+
+/// All catalogs, merged. A catalog that can't be read is reported, not fatal.
+pub async fn catalog() -> Result<Value, String> {
+    ensure_root()?;
+    let regs = registries();
+    let results = futures_util::future::join_all(regs.iter().map(fetch_index)).await;
+    let mut addons: Vec<Value> = Vec::new();
+    let mut errors = Vec::new();
+    let mut official_ok = false;
+    for (reg, r) in regs.iter().zip(results) {
+        match r {
+            Ok(v) => {
+                official_ok |= reg.id == OFFICIAL;
+                addons.extend(v["addons"].as_array().cloned().unwrap_or_default())
+            }
+            Err(e) => errors.push(json!({ "registry": reg.id, "name": reg.name, "error": e })),
+        }
+    }
+    // Official addon names belong to the official source. Without its index to compare,
+    // other sources are not shown at all rather than risk shadowing an official addon.
+    let official_ids: Vec<String> = addons.iter().filter(|a| a["official"] == json!(true)).filter_map(|a| a["id"].as_str().map(String::from)).collect();
+    addons.retain(|a| a["official"] == json!(true) || (official_ok && !official_ids.iter().any(|id| a["id"].as_str() == Some(id))));
+    if addons.is_empty() && !errors.is_empty() && regs.len() == 1 {
+        return Err(errors[0]["error"].as_str().unwrap_or("").to_string());
+    }
+    Ok(json!({ "addons": addons, "errors": errors }))
+}
+
+pub fn registry_list() -> Value {
+    let installed: Vec<(String, String)> = installed_ids().into_iter().filter_map(|id| load(&id).ok().map(|(_, st)| (id, st.source))).collect();
+    let list: Vec<Value> = registries()
+        .iter()
+        .map(|r| {
+            let addons: Vec<&String> = installed.iter().filter(|(_, s)| source_registry(s) == Some(r.id.as_str())).map(|(id, _)| id).collect();
+            json!({ "id": r.id, "name": r.name, "url": r.url, "keys": r.keys, "official": r.id == OFFICIAL, "added_at": r.added_at, "installed": addons })
+        })
+        .collect();
+    Value::Array(list)
+}
+
+/// Adds a third-party catalog after checking that its index is signed by the given key.
+pub async fn registry_add(name: &str, url: &str, key: &str) -> Result<Value, String> {
+    ensure_root()?;
+    let name = name.trim();
+    let url = url.trim().trim_end_matches('/');
+    let key = key.trim().to_lowercase();
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(|c| c.is_control()) {
+        return Err("Give the source a name (60 characters at most)".into());
+    }
+    if !url.starts_with("https://") || url.len() > 300 || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("The source address must start with https://".into());
+    }
+    if key.len() != 64 || unhex(&key).is_none() {
+        return Err("The public key is 64 hexadecimal characters".into());
+    }
+    let mut list = extra_registries();
+    if registries().iter().any(|r| r.url == url) {
+        return Err("This source is already added".into());
+    }
+    if official_keys().contains(&key) {
+        return Err("This is the official key; the official source is already there".into());
+    }
+    if list.len() >= 20 {
+        return Err("20 sources at most".into());
+    }
+    let mut slug: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    slug = slug.trim_matches('-').chars().take(24).collect();
+    if slug.is_empty() || !slug.as_bytes()[0].is_ascii_lowercase() {
+        slug = format!("c-{slug}");
+    }
+    let mut id = slug.clone();
+    let mut n = 2;
+    while id == OFFICIAL || list.iter().any(|r| r.id == id) {
+        id = format!("{slug}-{n}");
+        n += 1;
+    }
+    let reg = Registry { id, name: name.to_string(), url: url.to_string(), keys: vec![key], added_at: now() };
+    let index = fetch_index(&reg).await.map_err(|e| format!("Could not add this source: {e}"))?;
+    let count = index["addons"].as_array().map(|a| a.len()).unwrap_or(0);
+    list.push(reg.clone());
+    save_registries(&list)?;
+    Ok(json!({ "id": reg.id, "name": reg.name, "addons": count }))
+}
+
+pub fn registry_remove(id: &str) -> Result<Value, String> {
+    ensure_root()?;
+    if id == OFFICIAL {
+        return Err("The official source can't be removed".into());
+    }
+    let mut list = extra_registries();
+    let before = list.len();
+    list.retain(|r| r.id != id);
+    if list.len() == before {
+        return Err("Unknown source".into());
+    }
+    save_registries(&list)?;
+    let _ = std::fs::remove_dir_all(Path::new(ROOT).join("cache").join(format!("registry-{id}")));
+    Ok(json!({ "ok": true }))
 }
 
 fn sha256_file(p: &Path) -> Result<String, String> {
@@ -701,11 +852,31 @@ async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
     Ok(json!({ "id": m.id, "version": m.version, "upgrade": upgrade, "log": log.trim() }))
 }
 
-pub async fn install_from_registry(id: &str) -> Result<Value, String> {
+pub async fn install_from_registry(id: &str, registry: &str) -> Result<Value, String> {
+    ensure_root()?;
     if !valid_id(id) {
         return Err("Invalid addon id".into());
     }
-    let cat = catalog().await?;
+    let reg = registries().into_iter().find(|r| r.id == registry).ok_or("Unknown source")?;
+    if reg.id != OFFICIAL {
+        let official = registries().into_iter().next().ok_or("Unknown source")?;
+        let off = fetch_index(&official).await.map_err(|e| format!("Could not check the official addon names: {e}"))?;
+        if off["addons"].as_array().is_some_and(|l| l.iter().any(|a| a["id"].as_str() == Some(id))) {
+            return Err(format!("{id} is an official addon name, so {} can't provide it", reg.name));
+        }
+    }
+    // An addon updates only from the catalog it came from.
+    if let Ok((_, st)) = load(id) {
+        let from = source_registry(&st.source);
+        if from != Some(reg.id.as_str()) {
+            let other = match from {
+                Some(r) => registries().into_iter().find(|x| x.id == r).map(|x| x.name).unwrap_or_else(|| r.to_string()),
+                None => "a local folder".to_string(),
+            };
+            return Err(format!("{id} is installed from {other}. Remove it first to install it from {}.", reg.name));
+        }
+    }
+    let cat = fetch_index(&reg).await.map_err(|e| format!("{e}. Nothing was installed."))?;
     let entry = cat["addons"]
         .as_array()
         .and_then(|l| l.iter().find(|a| a["id"].as_str() == Some(id)))
@@ -715,7 +886,7 @@ pub async fn install_from_registry(id: &str) -> Result<Value, String> {
         return Err("This addon does not support this system or litePanel version".into());
     }
     let url = entry["url"].as_str().ok_or("The registry entry has no download")?;
-    let url = if url.starts_with("https://") { url.to_string() } else { format!("{}/{}", registry_url(), url.trim_start_matches('/')) };
+    let url = if url.starts_with("https://") { url.to_string() } else { format!("{}/{}", reg.url, url.trim_start_matches('/')) };
     let want = entry["sha256"].as_str().unwrap_or("").to_lowercase();
     let file = Path::new(ROOT).join("cache").join(format!("{id}.tar.gz"));
     fetch(&url, &file, 50 << 20).await?;
@@ -745,7 +916,7 @@ pub async fn install_from_registry(id: &str) -> Result<Value, String> {
         let _ = std::fs::remove_dir_all(&staged);
         return Err("The addon archive does not match the registry entry".into());
     }
-    activate(&staged, "registry").await
+    activate(&staged, &format!("registry:{}", reg.id)).await
 }
 
 /// Installs an addon from a local folder. Root only (the CLI), for development.
@@ -828,6 +999,7 @@ pub async fn list() -> Result<Value, String> {
             "enabled": st.enabled, "settings": public_settings(&m, &st),
             "installed_at": st.installed_at, "source": st.source, "services": services,
             "translations": m.translations,
+            "registry": source_registry(&st.source),
         }));
     }
     Ok(Value::Array(out))
@@ -981,11 +1153,22 @@ mod tests {
         let pk8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
         let kp = Ed25519KeyPair::from_pkcs8(pk8.as_ref()).unwrap();
         let sig = util::hex(kp.sign(b"index").as_ref());
-        let pubk = kp.public_key().as_ref().to_vec();
-        let ok = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &pubk).verify(b"index", &unhex(&sig).unwrap()).is_ok();
-        assert!(ok);
-        // Not signed by a trusted key.
-        assert!(!verify(b"index", &sig));
+        let mine = util::hex(kp.public_key().as_ref());
+        let other = util::hex(Ed25519KeyPair::from_pkcs8(Ed25519KeyPair::generate_pkcs8(&rng).unwrap().as_ref()).unwrap().public_key().as_ref());
+        // A source is trusted only with its own keys.
+        assert!(verify_with(&[mine.clone()], b"index", &sig));
+        assert!(verify_with(&["zz".into(), mine.clone()], b"index", &sig));
+        assert!(!verify_with(&[other.clone()], b"index", &sig));
+        assert!(!verify_with(&official_keys(), b"index", &sig));
+        assert!(!verify_with(&[mine], b"index2", &sig));
+        assert!(!verify_with(&[other], b"index", "not hex"));
+    }
+
+    #[test]
+    fn sources() {
+        assert_eq!(source_registry("registry"), Some("official"));
+        assert_eq!(source_registry("registry:acme"), Some("acme"));
+        assert_eq!(source_registry("local"), None);
     }
 }
 

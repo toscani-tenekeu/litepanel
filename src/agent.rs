@@ -182,9 +182,18 @@ async fn handle(req: Req) -> Resp {
         }
         Req::AddonList => addons::list().await,
         Req::AddonCatalog => addons::catalog().await,
-        Req::AddonInstall { id } => {
+        Req::AddonInstall { id, registry } => {
             let _g = ADDON_LOCK.lock().await;
-            addons::install_from_registry(&id).await
+            addons::install_from_registry(&id, &registry).await
+        }
+        Req::AddonRegistries => Ok(addons::registry_list()),
+        Req::AddonRegistryAdd { name, url, key } => {
+            let _g = ADDON_LOCK.lock().await;
+            addons::registry_add(&name, &url, &key).await
+        }
+        Req::AddonRegistryRemove { id } => {
+            let _g = ADDON_LOCK.lock().await;
+            addons::registry_remove(&id)
         }
         Req::AddonUninstall { id } => {
             let _g = ADDON_LOCK.lock().await;
