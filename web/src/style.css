@@ -268,7 +268,7 @@ th {
 }
 th:first-child { border-top-left-radius: var(--r); border-bottom-left-radius: var(--r); }
 th:last-child { border-top-right-radius: var(--r); border-bottom-right-radius: var(--r); }
-td { padding: 0.75rem 1rem; border-bottom: 1px solid var(--border-strong); vertical-align: middle; transition: background-color var(--fast) var(--ease); }
+td { padding: 0.75rem 1rem; overflow-wrap: anywhere; border-bottom: 1px solid var(--border-strong); vertical-align: middle; transition: background-color var(--fast) var(--ease); }
 tbody tr:last-child td { border-bottom-color: var(--border); }
 .card tbody tr:hover td { background: var(--layer-hover); }
 /* Two-column key/value tables (no header) stay plain. */
@@ -428,7 +428,7 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 .editor { width: 100%; min-height: 60vh; font: 13px/1.5 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; tab-size: 4; white-space: pre; resize: vertical; }
 
 /* long values in addon page tables (DKIM keys...) wrap instead of widening the table */
-td.long { word-break: break-all; white-space: normal; min-width: 220px; max-width: 520px; }
+td.long { word-break: break-all; white-space: normal; min-width: 12rem; max-width: 20rem; }
 
 /* language switch on the sign-in page */
 .lang-switch { display: flex; justify-content: center; gap: 4px; }

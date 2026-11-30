@@ -249,7 +249,9 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
-systemctl enable --now litepanel-agent.service >/dev/null 2>&1
+systemctl enable litepanel-agent.service >/dev/null 2>&1
+# Restart, not just start: on an update the running agent still uses the old binary.
+systemctl restart litepanel-agent.service
 systemctl enable litepanel.service >/dev/null 2>&1
 systemctl enable litepanel-quota.service >/dev/null 2>&1
 systemctl start --no-block litepanel-quota.service
