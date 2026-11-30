@@ -52,7 +52,7 @@ It takes a few seconds and prints the panel address and the `admin` password. Sa
 
 | To host | Install |
 |---|---|
-| Websites | nginx, PHP, MariaDB, SSL certificates |
+| Websites | nginx, PHP, MariaDB, SSL certificates (an addon brings what it needs with it) |
 | Your own DNS | DNS server |
 | Email | Mail, Webmail |
 
@@ -132,12 +132,15 @@ Available now:
 | **PHP** | PHP-FPM with one pool per account, running as that account's user, locked to its home. No PHP processes run until a page is requested. |
 | **SSL certificates** | Free Let's Encrypt certificates, issued when a domain is added and renewed automatically, with optional HTTPS redirect. |
 | **MariaDB** | Accounts create their own databases, each with its own user and password. Database users are locked while the account is suspended. |
+| **phpMyAdmin** | MariaDB in the browser at `https://<hostname>/phpmyadmin/`, for accounts' database users (never root). |
+| **PostgreSQL** | The same for PostgreSQL: databases and users per account, locked while the account is suspended. |
+| **Node.js and Python apps** | Accounts run their own Node.js or Python app on a domain, as their own user, with nginx and HTTPS in front. |
 | **DNS server** | PowerDNS: a zone for every domain, made automatically. Accounts edit their own records. |
 | **Mail** | Postfix, Dovecot and DKIM: mailboxes with quotas in each account's home, forwarders, IMAP/POP3/SMTP over TLS, and one-click mail DNS records. |
 | **Webmail** | SnappyMail in the browser for every mailbox, at the address you choose, with its own certificate. |
 | **Alerts** | Disk, memory, load, services and certificates checked every 5 minutes; alerts by email, Telegram or webhook. |
 | **Malware scan** | Weekly ClamAV scan of every account; accounts see and delete what was found. |
-| **One-click apps** | WordPress on any domain in one step, with its own database. |
+| **One-click apps** | WordPress, Joomla, Nextcloud, phpBB or Grav on any domain in one step, with its own database. |
 | **Backups** | Daily backups of each account's files and databases, with optional SFTP copy to another server. Accounts back up and restore on their own. |
 | **SFTP access** | Accounts upload with any SFTP client, using a password or SSH key. No shell and no tunnels. |
 | **Cron jobs** | Accounts run commands on a schedule, as their own user, with a minimum interval. |
