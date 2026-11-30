@@ -36,19 +36,39 @@ Measured on Ubuntu 24.04. Every change is held to these numbers.
 
 ## Install
 
-On a fresh server, as root:
+**1. Install.** On a fresh server, as root:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/install.sh | bash
 ```
 
-Then open `http://<server-ip>:8899/` and sign in with the admin password the installer prints.
+It takes a few seconds and prints the panel address and the `admin` password. Save the password.
 
-| Option | Default | |
+**2. Sign in** at `http://<server-ip>:8899/`.
+
+**3. Name the server and turn on HTTPS.** Point a name at the server's IP (an A record, like `panel.example.com`), then in **Settings** set it as the hostname and turn on HTTPS. The panel moves to `https://panel.example.com:8899/`. Mail and DNS use this name too, so use a full name, not a short one.
+
+**4. Add what you need** from **Addons → Catalog**:
+
+| To host | Install |
+|---|---|
+| Websites | nginx, PHP, MariaDB, SSL certificates |
+| Your own DNS | DNS server |
+| Email | Mail, Webmail |
+
+**5. Create a package and an account** under **Packages** and **Accounts**, then add the account's domain under **Domains**. Its website and DNS zone are made for you, and its certificate as soon as the domain points to the server (or later with **Get missing certificates** in the SSL addon).
+
+If your provider has a firewall, open these ports: `8899` (panel), `80` and `443` (websites), `53` TCP and UDP (DNS), `25`, `465`, `587`, `993` and `995` (mail).
+
+Disk limits use filesystem quotas, which the installer turns on for `/home`. On XFS they start after one reboot.
+
+| Install option | Default | |
 |---|---|---|
 | `LP_PORT` | `8899` | panel port |
-| `LP_VERSION` | latest | install a given release, e.g. `v0.1.0` |
-| `LP_BINARY` | | install a local binary instead of downloading |
+| `LP_VERSION` | latest | a given release, e.g. `v0.10.0` |
+| `LP_BINARY` | | a local binary instead of the download |
+
+For example: `curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/install.sh | LP_PORT=2087 bash`. Run the same command again to update.
 
 ### Supported systems
 
@@ -100,7 +120,7 @@ Anything beyond the core is an addon: web servers, PHP, databases, mail, securit
 
 - **Signed:** the registry index is signed with Ed25519, and each archive is checked against its SHA-256 before it's unpacked.
 - **Free when idle:** addons are scripts that react to events, with no background process. An addon you don't use costs nothing.
-- **Events:** addons react to accounts and domains being created, suspended, changed and deleted. A web server addon sets up a site when a domain is added, for example.
+- **Events:** addons react to accounts and domains being created, suspended, changed and deleted, and to the server getting a new name or certificate. A web server addon sets up a site when a domain is added, for example.
 - **Settings and actions:** the panel draws each addon's settings form and action buttons from its manifest.
 - **Pages for accounts:** an addon can give hosting accounts their own page (like *Databases* or *DNS records*): a list, a create form and row buttons, all declared in its manifest.
 
@@ -122,6 +142,8 @@ Available now:
 | **SFTP access** | Accounts upload with any SFTP client, using a password or SSH key. No shell and no tunnels. |
 | **Cron jobs** | Accounts run commands on a schedule, as their own user, with a minimum interval. |
 | **Fail2ban** | Bans IPs that keep failing to sign in over SSH or to litePanel. |
+| **VPS** | Accounts run their own Linux servers (Ubuntu, Debian or AlmaLinux) as Incus containers, with root over SSH and their own CPU and memory limits. |
+| **Docker** | Docker Engine and Compose, with a page to run Compose stacks. For the admin only. |
 
 To write your own, see the [addon guide](https://github.com/toscani-tenekeu/litepanel-addons#writing-an-addon). Test it on a server with `litepanel addon install-dir ./my-addon`.
 
@@ -207,6 +229,7 @@ litepanel reset-password <name>       new random password [--disable-2fa]
 litepanel addon list                  installed addons
 litepanel addon install-dir <path>    install an addon from a folder (development)
 litepanel domains                     list domains (used by addons to sync)
+litepanel quotas                      disk limits of hosting accounts
 litepanel cert issue|renew ...        Let's Encrypt certificates (used by the SSL addon)
 ```
 
@@ -240,8 +263,8 @@ The build fails if the binary goes over 15 MB or the first page load goes over 8
 ## Uninstall
 
 ```sh
-bash uninstall.sh            # keeps hosting accounts and their files
-bash uninstall.sh --purge    # removes them too
+curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/uninstall.sh | bash                 # keeps accounts and their files
+curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/uninstall.sh | bash -s -- --purge    # removes them too
 ```
 
 ## Contributing

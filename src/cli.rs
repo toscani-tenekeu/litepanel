@@ -330,6 +330,21 @@ pub async fn cert(args: &[String]) -> Result<(), String> {
 
 /// One line per domain: name, kind, parent, owner, owner status.
 /// Addons use it to catch up with domains that existed before they were installed.
+/// Disk limits of every hosting account, one "username disk_mb inodes" line each
+/// (0 = no limit). Used by the quota setup to apply limits made before quotas were on.
+pub fn quotas() -> Result<(), String> {
+    let db = open()?;
+    let conn = db.get();
+    let mut st = conn
+        .prepare("SELECT u.username, COALESCE(p.disk_mb, 0), COALESCE(p.inodes, 0) FROM users u LEFT JOIN packages p ON p.id = u.package_id WHERE u.system_user = 1 ORDER BY u.username")
+        .map_err(|e| e.to_string())?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))).map_err(|e| e.to_string())?;
+    for r in rows.flatten() {
+        println!("{} {} {}", r.0, r.1, r.2);
+    }
+    Ok(())
+}
+
 pub fn domains() -> Result<(), String> {
     let db = open()?;
     let conn = db.get();

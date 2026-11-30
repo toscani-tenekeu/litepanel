@@ -8,6 +8,7 @@ pub mod auth;
 pub mod db;
 pub mod domains;
 pub mod files;
+pub mod redirect;
 pub mod system;
 pub mod tasks;
 
@@ -401,7 +402,8 @@ pub async fn run() -> Result<(), String> {
         Some(cfg) => {
             tokio::spawn(acme::renew_loop(db.clone(), cfg.clone()));
             eprintln!("litePanel {VERSION} listening on https://{addr}");
-            axum_server::bind_rustls(addr, cfg).serve(svc).await.map_err(|e| e.to_string())
+            let acceptor = axum_server::tls_rustls::RustlsAcceptor::new(cfg).acceptor(redirect::HttpToHttps);
+            axum_server::bind(addr).acceptor(acceptor).serve(svc).await.map_err(|e| e.to_string())
         }
         None => {
             eprintln!("litePanel {VERSION} listening on http://{addr}");

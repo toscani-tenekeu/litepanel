@@ -19,6 +19,7 @@ Tools:
   reset-password <username>     Set a new random password [--disable-2fa]
   accounts                      List accounts
   domains                       List domains: name kind parent owner status
+  quotas                        Disk limits of hosting accounts: username disk_mb inodes
   status                        Show panel and agent status
   version                       Print the version
 
@@ -60,6 +61,7 @@ fn main() {
         },
         "accounts" => cli::accounts(),
         "domains" => cli::domains(),
+        "quotas" => cli::quotas(),
         "addon" => rt().block_on(cli::addon(&args[1..])),
         "cert" => rt().block_on(cli::cert(&args[1..])),
         "status" => rt().block_on(cli::status()),

@@ -28,6 +28,8 @@ pub const EVENTS: &[&str] = &[
     "account.package_changed",
     "domain.added",
     "domain.removed",
+    "server.hostname_changed",
+    "server.certificate_changed",
 ];
 
 // ---------- manifest ----------
@@ -520,6 +522,13 @@ pub async fn run_script(m: &Manifest, rel: &str, settings: &Map<String, Value>, 
                     s.push('\n');
                 }
                 s.push_str(&e);
+            }
+            if !o.status.success() && s.trim().is_empty() {
+                // A script that stops without a word (set -e, for example) still says why it failed.
+                s = match o.status.code() {
+                    Some(c) => format!("The script stopped with exit code {c} and printed nothing."),
+                    None => "The script was stopped by a signal and printed nothing.".into(),
+                };
             }
             Run { ok: o.status.success(), output: tail(s.trim_end(), 16 * 1024) }
         }
