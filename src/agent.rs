@@ -360,15 +360,20 @@ async fn user_limits(name: &str, disk_mb: u64, inodes: u64, cpu_pct: u32, ram_mb
         format!("# Managed by litePanel\n[Slice]\nCPUQuota={cpu}\nMemoryMax={ram}\nTasksMax=512\n"),
     )
     .map_err(|e| e.to_string())?;
-    run("systemctl", &["daemon-reload"]).await?;
+    // Time limits: right after install, quota setup (litepanel-quota.service) may still be
+    // installing packages or scanning the disk, and these can wait on it. That setup applies
+    // every account's limits when it finishes, so nothing is lost.
+    let mut warning = None;
+    if let Err(e) = run("timeout", &["20", "systemctl", "daemon-reload"]).await {
+        warning = Some(format!("CPU and memory limits apply after the next reload: {e}"));
+    }
 
     // Disk quota, only when the filesystem has quotas turned on.
-    let mut warning = None;
     if exists("setquota") {
         let blocks = (disk_mb * 1024).to_string();
         let ino = inodes.to_string();
-        if let Err(e) = run("setquota", &["-u", name, &blocks, &blocks, &ino, &ino, "-a"]).await {
-            warning = Some(format!("Disk quota not applied: {e}"));
+        if let Err(e) = run("timeout", &["8", "setquota", "-u", name, &blocks, &blocks, &ino, &ino, "-a"]).await {
+            warning = Some(format!("Disk quota not applied yet: {e}"));
         }
     } else if disk_mb > 0 || inodes > 0 {
         warning = Some("Disk quota not applied: quota tools are not installed".into());
