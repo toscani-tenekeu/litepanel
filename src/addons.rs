@@ -133,6 +133,9 @@ pub struct Resource {
     pub create: Option<String>,
     #[serde(default)]
     pub create_label: String,
+    /// Asked before a create that has no form fields.
+    #[serde(default)]
+    pub create_confirm: String,
     pub delete: Option<String>,
     #[serde(default)]
     pub delete_confirm: String,
@@ -983,7 +986,7 @@ pub fn resources() -> Result<Value, String> {
         for r in &m.resources {
             out.push(json!({
                 "addon": m.id, "addon_name": m.name, "id": r.id, "label": r.label, "description": r.description,
-                "icon": r.icon, "columns": r.columns, "fields": r.fields, "create_label": r.create_label,
+                "icon": r.icon, "columns": r.columns, "fields": r.fields, "create_label": r.create_label, "create_confirm": r.create_confirm,
                 "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm,
                 "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields })).collect::<Vec<_>>(),
             }));
