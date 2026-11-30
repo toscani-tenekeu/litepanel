@@ -43,7 +43,7 @@ async function showLogs(s: any) {
     <div><h1>{{ $t('Services') }}</h1><p>{{ $t('systemd services on this server.') }}</p></div>
     <button class="btn" @click="load"><Icon name="refresh" />{{ $t('Refresh') }}</button>
   </div>
-  <div class="tabs">
+  <div v-thumb class="tabs">
     <button :class="{ on: filter === 'active' }" @click="filter = 'active'">{{ $t('Running') }}</button>
     <button :class="{ on: filter === 'failed' }" @click="filter = 'failed'">{{ $t('Failed ({0})', [failed]) }}</button>
     <button :class="{ on: filter === 'all' }" @click="filter = 'all'">{{ $t('All') }}</button>

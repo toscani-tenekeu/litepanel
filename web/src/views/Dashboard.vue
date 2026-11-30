@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Icon from '../components/Icon.vue'
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import Meter from '../components/Meter.vue'
 import { session, get, bytes, mb, limit, duration } from '../api'
@@ -27,26 +28,26 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
   <div v-if="session.user?.role === 'admin'" class="stack">
     <div class="grid g4">
       <div class="card stat">
-        <div class="label">{{ $t('CPU') }}</div>
+        <div class="label">{{ $t('CPU') }}<Icon name="services" :size="18" /></div>
         <div class="value">{{ s ? s.cpu.toFixed(1) : '-' }}%</div>
         <div class="sub">{{ $t('Load {0}', [s ? s.load.map((x: number) => x.toFixed(2)).join(' ') : '-']) }}</div>
         <Meter :used="s?.cpu || 0" :total="100" />
       </div>
       <div class="card stat">
-        <div class="label">{{ $t('Memory') }}</div>
+        <div class="label">{{ $t('Memory') }}<Icon name="server" :size="18" /></div>
         <div class="value">{{ s ? pct(s.mem_used, s.mem_total) : '-' }}%</div>
         <div class="sub">{{ s ? $t('{0} of {1}', [bytes(s.mem_used), bytes(s.mem_total)]) : '-' }}</div>
         <Meter :used="s?.mem_used || 0" :total="s?.mem_total || 0" />
       </div>
       <div class="card stat">
-        <div class="label">{{ $t('Disk (/)') }}</div>
+        <div class="label">{{ $t('Disk (/)') }}<Icon name="database" :size="18" /></div>
         <div class="value">{{ s ? pct(s.disk_used, s.disk_total) : '-' }}%</div>
         <div class="sub">{{ s ? $t('{0} of {1}', [bytes(s.disk_used), bytes(s.disk_total)]) : '-' }}</div>
         <Meter :used="s?.disk_used || 0" :total="s?.disk_total || 0" />
       </div>
       <div class="card stat">
-        <div class="label">{{ $t('Network') }}</div>
-        <div class="value" style="font-size: 18px; margin-top: 6px">
+        <div class="label">{{ $t('Network') }}<Icon name="globe" :size="18" /></div>
+        <div class="value" style="font-size: 1.5rem">
           {{ $t('{0}/s in', [s ? bytes(s.rx_rate) : '-']) }}
         </div>
         <div class="sub">{{ s ? $t('{0}/s out', [bytes(s.tx_rate)]) : '-' }}</div>

@@ -40,12 +40,18 @@ const paths: Record<string, string> = {
   terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
   mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
   puzzle: 'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z',
+  pin: 'M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6zM12 14v6',
+  unpin: 'M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6zM12 14v6M4 4l16 16',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0',
+  chevron: 'M9 6l6 6-6 6',
 }
 </script>
 
 <template>
   <svg :width="props.size ?? 18" :height="props.size ?? 18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path :d="paths[props.name] || paths.puzzle" />
   </svg>
 </template>

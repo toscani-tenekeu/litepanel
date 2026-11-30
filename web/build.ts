@@ -50,14 +50,32 @@ if (!result.success) {
 
 const entry = result.outputs.find((o) => o.kind === 'entry-point')!.path.split('/').pop()!
 const css = result.outputs.filter((o) => o.path.endsWith('.css')).map((o) => o.path.split('/').pop()!)
+// IBM Plex fonts (OFL, see fonts/OFL.txt): copied with a content hash in the name so they
+// can be cached for good, and declared in index.html so the CSS bundler leaves them alone.
+mkdirSync(join(out, 'fonts'))
+const fontFiles: Record<string, string> = {}
+for (const f of readdirSync('fonts').filter((f) => f.endsWith('.woff2'))) {
+  const data = readFileSync(join('fonts', f))
+  const name = f.replace('.woff2', `-${Bun.hash(data).toString(16).slice(0, 8)}.woff2`)
+  writeFileSync(join(out, 'fonts', name), data)
+  fontFiles[f] = `/fonts/${name}`
+}
+const face = (family: string, weight: string, file: string) =>
+  `@font-face{font-family:'${family}';font-weight:${weight};font-display:swap;src:url(${fontFiles[file]}) format('woff2')}`
+const fonts =
+  face('IBM Plex Sans', '400', 'IBMPlexSans-Regular-Latin1.woff2') +
+  face('IBM Plex Sans', '500 700', 'IBMPlexSans-SemiBold-Latin1.woff2') +
+  face('IBM Plex Mono', '400', 'IBMPlexMono-Regular-Latin1.woff2')
+
 const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M10 8v16h12" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 writeFileSync(join(out, 'favicon.svg'), icon)
 writeFileSync(
   join(out, 'index.html'),
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>litePanel</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">` +
+    `<link rel="preload" href="${fontFiles['IBMPlexSans-Regular-Latin1.woff2']}" as="font" type="font/woff2" crossorigin><style>${fonts}</style>` +
     css.map((c) => `<link rel="stylesheet" href="/${c}">`).join('') +
-    `<link rel="modulepreload" href="/${entry}"></head><body><div id="app"></div><script type="module" src="/${entry}"></script></body></html>`,
+    `<link rel="modulepreload" href="/${entry}"></head><body><script>try{var t=localStorage.getItem('lp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script><div id="app"></div><script type="module" src="/${entry}"></script></body></html>`,
 )
 
 // The first page load needs index.html, the CSS, the entry and every chunk

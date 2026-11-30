@@ -67,7 +67,7 @@ async function loginAs() {
         <div class="row"><h1>{{ a.username }}</h1>
           <span class="badge" :class="a.role === 'reseller' ? 'brand' : a.role === 'admin' ? 'bad' : ''">{{ $t(a.role) }}</span>
           <span class="badge" :class="a.status === 'active' ? 'ok' : 'warn'">{{ $t(a.status) }}</span></div>
-        <p>{{ $t('Created {0}', [date(a.created_at)]) }}<template v-if="a.parent"> {{ $t('by {0}', [a.parent]) }}</template><template v-if="a.system_user"> {{ $t('· Linux user {0}, home /home/{1}', [a.username, a.username]) }}</template></p>
+        <p>{{ $t('Created {0}', [date(a.created_at)]) }}<template v-if="a.parent">{{ ' ' + $t('by {0}', [a.parent]) }}</template><template v-if="a.system_user">{{ ' ' + $t('· Linux user {0}, home /home/{1}', [a.username, a.username]) }}</template></p>
       </div>
       <div class="row" v-if="a.id !== session.user?.id">
         <button class="btn" @click="loginAs"><Icon name="login" />{{ $t('Log in as') }}</button>

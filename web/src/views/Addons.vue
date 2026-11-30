@@ -110,7 +110,7 @@ function size(n: number) {
     <button class="btn" @click="loadInstalled(); loadCatalog()"><Icon name="refresh" />{{ $t('Refresh') }}</button>
   </div>
 
-  <div class="tabs">
+  <div v-thumb class="tabs">
     <button :class="{ on: tab === 'installed' }" @click="tab = 'installed'">{{ $t('Installed ({0})', [installed.length]) }}</button>
     <button :class="{ on: tab === 'catalog' }" @click="tab = 'catalog'">{{ $t('Catalog') }}<span v-if="updates.length"> · {{ $t(updates.length > 1 ? '{0} updates' : '{0} update', [updates.length]) }}</span></button>
     <button :class="{ on: tab === 'catalogs' }" @click="tab = 'catalogs'">{{ $t('Sources') }} ({{ registries.length }})</button>

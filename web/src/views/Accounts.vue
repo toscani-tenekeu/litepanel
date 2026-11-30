@@ -60,7 +60,7 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
     <button class="btn primary" @click="open"><Icon name="plus" />{{ $t('New account') }}</button>
   </div>
 
-  <div v-if="isAdmin" class="tabs">
+  <div v-if="isAdmin" v-thumb class="tabs">
     <button v-for="t in ['all', 'user', 'reseller', 'admin']" :key="t" :class="{ on: tab === t }" @click="tab = t">
       {{ $t(t === 'all' ? 'All' : t[0].toUpperCase() + t.slice(1) + 's') }}
     </button>
