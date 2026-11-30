@@ -40,8 +40,18 @@ function defaults(fields: any[]) {
   return v
 }
 
-function openCreate() {
+async function openCreate() {
   const p = page.value
+  if (!p.fields?.length) {
+    // Nothing to fill in: ask, then run.
+    if (p.create_confirm && !(await confirmAction(p.create_label || 'Confirm', p.create_confirm, p.create_label || 'Continue'))) return
+    let r: any
+    if (await attempt(async () => (r = await post(`/pages/${addon}/${res}`, { inputs: {} })))) {
+      if (r?.message) message.value = r.message
+      load()
+    }
+    return
+  }
   form.value = { title: p.create_label || `New ${p.label.toLowerCase()}`, fields: p.fields, values: defaults(p.fields), submit: (v) => post(`/pages/${addon}/${res}`, { inputs: v }) }
 }
 
