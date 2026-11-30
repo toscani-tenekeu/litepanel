@@ -111,11 +111,11 @@ jobs:
           path: dist
       - name: Start ${{ matrix.name }}
         run: |
-          docker run -d --name t --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw "${{ matrix.image }}"
-          for i in $(seq 1 30); do docker exec t systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 2; done
-          docker exec t sh -c '(command -v dnf || command -v microdnf) >/dev/null; P=$(command -v dnf || command -v microdnf); $P install -y curl procps-ng tar >/dev/null'
+          docker run -d --name lptest --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw "${{ matrix.image }}"
+          for i in $(seq 1 30); do docker exec lptest systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 2; done
+          docker exec lptest sh -c '(command -v dnf || command -v microdnf) >/dev/null; P=$(command -v dnf || command -v microdnf); $P install -y curl procps-ng tar >/dev/null'
           for f in dist/litepanel-x86_64-linux install.sh uninstall.sh scripts/ci/install-test.sh; do
-            docker cp "$f" "t:/root/$(basename "$f")"
+            docker cp "$f" "lptest:/root/$(basename "$f")"
           done
       - name: Fresh install, budgets, accounts, uninstall
-        run: docker exec t bash /root/install-test.sh /root/litepanel-x86_64-linux /root/install.sh /root/uninstall.sh
+        run: docker exec lptest bash /root/install-test.sh /root/litepanel-x86_64-linux /root/install.sh /root/uninstall.sh
