@@ -194,6 +194,9 @@ pub struct Manifest {
     pub actions: Vec<Action>,
     #[serde(default)]
     pub resources: Vec<Resource>,
+    /// [translations.<lang>]: the addon's English text -> translation.
+    #[serde(default)]
+    pub translations: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -245,6 +248,12 @@ fn safe_rel(p: &str) -> bool {
 
 /// Checks a manifest against this system and the files in `dir`.
 pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
+    for (lang, table) in &m.translations {
+        let ok_lang = (2..=5).contains(&lang.len()) && lang.bytes().all(|c| c.is_ascii_lowercase() || c == b'-');
+        if !ok_lang || table.len() > 2000 || table.iter().any(|(k, v)| k.len() > 2000 || v.len() > 4000) {
+            return Err(format!("Invalid translations for {lang}"));
+        }
+    }
     if !valid_id(&m.id) {
         return Err(format!("Invalid addon id: {}", m.id));
     }
@@ -818,6 +827,7 @@ pub async fn list() -> Result<Value, String> {
             "hooks": m.hooks.keys().collect::<Vec<_>>(), "requires": m.requires,
             "enabled": st.enabled, "settings": public_settings(&m, &st),
             "installed_at": st.installed_at, "source": st.source, "services": services,
+            "translations": m.translations,
         }));
     }
     Ok(Value::Array(out))
@@ -992,7 +1002,7 @@ pub fn resources() -> Result<Value, String> {
         }
         for r in &m.resources {
             out.push(json!({
-                "addon": m.id, "addon_name": m.name, "id": r.id, "scope": r.scope, "label": r.label, "description": r.description,
+                "addon": m.id, "addon_name": m.name, "translations": m.translations, "id": r.id, "scope": r.scope, "label": r.label, "description": r.description,
                 "icon": r.icon, "columns": r.columns, "fields": r.fields, "create_label": r.create_label, "create_confirm": r.create_confirm,
                 "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm,
                 "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields })).collect::<Vec<_>>(),

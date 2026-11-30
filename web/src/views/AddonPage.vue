@@ -52,7 +52,7 @@ async function openCreate() {
     }
     return
   }
-  form.value = { title: p.create_label || `New ${p.label.toLowerCase()}`, fields: p.fields, values: defaults(p.fields), submit: (v) => post(`/pages/${addon}/${res}`, { inputs: v }) }
+  form.value = { title: p.create_label || 'New', fields: p.fields, values: defaults(p.fields), submit: (v) => post(`/pages/${addon}/${res}`, { inputs: v }) }
 }
 
 async function runAction(row: any, a: any) {
@@ -96,28 +96,28 @@ async function remove(row: any) {
   <div v-if="!page" class="card empty">{{ $t('This page is not available. The addon may have been turned off.') }}</div>
   <template v-else>
     <div class="page-head">
-      <div><h1>{{ page.label }}</h1><p>{{ page.description }}</p></div>
+      <div><h1>{{ $t(page.label) }}</h1><p>{{ $t(page.description) }}</p></div>
       <div class="row">
         <button class="btn ghost icon" :title="$t('Refresh')" @click="load"><Icon name="refresh" /></button>
-        <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ page.create_label || $t('New') }}</button>
+        <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ $t(page.create_label || 'New') }}</button>
       </div>
     </div>
     <div v-if="message" class="note ok spread" style="margin-bottom: 16px">
-      <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ message }}</pre>
+      <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ $t(message) }}</pre>
       <button class="btn sm ghost icon" @click="message = ''"><Icon name="x" :size="14" /></button>
     </div>
     <div class="card flush">
-      <div v-if="error" class="note bad" style="margin: 14px 18px">{{ error }}</div>
+      <div v-if="error" class="note bad" style="margin: 14px 18px">{{ $t(error) }}</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th v-for="c in page.columns" :key="c.key">{{ c.label }}</th><th></th></tr></thead>
+          <thead><tr><th v-for="c in page.columns" :key="c.key">{{ $t(c.label) }}</th><th></th></tr></thead>
           <tbody>
             <tr v-for="r in rows" :key="r.id">
               <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
                 <b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
               </td>
               <td class="actions">
-                <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger }" @click="runAction(r, a)">{{ a.label }}</button>
+                <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger }" @click="runAction(r, a)">{{ $t(a.label) }}</button>
                 <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove(r)"><Icon name="trash" :size="15" /></button>
               </td>
             </tr>
@@ -127,21 +127,21 @@ async function remove(row: any) {
         <div v-else-if="!rows.length && !error" class="empty">{{ $t('Nothing here yet.') }}</div>
       </div>
     </div>
-    <p class="muted small">{{ $t('Provided by the {0} addon.', [page.addon_name]) }}</p>
+    <p class="muted small">{{ $t('Provided by the {0} addon.', [$t(page.addon_name)]) }}</p>
   </template>
 
   <Modal v-if="form" :title="form.title" @close="form = null">
     <form id="apf" class="form" @submit.prevent="submit">
       <template v-for="f in form.fields" :key="f.key">
-        <label v-if="f.type === 'bool'" class="check"><input type="checkbox" v-model="form.values[f.key]" />{{ f.label }}</label>
-        <label v-else class="field"><span>{{ f.label }}</span>
-          <select v-if="f.type === 'select'" v-model="form.values[f.key]" :required="f.required"><option v-for="o in f.options" :key="o" :value="o">{{ o }}</option></select>
+        <label v-if="f.type === 'bool'" class="check"><input type="checkbox" v-model="form.values[f.key]" />{{ $t(f.label) }}</label>
+        <label v-else class="field"><span>{{ $t(f.label) }}</span>
+          <select v-if="f.type === 'select'" v-model="form.values[f.key]" :required="f.required"><option v-for="o in f.options" :key="o" :value="o">{{ $t(o) }}</option></select>
           <select v-else-if="f.type === 'domain'" v-model="form.values[f.key]" :required="f.required"><option v-for="d in page?.domains" :key="d" :value="d">{{ d }}</option></select>
           <textarea v-else-if="f.type === 'textarea'" v-model="form.values[f.key]" :required="f.required" :placeholder="f.placeholder" rows="14" class="mono" spellcheck="false" />
           <input v-else-if="f.type === 'number'" v-model.number="form.values[f.key]" type="number" :min="f.min" :max="f.max" :required="f.required" />
           <input v-else-if="f.type === 'password'" v-model="form.values[f.key]" type="password" autocomplete="new-password" :required="f.required" :placeholder="f.placeholder" />
           <input v-else v-model="form.values[f.key]" :required="f.required" :placeholder="f.placeholder" :maxlength="f.max_length || 255" />
-          <small v-if="f.help">{{ f.help }}</small>
+          <small v-if="f.help">{{ $t(f.help) }}</small>
         </label>
       </template>
     </form>
