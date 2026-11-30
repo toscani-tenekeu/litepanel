@@ -89,12 +89,11 @@ jobs:
         run: sudo lxc exec t -- bash /root/install-test.sh /root/litepanel-x86_64-linux /root/install.sh /root/uninstall.sh
 
   # Rocky Linux and AlmaLinux 10 have no x86 LXD images; their official
-  # systemd images run under Docker instead. Experimental until proven.
+  # systemd images run under Docker instead.
   install-docker:
-    name: Install on ${{ matrix.name }} (experimental)
+    name: Install on ${{ matrix.name }}
     needs: build
     runs-on: ubuntu-24.04
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
