@@ -113,7 +113,9 @@ jobs:
         run: |
           docker run -d --name lptest --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw "${{ matrix.image }}"
           for i in $(seq 1 30); do docker exec lptest systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 2; done
-          docker exec lptest sh -c '(command -v dnf || command -v microdnf) >/dev/null; P=$(command -v dnf || command -v microdnf); $P install -y curl procps-ng tar >/dev/null'
+          # Real servers have dnf; the slim systemd images may only have microdnf.
+          docker exec lptest sh -c 'command -v dnf >/dev/null || microdnf install -y dnf >/dev/null'
+          docker exec lptest sh -c 'for p in curl ps tar; do command -v $p >/dev/null || dnf install -y -q $p procps-ng >/dev/null; done; true'
           for f in dist/litepanel-x86_64-linux install.sh uninstall.sh scripts/ci/install-test.sh; do
             docker cp "$f" "lptest:/root/$(basename "$f")"
           done

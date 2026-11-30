@@ -11,11 +11,24 @@ MAX_INSTALL_S=${MAX_INSTALL_S:-60}
 MAX_RSS_KB=$((25 * 1024))
 MAX_P95_MS=10
 
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+  echo "FAIL: $*" >&2
+  echo "--- last panel and agent log lines:" >&2
+  journalctl -u litepanel -u litepanel-agent -n 40 --no-pager -o short >&2 2>/dev/null || true
+  exit 1
+}
 ok() { echo "ok   $*"; }
 B=http://127.0.0.1:8899
 JAR=$(mktemp)
-api() { curl -fsS -b "$JAR" -c "$JAR" -H 'Content-Type: application/json' -H 'X-LP: 1' "$@"; }
+# Calls the API; on an HTTP error prints the status and body, then fails.
+api() {
+  local out code
+  out=$(curl -sS -w '\n%{http_code}' -b "$JAR" -c "$JAR" -H 'Content-Type: application/json' -H 'X-LP: 1' "$@") || return 1
+  code=${out##*$'\n'}
+  out=${out%$'\n'*}
+  if [ "$code" -ge 400 ]; then echo "HTTP $code from $*: $out" >&2; return 1; fi
+  printf '%s' "$out"
+}
 
 . /etc/os-release
 echo "== $PRETTY_NAME"
