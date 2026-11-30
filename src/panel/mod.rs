@@ -7,6 +7,7 @@ pub mod acme;
 pub mod auth;
 pub mod db;
 pub mod domains;
+pub mod files;
 pub mod system;
 pub mod tasks;
 
@@ -315,6 +316,19 @@ pub fn router(app: App) -> Router {
         .route("/api/addons/{id}/enable", post(addons::enable))
         .route("/api/addons/{id}/settings", put(addons::settings))
         .route("/api/addons/{id}/actions/{action}", post(addons::action))
+        .route("/api/files", get(files::list))
+        .route("/api/files/read", get(files::read))
+        .route("/api/files/write", put(files::write))
+        .route("/api/files/new", post(files::create))
+        .route("/api/files/rename", post(files::rename))
+        .route("/api/files/delete", post(files::delete))
+        .route("/api/files/chmod", post(files::chmod))
+        .route("/api/files/upload", post(files::upload))
+        .route("/api/files/download", get(files::download))
+        .route("/api/pages", get(files::pages))
+        .route("/api/pages/{addon}/{res}", get(files::page_list).post(files::page_create))
+        .route("/api/pages/{addon}/{res}/{id}", delete(files::page_delete))
+        .route("/api/pages/{addon}/{res}/{id}/{action}", post(files::page_action))
         .route("/api/tasks", get(tasks::list))
         .route("/api/tasks/{id}", get(tasks::get_one))
         .route("/api/audit", get(system::audit))
@@ -361,6 +375,18 @@ pub async fn run() -> Result<(), String> {
     let addr: SocketAddr = format!("{bind}:{port}").parse().map_err(|_| "bad LP_BIND/LP_PORT".to_string())?;
 
     tasks::recover(&db);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let t = files::tmp_dir();
+        let _ = std::fs::create_dir_all(&t);
+        let _ = std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o700));
+        // Leftovers from an interrupted upload or download.
+        if let Ok(rd) = std::fs::read_dir(&t) {
+            for e in rd.flatten() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
     addons::start_events(db.clone());
     let tls_cfg = acme::tls_config(&db).await;
     let app = App { db: db.clone(), tls: tls_cfg.is_some(), limiter: Arc::new(Mutex::new(HashMap::new())) };

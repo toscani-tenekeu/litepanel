@@ -8,6 +8,7 @@ export interface User {
   status: string
   totp_enabled: boolean
   package_id: number | null
+  system_user: boolean
   parent_id: number | null
 }
 
@@ -18,7 +19,8 @@ export const session = reactive<{
   hostname: string
   version: string
   loaded: boolean
-}>({ user: null, package: null, impersonator: null, hostname: '', version: '', loaded: false })
+  pages: any[]
+}>({ user: null, package: null, impersonator: null, hostname: '', version: '', loaded: false, pages: [] })
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -57,6 +59,7 @@ export async function loadSession() {
   try {
     const me = await get('/me')
     Object.assign(session, me, { loaded: true })
+    session.pages = me.user.role === 'user' ? await get('/pages').catch(() => []) : []
   } catch {
     session.user = null
     session.loaded = true

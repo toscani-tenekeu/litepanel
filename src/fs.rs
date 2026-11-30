@@ -1,0 +1,211 @@
+//! File manager.
+//!
+//! `litepanel _fs` is a tiny helper the agent starts as the account's own
+//! Linux user (uid, gid and groups set with setpriv), so every file
+//! operation is checked by the kernel with that user's rights. It reads one
+//! JSON request on stdin and writes one JSON reply on stdout (or the raw
+//! file for "cat").
+
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Component, Path, PathBuf};
+
+pub const MAX_EDIT: u64 = 2 * 1024 * 1024;
+pub const MAX_DOWNLOAD: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Joins a path relative to the home folder, refusing ".." and absolute parts.
+pub fn inside(home: &Path, rel: &str) -> Result<PathBuf, String> {
+    let rel = rel.trim().trim_start_matches('/');
+    let mut out = home.to_path_buf();
+    for c in Path::new(rel).components() {
+        match c {
+            Component::Normal(p) => {
+                let s = p.to_string_lossy();
+                if s.contains('\0') || s.len() > 255 {
+                    return Err("Invalid name".into());
+                }
+                out.push(p)
+            }
+            Component::CurDir => {}
+            _ => return Err("Invalid path".into()),
+        }
+    }
+    Ok(out)
+}
+
+fn valid_name(n: &str) -> bool {
+    !n.is_empty() && n != "." && n != ".." && n.len() <= 255 && !n.contains('/') && !n.contains('\0')
+}
+
+fn entry(p: &Path, name: String) -> Value {
+    let lmd = std::fs::symlink_metadata(p).ok();
+    let link = lmd.as_ref().map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    let md = std::fs::metadata(p).ok().or(lmd);
+    match md {
+        Some(m) => json!({
+            "name": name, "dir": m.is_dir(), "link": link, "size": if m.is_dir() { 0 } else { m.len() },
+            "mtime": m.mtime(), "mode": format!("{:o}", m.permissions().mode() & 0o7777),
+        }),
+        None => json!({ "name": name, "dir": false, "link": link, "size": 0, "mtime": 0, "mode": "", "broken": true }),
+    }
+}
+
+fn run(req: &Value) -> Result<Value, String> {
+    let home = PathBuf::from(req["home"].as_str().ok_or("no home")?);
+    let path = |k: &str| inside(&home, req[k].as_str().unwrap_or(""));
+    let e = |x: std::io::Error| match x.kind() {
+        std::io::ErrorKind::NotFound => "Not found".to_string(),
+        std::io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
+        std::io::ErrorKind::AlreadyExists => "Something with this name already exists".to_string(),
+        _ => x.to_string(),
+    };
+    match req["op"].as_str().unwrap_or("") {
+        "list" => {
+            let dir = path("path")?;
+            let mut items: Vec<Value> = std::fs::read_dir(&dir)
+                .map_err(e)?
+                .flatten()
+                .map(|en| entry(&en.path(), en.file_name().to_string_lossy().into_owned()))
+                .collect();
+            items.sort_by(|a, b| {
+                (b["dir"].as_bool(), a["name"].as_str().map(str::to_lowercase)).cmp(&(a["dir"].as_bool(), b["name"].as_str().map(str::to_lowercase)))
+            });
+            Ok(json!({ "items": items }))
+        }
+        "read" => {
+            let p = path("path")?;
+            let md = std::fs::metadata(&p).map_err(e)?;
+            if md.len() > MAX_EDIT {
+                return Err("This file is too large to edit here (2 MB at most). Download it instead.".into());
+            }
+            let bytes = std::fs::read(&p).map_err(e)?;
+            let text = String::from_utf8(bytes).map_err(|_| "This is not a text file. Download it instead.".to_string())?;
+            Ok(json!({ "content": text }))
+        }
+        "write" => {
+            let p = path("path")?;
+            let content = req["content"].as_str().ok_or("no content")?;
+            if content.len() as u64 > MAX_EDIT {
+                return Err("The file is too large (2 MB at most)".into());
+            }
+            // Write next to the file, then swap it in, keeping its mode.
+            let mode = std::fs::metadata(&p).map(|m| m.permissions().mode()).unwrap_or(0o644);
+            let tmp = p.with_file_name(format!(".{}.lp-save", p.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
+            std::fs::write(&tmp, content).map_err(e)?;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode & 0o7777)).ok();
+            std::fs::rename(&tmp, &p).map_err(e)?;
+            Ok(json!({ "ok": true }))
+        }
+        "mkdir" => {
+            std::fs::create_dir(path("path")?).map_err(e)?;
+            Ok(json!({ "ok": true }))
+        }
+        "touch" => {
+            std::fs::OpenOptions::new().write(true).create_new(true).open(path("path")?).map_err(e)?;
+            Ok(json!({ "ok": true }))
+        }
+        "rename" => {
+            let from = path("from")?;
+            let to = path("to")?;
+            if to.exists() {
+                return Err("Something with this name already exists".into());
+            }
+            std::fs::rename(&from, &to).map_err(e)?;
+            Ok(json!({ "ok": true }))
+        }
+        "delete" => {
+            let list = req["paths"].as_array().ok_or("no paths")?;
+            for v in list {
+                let p = inside(&home, v.as_str().unwrap_or(""))?;
+                if p == home {
+                    return Err("The home folder cannot be deleted".into());
+                }
+                let md = std::fs::symlink_metadata(&p).map_err(e)?;
+                if md.is_dir() { std::fs::remove_dir_all(&p).map_err(e)? } else { std::fs::remove_file(&p).map_err(e)? }
+            }
+            Ok(json!({ "ok": true }))
+        }
+        "chmod" => {
+            let p = path("path")?;
+            let mode = u32::from_str_radix(req["mode"].as_str().unwrap_or(""), 8).map_err(|_| "Invalid mode".to_string())?;
+            if mode > 0o777 {
+                return Err("Invalid mode".into());
+            }
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).map_err(e)?;
+            Ok(json!({ "ok": true }))
+        }
+        "place" => {
+            // Moves a staged upload (made by the agent in the home folder) into place.
+            let src = path("src")?;
+            let dir = path("dir")?;
+            let name = req["name"].as_str().unwrap_or("");
+            if !valid_name(name) {
+                let _ = std::fs::remove_file(&src);
+                return Err("Invalid file name".into());
+            }
+            let dest = dir.join(name);
+            if dest.exists() && req["overwrite"] != json!(true) {
+                let _ = std::fs::remove_file(&src);
+                return Err(format!("{name} already exists"));
+            }
+            // Uploads get the usual file mode, so the web server can read them.
+            std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o644)).ok();
+            if let Err(x) = std::fs::rename(&src, &dest) {
+                let _ = std::fs::remove_file(&src);
+                return Err(e(x));
+            }
+            Ok(json!({ "ok": true }))
+        }
+        _ => Err("Unknown file operation".into()),
+    }
+}
+
+/// Entry point for `litepanel _fs`. Refuses to run as root.
+pub fn helper() -> Result<(), String> {
+    if unsafe { libc::geteuid() } == 0 {
+        return Err("the file helper never runs as root".into());
+    }
+    let mut input = String::new();
+    std::io::stdin().take(8 << 20).read_to_string(&mut input).map_err(|e| e.to_string())?;
+    let req: Value = serde_json::from_str(&input).map_err(|_| "bad request".to_string())?;
+    if req["op"] == json!("cat") {
+        let home = PathBuf::from(req["home"].as_str().unwrap_or(""));
+        let p = inside(&home, req["path"].as_str().unwrap_or(""))?;
+        let md = std::fs::metadata(&p).map_err(|_| "Not found".to_string())?;
+        if md.is_dir() {
+            return Err("Folders cannot be downloaded yet".into());
+        }
+        if md.len() > MAX_DOWNLOAD {
+            return Err("This file is too large to download here (2 GB at most)".into());
+        }
+        let mut f = std::fs::File::open(&p).map_err(|_| "Permission denied".to_string())?;
+        std::io::copy(&mut f, &mut std::io::stdout().lock()).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let out = match run(&req) {
+        Ok(v) => json!({ "ok": true, "data": v }),
+        Err(e) => json!({ "ok": false, "error": e }),
+    };
+    let mut so = std::io::stdout().lock();
+    let _ = so.write_all(out.to_string().as_bytes());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_stay_inside() {
+        let h = Path::new("/home/alice");
+        assert_eq!(inside(h, "sites/a.com/public").unwrap(), PathBuf::from("/home/alice/sites/a.com/public"));
+        assert_eq!(inside(h, "/sites").unwrap(), PathBuf::from("/home/alice/sites"));
+        assert_eq!(inside(h, "").unwrap(), PathBuf::from("/home/alice"));
+        assert!(inside(h, "../bob").is_err());
+        assert!(inside(h, "sites/../../etc").is_err());
+        assert!(valid_name("index.php"));
+        assert!(!valid_name("a/b"));
+        assert!(!valid_name(".."));
+    }
+}

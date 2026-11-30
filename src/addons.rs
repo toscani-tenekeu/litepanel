@@ -78,6 +78,72 @@ pub struct Action {
     pub danger: bool,
 }
 
+/// One input in an addon page form.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Field {
+    pub key: String,
+    pub label: String,
+    /// text, name, password, number, select, domain, bool
+    #[serde(rename = "type", default = "text")]
+    pub kind: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub help: String,
+    #[serde(default)]
+    pub placeholder: String,
+    #[serde(default)]
+    pub default: Value,
+    #[serde(default)]
+    pub required: bool,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub max_length: Option<usize>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Column {
+    pub key: String,
+    pub label: String,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct RowAction {
+    pub id: String,
+    pub label: String,
+    pub script: String,
+    #[serde(default)]
+    pub confirm: String,
+    #[serde(default)]
+    pub danger: bool,
+    #[serde(default)]
+    pub fields: Vec<Field>,
+}
+
+/// A page an addon adds for hosting accounts: a list, a create form and row actions.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Resource {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub icon: String,
+    pub list: String,
+    pub create: Option<String>,
+    #[serde(default)]
+    pub create_label: String,
+    pub delete: Option<String>,
+    #[serde(default)]
+    pub delete_confirm: String,
+    #[serde(default)]
+    pub columns: Vec<Column>,
+    #[serde(default)]
+    pub fields: Vec<Field>,
+    #[serde(default)]
+    pub row_actions: Vec<RowAction>,
+}
+
 #[derive(Deserialize, Serialize, Clone)]
 pub struct Manifest {
     pub id: String,
@@ -116,6 +182,8 @@ pub struct Manifest {
     pub settings: Vec<Setting>,
     #[serde(default)]
     pub actions: Vec<Action>,
+    #[serde(default)]
+    pub resources: Vec<Resource>,
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -197,6 +265,26 @@ pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
             return Err(format!("Invalid action {}", a.id));
         }
         scripts.push(&a.script);
+    }
+    let field_kinds = ["text", "name", "password", "number", "select", "domain", "bool"];
+    for r in &m.resources {
+        if !valid_id(&r.id) || r.label.trim().is_empty() {
+            return Err(format!("Invalid page {}", r.id));
+        }
+        scripts.push(&r.list);
+        scripts.extend(r.create.iter());
+        scripts.extend(r.delete.iter());
+        for a in &r.row_actions {
+            if !valid_id(&a.id) {
+                return Err(format!("Invalid row action {}", a.id));
+            }
+            scripts.push(&a.script);
+        }
+        for f in r.fields.iter().chain(r.row_actions.iter().flat_map(|a| a.fields.iter())) {
+            if f.key.is_empty() || !f.key.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') || !field_kinds.contains(&f.kind.as_str()) {
+                return Err(format!("Invalid field {} in page {}", f.key, r.id));
+            }
+        }
     }
     for s in scripts {
         if !safe_rel(s) {
@@ -879,4 +967,137 @@ mod tests {
         // Not signed by a trusted key.
         assert!(!verify(b"index", &sig));
     }
+}
+
+
+// ---------- addon pages for hosting accounts ----------
+
+/// Every page that enabled addons offer to hosting accounts (scripts left out).
+pub fn resources() -> Result<Value, String> {
+    let mut out = Vec::new();
+    for id in installed_ids() {
+        let Ok((m, st)) = load(&id) else { continue };
+        if !st.enabled {
+            continue;
+        }
+        for r in &m.resources {
+            out.push(json!({
+                "addon": m.id, "addon_name": m.name, "id": r.id, "label": r.label, "description": r.description,
+                "icon": r.icon, "columns": r.columns, "fields": r.fields, "create_label": r.create_label,
+                "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm,
+                "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields })).collect::<Vec<_>>(),
+            }));
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+fn find_res(addon: &str, res: &str) -> Result<(Manifest, State, Resource), String> {
+    let (m, st) = load(addon)?;
+    if !st.enabled {
+        return Err("This addon is turned off".into());
+    }
+    let r = m.resources.iter().find(|r| r.id == res).cloned().ok_or("Unknown page")?;
+    Ok((m, st, r))
+}
+
+/// Checks form inputs against the field list. Returns LP_INPUT_* variables.
+pub fn check_inputs(fields: &[Field], inputs: &Map<String, Value>, domains: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut env = Vec::new();
+    for f in fields {
+        let v = inputs.get(&f.key).cloned().unwrap_or_else(|| f.default.clone());
+        let text = match &v {
+            Value::String(s) => s.trim().to_string(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => if *b { "1".into() } else { "0".into() },
+            Value::Null => String::new(),
+            _ => return Err(format!("{} is not valid", f.label)),
+        };
+        if text.is_empty() {
+            if f.required {
+                return Err(format!("{} is required", f.label));
+            }
+            env.push((format!("LP_INPUT_{}", f.key.to_uppercase()), String::new()));
+            continue;
+        }
+        let max = f.max_length.unwrap_or(255);
+        if text.len() > max || text.contains('\n') || text.contains('\0') {
+            return Err(format!("{} is too long or has invalid characters", f.label));
+        }
+        let ok = match f.kind.as_str() {
+            "name" => text.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-'),
+            "number" => text.parse::<f64>().map(|n| !f.min.is_some_and(|m| n < m) && !f.max.is_some_and(|m| n > m)).unwrap_or(false),
+            "select" => f.options.contains(&text),
+            "domain" => domains.contains(&text),
+            "bool" => text == "1" || text == "0",
+            "password" => text.len() >= 8,
+            _ => text.chars().all(|c| !c.is_control()),
+        };
+        if !ok {
+            return Err(match f.kind.as_str() {
+                "name" => format!("{}: use lowercase letters, digits, - and _", f.label),
+                "password" => format!("{} needs at least 8 characters", f.label),
+                "domain" => format!("Pick one of your domains for {}", f.label),
+                _ => format!("{} is not valid", f.label),
+            });
+        }
+        env.push((format!("LP_INPUT_{}", f.key.to_uppercase()), text));
+    }
+    Ok(env)
+}
+
+async fn res_run(m: &Manifest, st: &State, script: &str, user: &str, domains: &[String], extra: Vec<(String, String)>) -> Result<String, String> {
+    let mut env: Vec<(String, String)> = vec![
+        ("LP_USER".into(), user.to_string()),
+        ("LP_HOME".into(), format!("/home/{user}")),
+        ("LP_DOMAINS".into(), domains.iter().filter(|d| util::valid_domain(d)).cloned().collect::<Vec<_>>().join(" ")),
+    ];
+    env.extend(extra);
+    let env_ref: Vec<(&str, String)> = env.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    let r = run_script(m, script, &st.settings, &env_ref, &json!({ "user": user, "settings": st.settings }), Duration::from_secs(120)).await;
+    if r.ok { Ok(r.output) } else { Err(if r.output.trim().is_empty() { "The addon reported an error".into() } else { r.output }) }
+}
+
+pub async fn res_list(addon: &str, res: &str, user: &str, domains: &[String]) -> Result<Value, String> {
+    let (m, st, r) = find_res(addon, res)?;
+    let out = res_run(&m, &st, &r.list, user, domains, vec![]).await?;
+    let rows: Value = serde_json::from_str(out.trim()).map_err(|_| "The addon returned a list the panel can't read".to_string())?;
+    if !rows.is_array() {
+        return Err("The addon returned a list the panel can't read".into());
+    }
+    Ok(rows)
+}
+
+pub async fn res_create(addon: &str, res: &str, user: &str, inputs: Map<String, Value>, domains: &[String]) -> Result<Value, String> {
+    let (m, st, r) = find_res(addon, res)?;
+    let script = r.create.clone().ok_or("This page has no create form")?;
+    let env = check_inputs(&r.fields, &inputs, domains)?;
+    let out = res_run(&m, &st, &script, user, domains, env).await?;
+    Ok(json!({ "message": out.trim() }))
+}
+
+fn valid_row_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 300 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"._:@-+=/ ".contains(&c))
+}
+
+pub async fn res_delete(addon: &str, res: &str, user: &str, id: &str, domains: &[String]) -> Result<Value, String> {
+    let (m, st, r) = find_res(addon, res)?;
+    let script = r.delete.clone().ok_or("Items on this page cannot be deleted")?;
+    if !valid_row_id(id) {
+        return Err("Invalid item".into());
+    }
+    let out = res_run(&m, &st, &script, user, domains, vec![("LP_ROW_ID".into(), id.to_string())]).await?;
+    Ok(json!({ "message": out.trim() }))
+}
+
+pub async fn res_action(addon: &str, res: &str, user: &str, id: &str, action: &str, inputs: Map<String, Value>, domains: &[String]) -> Result<Value, String> {
+    let (m, st, r) = find_res(addon, res)?;
+    let a = r.row_actions.iter().find(|a| a.id == action).cloned().ok_or("Unknown action")?;
+    if !valid_row_id(id) {
+        return Err("Invalid item".into());
+    }
+    let mut env = check_inputs(&a.fields, &inputs, domains)?;
+    env.push(("LP_ROW_ID".into(), id.to_string()));
+    let out = res_run(&m, &st, &a.script, user, domains, env).await?;
+    Ok(json!({ "message": out.trim() }))
 }

@@ -1,0 +1,142 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import Icon from '../components/Icon.vue'
+import Modal from '../components/Modal.vue'
+import { session, get, post, del, attempt, confirmAction, loadSession } from '../api'
+
+// A page an addon offers to hosting accounts, drawn from its manifest:
+// a table, a create form and row actions.
+const route = useRoute()
+const addon = String(route.params.addon)
+const res = String(route.params.res)
+const page = computed(() => session.pages.find((p: any) => p.addon === addon && p.id === res))
+const rows = ref<any[]>([])
+const loading = ref(true)
+const error = ref('')
+const form = ref<{ title: string; fields: any[]; values: Record<string, any>; submit: (v: any) => Promise<any> } | null>(null)
+const busy = ref(false)
+const message = ref('')
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    rows.value = await get(`/pages/${addon}/${res}`)
+  } catch (e: any) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
+onMounted(async () => {
+  if (!page.value) await loadSession()
+  load()
+})
+
+function defaults(fields: any[]) {
+  const v: Record<string, any> = {}
+  for (const f of fields) v[f.key] = f.default ?? (f.type === 'bool' ? false : f.type === 'domain' ? page.value?.domains?.[0] ?? '' : '')
+  return v
+}
+
+function openCreate() {
+  const p = page.value
+  form.value = { title: p.create_label || `New ${p.label.toLowerCase()}`, fields: p.fields, values: defaults(p.fields), submit: (v) => post(`/pages/${addon}/${res}`, { inputs: v }) }
+}
+
+async function runAction(row: any, a: any) {
+  if (a.fields?.length) {
+    form.value = { title: a.label, fields: a.fields, values: defaults(a.fields), submit: (v) => post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: v }) }
+    return
+  }
+  if (a.confirm && !(await confirmAction(a.label, a.confirm, a.label))) return
+  let r: any
+  if (await attempt(async () => (r = await post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: {} })))) {
+    if (r.message) message.value = r.message
+    load()
+  }
+}
+
+async function submit() {
+  if (!form.value) return
+  busy.value = true
+  let r: any
+  const okd = await attempt(async () => (r = await form.value!.submit(form.value!.values)))
+  busy.value = false
+  if (okd) {
+    form.value = null
+    if (r?.message) message.value = r.message
+    load()
+  }
+}
+
+async function remove(row: any) {
+  const text = page.value.delete_confirm || `Delete ${row.label || row.id}? This cannot be undone.`
+  if (!(await confirmAction('Delete', text, 'Delete'))) return
+  let r: any
+  if (await attempt(async () => (r = await del(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}`)), 'Deleted')) {
+    if (r?.message) message.value = r.message
+    load()
+  }
+}
+</script>
+
+<template>
+  <div v-if="!page" class="card empty">This page is not available. The addon may have been turned off.</div>
+  <template v-else>
+    <div class="page-head">
+      <div><h1>{{ page.label }}</h1><p>{{ page.description }}</p></div>
+      <div class="row">
+        <button class="btn ghost icon" title="Refresh" @click="load"><Icon name="refresh" /></button>
+        <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ page.create_label || 'New' }}</button>
+      </div>
+    </div>
+    <div v-if="message" class="note ok spread" style="margin-bottom: 16px">
+      <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ message }}</pre>
+      <button class="btn sm ghost icon" @click="message = ''"><Icon name="x" :size="14" /></button>
+    </div>
+    <div class="card flush">
+      <div v-if="error" class="note bad" style="margin: 14px 18px">{{ error }}</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th v-for="c in page.columns" :key="c.key">{{ c.label }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="r in rows" :key="r.id">
+              <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24 }">
+                <b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
+              </td>
+              <td class="actions">
+                <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger }" @click="runAction(r, a)">{{ a.label }}</button>
+                <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" title="Delete" @click="remove(r)"><Icon name="trash" :size="15" /></button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div v-if="loading" class="empty"><span class="spin" /></div>
+        <div v-else-if="!rows.length && !error" class="empty">Nothing here yet.</div>
+      </div>
+    </div>
+    <p class="muted small">Provided by the {{ page.addon_name }} addon.</p>
+  </template>
+
+  <Modal v-if="form" :title="form.title" @close="form = null">
+    <form id="apf" class="form" @submit.prevent="submit">
+      <template v-for="f in form.fields" :key="f.key">
+        <label v-if="f.type === 'bool'" class="check"><input type="checkbox" v-model="form.values[f.key]" />{{ f.label }}</label>
+        <label v-else class="field"><span>{{ f.label }}</span>
+          <select v-if="f.type === 'select'" v-model="form.values[f.key]" :required="f.required"><option v-for="o in f.options" :key="o" :value="o">{{ o }}</option></select>
+          <select v-else-if="f.type === 'domain'" v-model="form.values[f.key]" :required="f.required"><option v-for="d in page?.domains" :key="d" :value="d">{{ d }}</option></select>
+          <input v-else-if="f.type === 'number'" v-model.number="form.values[f.key]" type="number" :min="f.min" :max="f.max" :required="f.required" />
+          <input v-else-if="f.type === 'password'" v-model="form.values[f.key]" type="password" autocomplete="new-password" :required="f.required" :placeholder="f.placeholder" />
+          <input v-else v-model="form.values[f.key]" :required="f.required" :placeholder="f.placeholder" :maxlength="f.max_length || 255" />
+          <small v-if="f.help">{{ f.help }}</small>
+        </label>
+      </template>
+    </form>
+    <template #foot>
+      <button class="btn" @click="form = null">Cancel</button>
+      <button class="btn primary" form="apf" :disabled="busy"><span v-if="busy" class="spin" />Save</button>
+    </template>
+  </Modal>
+</template>

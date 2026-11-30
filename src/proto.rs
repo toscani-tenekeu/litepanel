@@ -36,6 +36,14 @@ pub enum Req {
     AddonConfigure { id: String, settings: serde_json::Map<String, Value> },
     AddonAction { id: String, action: String },
     AddonHooks { event: String, data: Value },
+    FsOp { user: String, req: Value },
+    FsUpload { user: String, tmp: String, dir: String, name: String, overwrite: bool },
+    FsDownload { user: String, path: String },
+    AddonResources,
+    AddonResList { addon: String, res: String, user: String, domains: Vec<String> },
+    AddonResCreate { addon: String, res: String, user: String, inputs: serde_json::Map<String, Value>, domains: Vec<String> },
+    AddonResDelete { addon: String, res: String, user: String, id: String, domains: Vec<String> },
+    AddonResAction { addon: String, res: String, user: String, id: String, action: String, inputs: serde_json::Map<String, Value>, domains: Vec<String> },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
