@@ -7,7 +7,7 @@ set -euo pipefail
 purge=0
 [ "${1:-}" = "--purge" ] && purge=1
 
-systemctl disable --now litepanel.service litepanel-agent.service litepanel-firewall.service 2>/dev/null || true
+systemctl disable --now litepanel.service litepanel-agent.service litepanel-firewall.service litepanel-quota.service 2>/dev/null || true
 nft delete table inet litepanel 2>/dev/null || true
 
 if [ "$purge" = 1 ] && getent group litepanel-users >/dev/null; then
@@ -19,7 +19,8 @@ if [ "$purge" = 1 ] && getent group litepanel-users >/dev/null; then
   groupdel litepanel-users 2>/dev/null || true
 fi
 
-rm -f /etc/systemd/system/litepanel.service /etc/systemd/system/litepanel-agent.service /etc/systemd/system/litepanel-firewall.service
+rm -f /etc/systemd/system/litepanel.service /etc/systemd/system/litepanel-agent.service /etc/systemd/system/litepanel-firewall.service /etc/systemd/system/litepanel-quota.service
+rm -rf /usr/local/lib/litepanel
 rm -f /etc/systemd/system/user-*.slice.d/50-litepanel.conf
 systemctl daemon-reload
 rm -f /usr/local/bin/litepanel

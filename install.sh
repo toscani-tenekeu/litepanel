@@ -156,9 +156,99 @@ RemainAfterExit=yes
 WantedBy=multi-user.target
 EOF
 
+# Disk quotas, so package disk limits are enforced. Turned on in the background
+# (it may install the kernel's quota module) and checked again at every boot.
+install -d -m 755 /usr/local/lib/litepanel
+cat > /usr/local/lib/litepanel/quota-setup.sh <<'QUOTA'
+#!/bin/bash
+# litePanel: turns on disk quotas for /home so package disk limits are enforced.
+# Runs at install and at every boot (litepanel-quota.service); safe to run again.
+set -u
+log() { echo "litepanel-quota: $*"; }
+pm() {
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >/dev/null 2>&1
+  else dnf install -y -q "$@" >/dev/null 2>&1; fi
+}
+mnt=$(findmnt -no TARGET --target /home)
+fs=$(findmnt -no FSTYPE --target /home)
+opts() { findmnt -no OPTIONS --target /home; }
+
+# Adds a mount option to the /etc/fstab line of $mnt.
+fstab_add() { # option
+  awk -v m="$mnt" -v o="$1" 'BEGIN{OFS="\t"} $0 !~ /^[ \t]*#/ && $2 == m && $4 !~ ("(^|,)" o "(,|$)") {$4 = $4 "," o} {print}' /etc/fstab > /etc/fstab.lp-new \
+    && cat /etc/fstab.lp-new > /etc/fstab; rm -f /etc/fstab.lp-new
+}
+
+command -v setquota >/dev/null 2>&1 || pm quota || true
+command -v setquota >/dev/null 2>&1 || { log "the quota tools could not be installed; disk limits are not enforced"; exit 0; }
+
+case "$fs" in
+  ext4|ext3)
+    # Ubuntu's cloud kernels keep the quota module in linux-modules-extra.
+    if ! modprobe -q quota_v2 2>/dev/null && ! grep -q 'quota_v2' "/lib/modules/$(uname -r)/modules.builtin" 2>/dev/null; then
+      command -v apt-get >/dev/null 2>&1 && pm "linux-modules-extra-$(uname -r)"
+      modprobe -q quota_v2 2>/dev/null || { log "this kernel has no quota support; disk limits are not enforced"; exit 0; }
+    fi
+    if ! opts | grep -qw usrquota; then
+      fstab_add usrquota
+      mount -o remount,usrquota "$mnt" || { log "could not turn on quotas for $mnt"; exit 0; }
+    fi
+    if ! quotaon -pu "$mnt" 2>/dev/null | grep -q 'is on'; then
+      quotacheck -cum "$mnt" >/dev/null 2>&1
+      quotaon -u "$mnt" || { log "could not turn on quotas for $mnt"; exit 0; }
+    fi
+    ;;
+  xfs)
+    if ! opts | grep -qwE 'usrquota|uquota'; then
+      # XFS only turns quotas on at mount time: once for the next boot.
+      fstab_add uquota
+      if [ "$mnt" = / ]; then
+        if command -v grubby >/dev/null 2>&1; then grubby --update-kernel=ALL --args=rootflags=uquota
+        elif [ -f /etc/default/grub ] && ! grep -q 'rootflags=uquota' /etc/default/grub; then
+          sed -i 's/^GRUB_CMDLINE_LINUX="/GRUB_CMDLINE_LINUX="rootflags=uquota /' /etc/default/grub
+          if command -v update-grub >/dev/null 2>&1; then update-grub >/dev/null 2>&1; else grub2-mkconfig -o /boot/grub2/grub.cfg >/dev/null 2>&1; fi
+        fi
+      fi
+      touch /run/reboot-required
+      log "disk quotas turn on after the next reboot"
+      exit 0
+    fi
+    ;;
+  *)
+    log "disk quotas are not supported on $fs; disk limits are not enforced"
+    exit 0
+    ;;
+esac
+
+# Limits saved while quotas were off.
+litepanel quotas 2>/dev/null | while read -r u d i; do
+  { [ "${d:-0}" -gt 0 ] || [ "${i:-0}" -gt 0 ]; } || continue
+  id "$u" >/dev/null 2>&1 && setquota -u "$u" $((d * 1024)) $((d * 1024)) "$i" "$i" "$mnt"
+done
+log "disk quotas are on for $mnt"
+QUOTA
+chmod 755 /usr/local/lib/litepanel/quota-setup.sh
+
+cat > /etc/systemd/system/litepanel-quota.service <<'EOF'
+[Unit]
+Description=litePanel disk quotas
+After=local-fs.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/litepanel/quota-setup.sh
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 systemctl daemon-reload
 systemctl enable --now litepanel-agent.service >/dev/null 2>&1
 systemctl enable litepanel.service >/dev/null 2>&1
+systemctl enable litepanel-quota.service >/dev/null 2>&1
+systemctl start --no-block litepanel-quota.service
 systemctl restart litepanel.service
 
 # Keep the panel reachable through an existing firewall.

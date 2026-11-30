@@ -137,6 +137,8 @@ pub async fn issue(db: &Db, domain: &str, email: &str) -> Result<(), String> {
     db::set_setting(&conn, "tls_domain", domain);
     db::set_setting(&conn, "tls_email", email);
     db::set_setting(&conn, "tls_issued_at", &crate::util::now().to_string());
+    // Mail and other addons can use the same certificate for the server's name.
+    crate::panel::addons::emit("server.certificate_changed", serde_json::json!({ "domain": domain, "cert": format!("{dir}/cert.pem"), "key": format!("{dir}/key.pem") }));
     Ok(())
 }
 

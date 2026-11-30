@@ -405,8 +405,12 @@ pub async fn settings_save(State(app): State<App>, auth: Auth, Json(b): Json<Set
     if !valid_hostname(&h) {
         return Err(bad("Invalid hostname"));
     }
+    let previous = host_info()["hostname"].as_str().unwrap_or("").to_string();
     proto::quick(Req::SetHostname { name: h.clone() }).await.map_err(agent_err)?;
     auth.audit(&app.db, "hostname", &h);
+    if previous != h {
+        crate::panel::addons::emit("server.hostname_changed", json!({ "hostname": h, "previous": previous }));
+    }
     ok()
 }
 
