@@ -197,13 +197,13 @@ function size(n: number) {
         <div class="small" style="font-weight: 600; margin-bottom: 6px">{{ $t('This addon will:') }}</div>
         <ul style="margin: 0; padding-left: 18px"><li v-for="p in confirm.permissions" :key="p">{{ $t(p) }}</li></ul>
       </div>
-      <div v-if="missing(confirm).length" class="note warn">{{ $t('Install {0} first.', [missing(confirm).map(nameOf).join(', ')]) }}</div>
+      <div v-if="missing(confirm).length" class="note">{{ $t('{0} will be installed first.', [missing(confirm).map(nameOf).join(', ')]) }}</div>
       <div v-if="confirm.official" class="note small">{{ $t('Addons run with full root access on this server. This one comes from the signed litePanel registry{0}.', [confirm.author ? $t(', by {0}', [confirm.author]) : '']) }}</div>
       <div v-else class="note bad small">{{ $t('This addon comes from {0}, a source you added. litePanel did not review it, and it will run with full root access on this server.', [confirm.registry_name]) }}</div>
     </div>
     <template #foot>
       <button class="btn" @click="confirm = null">{{ $t('Cancel') }}</button>
-      <button class="btn primary" :disabled="missing(confirm).length > 0" @click="install(confirm)">{{ byId[confirm.id] ? $t('Update') : $t('Install') }}</button>
+      <button class="btn primary" @click="install(confirm)">{{ byId[confirm.id] ? $t('Update') : $t('Install') }}</button>
     </template>
   </Modal>
   <Modal v-if="log" :title="log.title" wide @close="log = null"><pre>{{ log.text }}</pre></Modal>

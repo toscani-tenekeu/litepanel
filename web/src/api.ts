@@ -29,7 +29,19 @@ export class ApiError extends Error {
   }
 }
 
+/** Requests in flight, for the loading bar and page skeletons. */
+export const net = reactive({ pending: 0 })
+
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  net.pending++
+  try {
+    return await request<T>(method, path, body)
+  } finally {
+    net.pending--
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch('/api' + path, {
     method,
     headers: { 'X-LP': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },

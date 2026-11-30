@@ -894,6 +894,23 @@ pub async fn install_from_registry(id: &str, registry: &str) -> Result<Value, St
     if entry["compatible"] != json!(true) {
         return Err("This addon does not support this system or litePanel version".into());
     }
+    // What it needs is installed first, from the same catalog (or the official one), so a new
+    // server needs nothing set up by hand: installing phpMyAdmin brings nginx, PHP and MariaDB.
+    let mut first = String::new();
+    for r in entry["requires"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+        if !valid_id(r) || r == id {
+            return Err("Invalid requires list".into());
+        }
+        if dir_of(r).join("addon.toml").exists() {
+            continue;
+        }
+        let v = match Box::pin(install_from_registry(r, registry)).await {
+            Err(e) if registry != OFFICIAL && e.contains("not in the registry") => Box::pin(install_from_registry(r, OFFICIAL)).await,
+            other => other,
+        }
+        .map_err(|e| format!("{r} is needed by {id} but could not be installed: {e}"))?;
+        first.push_str(&format!("Installed {r} {} first ({id} needs it).\n", v["version"].as_str().unwrap_or("")));
+    }
     let url = entry["url"].as_str().ok_or("The registry entry has no download")?;
     let url = if url.starts_with("https://") { url.to_string() } else { format!("{}/{}", reg.url, url.trim_start_matches('/')) };
     let want = entry["sha256"].as_str().unwrap_or("").to_lowercase();
@@ -925,7 +942,12 @@ pub async fn install_from_registry(id: &str, registry: &str) -> Result<Value, St
         let _ = std::fs::remove_dir_all(&staged);
         return Err("The addon archive does not match the registry entry".into());
     }
-    activate(&staged, &format!("registry:{}", reg.id)).await
+    let mut v = activate(&staged, &format!("registry:{}", reg.id)).await?;
+    if !first.is_empty() {
+        let log = format!("{first}\n{}", v["log"].as_str().unwrap_or(""));
+        v["log"] = json!(log.trim());
+    }
+    Ok(v)
 }
 
 /// Installs an addon from a local folder. Root only (the CLI), for development.

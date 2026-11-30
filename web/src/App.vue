@@ -1,16 +1,52 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
 import Modal from './components/Modal.vue'
-import { session, post, toasts, ask, attempt, loadSession } from './api'
+import { session, post, toasts, ask, attempt, loadSession, net } from './api'
 import { isDark, toggleTheme, autoSidebar, toggleSidebar } from './theme'
 
 const route = useRoute()
 const router = useRouter()
 const open = ref(false)
 const menu = ref(false)
+
+// A new page shows a skeleton until its first data has arrived (only if that takes a moment),
+// then its blocks rise in. A thin bar at the top shows any request in progress.
+const ready = ref(true)
+const skeleton = ref(false)
+let skelTimer: number | undefined
+let doneTimer: number | undefined
+function settle() {
+  if (ready.value || net.pending > 0) return
+  clearTimeout(skelTimer)
+  skeleton.value = false
+}
+watch(() => route.path, async () => {
+  if (route.meta.public || !session.user) return
+  ready.value = false
+  clearTimeout(skelTimer); clearTimeout(doneTimer)
+  skelTimer = window.setTimeout(() => { if (!ready.value) skeleton.value = true }, 120)
+  doneTimer = window.setTimeout(() => { ready.value = true; skeleton.value = false }, 8000)
+  await nextTick(); await nextTick()
+  if (net.pending === 0) { ready.value = true; skeleton.value = false; clearTimeout(skelTimer) }
+}, { immediate: true })
+watch(() => net.pending, (n) => {
+  if (n === 0 && !ready.value) { ready.value = true; settle() }
+})
+const busy = ref(false)
+let busyTimer: number | undefined
+watch(() => net.pending > 0, (on) => {
+  clearTimeout(busyTimer)
+  if (on) busyTimer = window.setTimeout(() => (busy.value = true), 200)
+  else busy.value = false
+})
+// The menu button: on phones it slides the sidebar in; on wide screens it collapses it to a rail.
+function toggleMenu() {
+  if (matchMedia('(max-width: 1055px)').matches) open.value = !open.value
+  else toggleSidebar()
+}
 watch(() => route.fullPath, () => { open.value = false; menu.value = false })
 const initials = computed(() => (session.user?.username || '?').slice(0, 2).toUpperCase())
 function closeMenu(e: MouseEvent) {
@@ -81,8 +117,9 @@ function answer(v: boolean) {
       <span>{{ $t('You are signed in as') }} <b>{{ session.user.username }}</b> {{ $t('({0} is acting).', [session.impersonator.username]) }}</span>
       <button class="btn sm" @click="back">{{ $t('Back to {0}', [session.impersonator.username]) }}</button>
     </div>
+    <div class="loadbar" :class="{ on: busy }" />
     <header class="head">
-      <button class="head-btn menu-btn" @click="open = !open" :aria-label="$t('Menu')"><Icon :name="open ? 'x' : 'menu'" :size="20" /></button>
+      <button class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')"><Icon :name="open ? 'x' : 'menu'" :size="20" /></button>
       <router-link to="/" class="brand"><Logo :size="26" /><span>{{ $t('litePanel') }}</span></router-link>
       <div class="spacer" />
       <button class="head-btn" @click="toggleTheme" :title="$t(isDark ? 'Light mode' : 'Dark mode')" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')">
@@ -120,7 +157,17 @@ function answer(v: boolean) {
       </div>
     </aside>
     <div class="main">
-      <div class="content"><router-view :key="route.path" /></div>
+      <div class="content" :class="{ waiting: !ready }">
+        <div v-if="skeleton" class="skel-page" aria-busy="true" :aria-label="$t('Loading')">
+          <div class="skel skel-title" /><div class="skel skel-line" />
+          <div class="grid g4"><div v-for="n in 4" :key="n" class="skel skel-tile" /></div>
+          <div class="skel-panel">
+            <div class="skel skel-head" />
+            <div v-for="n in 5" :key="n" class="skel-row"><div class="skel" /><div class="skel" /><div class="skel" /><div class="skel" /></div>
+          </div>
+        </div>
+        <router-view :key="route.path" />
+      </div>
     </div>
   </div>
 

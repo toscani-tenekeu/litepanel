@@ -48,6 +48,7 @@
   --fast: 110ms;
   --slow: 240ms;
   --head: 3rem;
+  --banner: 0px;    /* height of the "signed in as" bar, when it shows */
   --side-w: 15rem;
   --rail-w: 3rem;
   color-scheme: light;
@@ -107,7 +108,7 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 
 /* ---- header ---------------------------------------------------------------- */
 .head {
-  position: sticky; top: 0; z-index: 40; height: var(--head);
+  position: sticky; top: var(--banner); z-index: 40; height: var(--head);
   display: flex; align-items: center; gap: 4px; padding: 0 8px 0 4px;
   background: var(--bg); transition: background-color var(--slow) var(--ease);
 }
@@ -120,7 +121,6 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
   transition: background-color var(--fast) var(--ease);
 }
 .head-btn:hover { background: var(--layer-hover); }
-.head .menu-btn { display: none; }
 .avatar {
   display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; border: 0;
   background: var(--brand); color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; margin-left: 4px;
@@ -146,10 +146,10 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 
 /* ---- sidebar ---------------------------------------------------------------- */
 .side {
-  position: fixed; left: 0; top: var(--head); bottom: 0; z-index: 30; width: var(--side-w);
+  position: fixed; left: 0; top: calc(var(--head) + var(--banner)); bottom: 0; z-index: 30; width: var(--side-w);
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--side); color: var(--side-text); border-top-right-radius: var(--r-lg);
-  transition: width var(--fast) var(--ease), transform var(--slow) var(--ease), box-shadow var(--fast) var(--ease);
+  transition: width var(--slow) var(--ease), transform var(--slow) var(--ease), box-shadow var(--slow) var(--ease), border-radius var(--slow) var(--ease);
   color-scheme: dark;
 }
 .nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 1.25rem 0 0.5rem; }
@@ -164,6 +164,7 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
   transition: background-color var(--fast) var(--ease);
 }
 .nav a svg { flex-shrink: 0; }
+.nav a span, .pin span { transition: opacity var(--slow) var(--ease); }
 .nav a:hover { background: var(--side-hover); text-decoration: none; }
 .nav a.router-link-exact-active, .nav a.active { background: var(--side-active); }
 .nav a.router-link-exact-active::before, .nav a.active::before {
@@ -178,7 +179,7 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 }
 .pin:hover { background: var(--side-hover); color: #fff; }
 
-.main { min-width: 0; padding-left: var(--side-w); transition: padding-left var(--fast) var(--ease); }
+.main { min-width: 0; padding-left: var(--side-w); transition: padding-left var(--slow) var(--ease); }
 
 /* Automatic sidebar: a rail of icons that opens while the pointer is on it. */
 .shell.auto .side { width: var(--rail-w); }
@@ -194,13 +195,12 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
 .page-head p { margin: 4px 0 0; color: var(--muted); }
 .banner {
-  position: sticky; top: 0; z-index: 45; background: #161616; color: #f4f4f4; padding: 6px 1rem; min-height: 2rem;
-  display: flex; align-items: center; justify-content: center; gap: 1rem; font-size: 13px; flex-wrap: wrap;
+  position: sticky; top: 0; z-index: 45; background: #161616; color: #f4f4f4; padding: 0 1rem; height: var(--banner);
+  display: flex; align-items: center; justify-content: center; gap: 1rem; font-size: 13px; white-space: nowrap; overflow: hidden;
 }
 .banner b { color: #f1c21b; }
 .banner .btn { height: 1.75rem; background: transparent; color: #f1c21b; border-color: #f1c21b; }
 .banner .btn:hover { background: #f1c21b; color: #161616; }
-.banner + .head { top: 2rem; }
 
 /* Page blocks rise in one after another when a page opens. */
 .content > *, .content > .stack > *, .content > .grid > * { animation: rise var(--slow) cubic-bezier(0, 0, 0.3, 1) both; }
@@ -216,14 +216,13 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 
 /* ---- small screens ----------------------------------------------------------- */
 @media (max-width: 1055px) {
-  .head .menu-btn { display: inline-grid; }
   .side, .shell.auto .side { width: var(--side-w); transform: translateX(-100%); border-top-right-radius: 0; }
   .side.open, .shell.auto .side.open { transform: none; box-shadow: var(--shadow); }
   .shell.auto .side .nav .group, .shell.auto .side .nav a span { opacity: 1 !important; }
   .side .pin { display: none; }
   .main, .shell.auto .main { padding-left: 0; }
   .content { padding: 1rem 1rem 3rem; }
-  .scrim { position: fixed; inset: var(--head) 0 0; background: var(--overlay); z-index: 25; animation: fade var(--slow) var(--ease); }
+  .scrim { position: fixed; inset: calc(var(--head) + var(--banner)) 0 0; background: var(--overlay); z-index: 25; animation: fade var(--slow) var(--ease); }
 }
 @media (max-width: 671px) {
   h1 { font-size: 1.375rem; }
@@ -237,11 +236,13 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 }
 .card > h2:first-child { margin-top: -0.25rem; }
 .card.flush { padding: 0 1.5rem 1.5rem; }
-@media (max-width: 671px) { .card { padding: 1rem; } .card.flush { padding: 0 1rem 1rem; } .card.flush > :first-child:not(.card-head) { margin-top: 1rem; } }
-.card.flush > :first-child:not(.card-head) { margin-top: 1.5rem; }
+@media (max-width: 671px) { .card { padding: 1rem; } .card.flush { padding: 0 1rem 1rem; } .card.flush:not(:has(> .card-head)) { padding-top: 1rem; } }
+.card.flush:not(:has(> .card-head)) { padding-top: 1.5rem; }
 .card .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 1.25rem 0 1rem; flex-wrap: wrap; }
 .card .card-head h2 { margin: 0; }
 .grid { display: grid; gap: 1rem; }
+/* Blocks of a page never touch: always a gap between cards, grids, forms and notes. */
+.content > :is(.card, .grid, .stack, .note, .table-wrap) + :is(.card, .grid, .stack, .note, .table-wrap) { margin-top: 1.5rem; }
 .g2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .g3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
 .g4 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
@@ -398,7 +399,7 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
   background: radial-gradient(circle, rgba(255, 255, 255, 0.16), transparent 70%);
 }
 .login-brand .brand { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 600; }
-.login-brand .brand .mark { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: var(--r-lg); background: #fff; }
+.login-brand .brand .mark { display: grid; place-items: center; width: 3rem; height: 3rem; background: #fff; }
 .login-brand h1 { font-size: 2.625rem; line-height: 1.2; max-width: 26rem; }
 .login-brand p { color: #d0e2ff; max-width: 26rem; margin: 1rem 0 0; }
 @keyframes drift { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
@@ -443,7 +444,40 @@ td.long { word-break: break-all; white-space: normal; min-width: 12rem; max-widt
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* With the "signed in as" banner on top, the header and sidebar start below it. */
-.shell:has(.banner) .side { top: calc(var(--head) + 2rem); }
-.shell:has(.banner) .scrim { top: calc(var(--head) + 2rem); }
+/* With the "signed in as" bar on top, the header and sidebar start right below it. */
+.shell:has(.banner) { --banner: 2.5rem; }
+.banner span { overflow: hidden; text-overflow: ellipsis; }
 .gs .stat { padding: 0; }
+
+/* ---- loading: a bar at the top, and a skeleton while a page waits for its first data ---- */
+.loadbar {
+  position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 80; pointer-events: none; overflow: hidden;
+  opacity: 0; transition: opacity var(--slow) var(--ease);
+}
+.loadbar.on { opacity: 1; }
+.loadbar::before {
+  content: ''; position: absolute; top: 0; bottom: 0; width: 40%; background: var(--brand);
+  animation: loadbar 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes loadbar { from { left: -40%; } to { left: 100%; } }
+
+.content.waiting > :not(.skel-page) { display: none; }
+.skel-page { display: grid; gap: 1rem; }
+.skel {
+  position: relative; overflow: hidden; border-radius: var(--r); background: var(--accent);
+}
+.skel::after {
+  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg) 55%, transparent), transparent);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer { to { transform: translateX(100%); } }
+.skel-title { width: 14rem; height: 2rem; }
+.skel-line { width: 22rem; max-width: 80%; height: 0.875rem; margin-bottom: 0.5rem; }
+.skel-tile { height: 9rem; border-radius: var(--r-lg); background: var(--layer); }
+.skel-panel { background: var(--layer); border-radius: var(--r-lg); padding: 1.5rem; display: grid; gap: 0.25rem; }
+.skel-panel .skel { background: var(--accent); }
+.skel-head { height: 3rem; margin-bottom: 0.5rem; }
+.skel-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1.5rem; padding: 0.875rem 1rem; border-bottom: 1px solid var(--border); }
+.skel-row .skel { height: 0.875rem; }
+@media (max-width: 671px) { .skel-row { grid-template-columns: 2fr 1fr; } .skel-row .skel:nth-child(n + 3) { display: none; } }
