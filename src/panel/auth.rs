@@ -264,6 +264,57 @@ pub async fn login_as(State(app): State<App>, auth: Auth, c: Client, Path(id): P
     Ok(with_cookie(json!({ "ok": true }), cookie))
 }
 
+/// One-time sign-in link for a billing system: the caller (admin, or the
+/// account's reseller, usually with a write token) gets a path valid for 60 s.
+pub async fn sso_create(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+    let target = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
+    if !auth.can_manage(&target) || target.id == auth.user.id {
+        return Err(forbidden());
+    }
+    if target.status != "active" {
+        return Err(bad("This account is suspended"));
+    }
+    let code = hex(&random_bytes::<32>());
+    app.db.get().execute(
+        "INSERT INTO sso_codes (code_hash, user_id, created_by, expires_at) VALUES (?1,?2,?3,?4)",
+        params![sha256_hex(code.as_bytes()), target.id, auth.user.id, now() + 60],
+    )?;
+    auth.audit(&app.db, "sso_link", &target.username);
+    Ok(Json(json!({ "path": format!("/sso/{code}"), "expires_in": 60 })))
+}
+
+/// Opens a one-time sign-in link: signs the account in and goes to the dashboard.
+pub async fn sso_open(State(app): State<App>, c: Client, Path(code): Path<String>) -> Response {
+    let expired = || axum::response::Redirect::to("/login?sso=expired").into_response();
+    if code.len() != 64 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return expired();
+    }
+    let row: Option<(i64, i64)> = {
+        let conn = app.db.get();
+        conn.query_row(
+            "DELETE FROM sso_codes WHERE code_hash = ?1 AND expires_at >= ?2 RETURNING user_id, created_by",
+            params![sha256_hex(code.as_bytes()), now()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    };
+    let Some((uid, by)) = row else { return expired() };
+    let user = match load_user(&app.db.get(), uid) {
+        Ok(Some(u)) if u.status == "active" => u,
+        _ => return expired(),
+    };
+    let Ok(cookie) = new_session(&app, user.id, None, &c.ip, &c.ua) else { return expired() };
+    let _ = app.db.get().execute(
+        "INSERT INTO audit (ts, actor_id, actor, as_user, action, target, ip) VALUES (?1,?2,?3,NULL,'sso_login',?4,?5)",
+        params![now(), user.id, user.username, format!("link from user {by}"), c.ip],
+    );
+    let mut res = axum::response::Redirect::to("/").into_response();
+    res.headers_mut().insert(SET_COOKIE, cookie);
+    res
+}
+
 pub async fn return_to_self(State(app): State<App>, auth: Auth, c: Client) -> Result<Response, ApiError> {
     let Some(orig) = auth.impersonator.clone() else { return Err(bad("You are using your own account")) };
     let ua = c.ua;
@@ -417,6 +468,7 @@ pub async fn cleanup_loop(db: Db) {
             let conn = db.get();
             let t = now();
             let _ = conn.execute("DELETE FROM sessions WHERE last_seen < ?1", [t - SESSION_IDLE]);
+            let _ = conn.execute("DELETE FROM sso_codes WHERE expires_at < ?1", [t]);
             let _ = conn.execute("DELETE FROM audit WHERE ts < ?1", [t - 180 * 86400]);
             let _ = conn.execute("DELETE FROM tasks WHERE finished_at < ?1", [t - 30 * 86400]);
         }

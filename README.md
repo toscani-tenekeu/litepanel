@@ -87,6 +87,9 @@ x86_64 only for now.
 - Sign-in rate limiting, SameSite cookies plus a required header against CSRF, and strict security headers.
 - The web panel never runs as root. See [How it works](#how-it-works).
 
+**Billing**
+- [WHMCS module](integrations/whmcs): create, suspend, terminate, change package and password, and one-click "Log in to litePanel" with single-use links.
+
 ## Addons
 
 Anything beyond the core is an addon: web servers, PHP, databases, mail, security tools. Admins install them from **Addons → Catalog**. The official registry is [litepanel-addons](https://github.com/toscani-tenekeu/litepanel-addons).
@@ -213,7 +216,8 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 - [x] **Phase 1:** addon system (manifest, signed registry, events, settings, actions), first addon: Fail2ban
 - [x] **Phase 2:** web hosting: nginx, PHP-FPM, site SSL, MariaDB, DNS (PowerDNS), file manager
 - [x] **Phase 3:** mail, backups, SFTP, cron jobs, one-click WordPress
-- [ ] **Phase 4:** ~~webmail~~, ~~alerts~~, ~~malware scan~~ done; VPS (Incus/LXC), Docker, billing modules next
+- [x] **Phase 4:** webmail, alerts, malware scan, VPS (Incus), Docker, WHMCS billing module
+- [ ] **Next:** more billing systems (Blesta, HostBill), more languages, third-party addon registries
 
 ## Build from source
 
