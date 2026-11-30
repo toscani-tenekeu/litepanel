@@ -48,6 +48,7 @@
   --fast: 110ms;
   --slow: 240ms;
   --head: 3rem;
+  --banner: 0px;    /* height of the "signed in as" bar, when it shows */
   --side-w: 15rem;
   --rail-w: 3rem;
   color-scheme: light;
@@ -107,7 +108,7 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 
 /* ---- header ---------------------------------------------------------------- */
 .head {
-  position: sticky; top: 0; z-index: 40; height: var(--head);
+  position: sticky; top: var(--banner); z-index: 40; height: var(--head);
   display: flex; align-items: center; gap: 4px; padding: 0 8px 0 4px;
   background: var(--bg); transition: background-color var(--slow) var(--ease);
 }
@@ -145,7 +146,7 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 
 /* ---- sidebar ---------------------------------------------------------------- */
 .side {
-  position: fixed; left: 0; top: var(--head); bottom: 0; z-index: 30; width: var(--side-w);
+  position: fixed; left: 0; top: calc(var(--head) + var(--banner)); bottom: 0; z-index: 30; width: var(--side-w);
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--side); color: var(--side-text); border-top-right-radius: var(--r-lg);
   transition: width var(--slow) var(--ease), transform var(--slow) var(--ease), box-shadow var(--slow) var(--ease), border-radius var(--slow) var(--ease);
@@ -194,13 +195,12 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
 .page-head p { margin: 4px 0 0; color: var(--muted); }
 .banner {
-  position: sticky; top: 0; z-index: 45; background: #161616; color: #f4f4f4; padding: 6px 1rem; min-height: 2rem;
-  display: flex; align-items: center; justify-content: center; gap: 1rem; font-size: 13px; flex-wrap: wrap;
+  position: sticky; top: 0; z-index: 45; background: #161616; color: #f4f4f4; padding: 0 1rem; height: var(--banner);
+  display: flex; align-items: center; justify-content: center; gap: 1rem; font-size: 13px; white-space: nowrap; overflow: hidden;
 }
 .banner b { color: #f1c21b; }
 .banner .btn { height: 1.75rem; background: transparent; color: #f1c21b; border-color: #f1c21b; }
 .banner .btn:hover { background: #f1c21b; color: #161616; }
-.banner + .head { top: 2rem; }
 
 /* Page blocks rise in one after another when a page opens. */
 .content > *, .content > .stack > *, .content > .grid > * { animation: rise var(--slow) cubic-bezier(0, 0, 0.3, 1) both; }
@@ -222,7 +222,7 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
   .side .pin { display: none; }
   .main, .shell.auto .main { padding-left: 0; }
   .content { padding: 1rem 1rem 3rem; }
-  .scrim { position: fixed; inset: var(--head) 0 0; background: var(--overlay); z-index: 25; animation: fade var(--slow) var(--ease); }
+  .scrim { position: fixed; inset: calc(var(--head) + var(--banner)) 0 0; background: var(--overlay); z-index: 25; animation: fade var(--slow) var(--ease); }
 }
 @media (max-width: 671px) {
   h1 { font-size: 1.375rem; }
@@ -442,9 +442,9 @@ td.long { word-break: break-all; white-space: normal; min-width: 12rem; max-widt
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* With the "signed in as" banner on top, the header and sidebar start below it. */
-.shell:has(.banner) .side { top: calc(var(--head) + 2rem); }
-.shell:has(.banner) .scrim { top: calc(var(--head) + 2rem); }
+/* With the "signed in as" bar on top, the header and sidebar start right below it. */
+.shell:has(.banner) { --banner: 2.5rem; }
+.banner span { overflow: hidden; text-overflow: ellipsis; }
 .gs .stat { padding: 0; }
 
 /* ---- loading: a bar at the top, and a skeleton while a page waits for its first data ---- */
