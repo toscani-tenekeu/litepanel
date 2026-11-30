@@ -107,6 +107,9 @@ Available now:
 | **MariaDB** | Accounts create their own databases, each with its own user and password. Database users are locked while the account is suspended. |
 | **DNS server** | PowerDNS: a zone for every domain, made automatically. Accounts edit their own records. |
 | **Mail** | Postfix, Dovecot and DKIM: mailboxes with quotas in each account's home, forwarders, IMAP/POP3/SMTP over TLS, and one-click mail DNS records. |
+| **Webmail** | SnappyMail in the browser for every mailbox, at the address you choose, with its own certificate. |
+| **Alerts** | Disk, memory, load, services and certificates checked every 5 minutes; alerts by email, Telegram or webhook. |
+| **Malware scan** | Weekly ClamAV scan of every account; accounts see and delete what was found. |
 | **One-click apps** | WordPress on any domain in one step, with its own database. |
 | **Backups** | Daily backups of each account's files and databases, with optional SFTP copy to another server. Accounts back up and restore on their own. |
 | **SFTP access** | Accounts upload with any SFTP client, using a password or SSH key. No shell and no tunnels. |
@@ -141,6 +144,10 @@ To write your own, see the [addon guide](https://github.com/toscani-tenekeu/lite
   <tr>
     <td><img src="docs/screenshots/mail.png" alt="Email accounts"><p align="center">Email accounts</p></td>
     <td><img src="docs/screenshots/maildns.png" alt="Mail DNS"><p align="center">Mail DNS, added in one click</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/webmail.png" alt="Webmail"><p align="center">Webmail (SnappyMail)</p></td>
+    <td></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/backups.png" alt="Backups"><p align="center">Backups and restore</p></td>
@@ -206,7 +213,7 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 - [x] **Phase 1:** addon system (manifest, signed registry, events, settings, actions), first addon: Fail2ban
 - [x] **Phase 2:** web hosting: nginx, PHP-FPM, site SSL, MariaDB, DNS (PowerDNS), file manager
 - [x] **Phase 3:** mail, backups, SFTP, cron jobs, one-click WordPress
-- [ ] **Phase 4:** webmail, security and monitoring addons, VPS (Incus/LXC), Docker, billing modules
+- [ ] **Phase 4:** ~~webmail~~, ~~alerts~~, ~~malware scan~~ done; VPS (Incus/LXC), Docker, billing modules next
 
 ## Build from source
 
