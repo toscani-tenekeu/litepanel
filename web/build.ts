@@ -67,7 +67,7 @@ const fonts =
   face('IBM Plex Sans', '500 700', 'IBMPlexSans-SemiBold-Latin1.woff2') +
   face('IBM Plex Mono', '400', 'IBMPlexMono-Regular-Latin1.woff2')
 
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#2563eb"/><path d="M8 4.5h6v17h11v6H8z" fill="#fff"/></svg>`
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M8 4.5h6v17h11v6H8z" fill="#fff"/></svg>`
 writeFileSync(join(out, 'favicon.svg'), icon)
 writeFileSync(
   join(out, 'index.html'),
