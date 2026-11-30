@@ -119,6 +119,15 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (kind, value)
     );
     ",
+    // 2: one-time sign-in links for billing systems.
+    "
+    CREATE TABLE sso_codes (
+        code_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_by INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    );
+    ",
 ];
 
 fn migrate(conn: &Connection) -> Result<(), String> {

@@ -291,6 +291,8 @@ pub fn router(app: App) -> Router {
         .route("/api/accounts/{id}/suspend", post(accounts::suspend))
         .route("/api/accounts/{id}/unsuspend", post(accounts::unsuspend))
         .route("/api/accounts/{id}/login-as", post(auth::login_as))
+        .route("/api/accounts/{id}/sso", post(auth::sso_create))
+        .route("/sso/{code}", get(auth::sso_open))
         .route("/api/packages", get(accounts::packages).post(accounts::create_package))
         .route("/api/packages/{id}", put(accounts::update_package).delete(accounts::delete_package))
         .route("/api/domains", get(domains::list).post(domains::create))

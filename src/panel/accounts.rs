@@ -331,6 +331,8 @@ fn account_json(conn: &Connection, u: &User) -> Result<Value, ApiError> {
 pub struct ListQuery {
     #[serde(default)]
     role: Option<String>,
+    #[serde(default)]
+    username: Option<String>,
 }
 
 pub async fn list(State(app): State<App>, auth: Auth, Query(q): Query<ListQuery>) -> Res {
@@ -344,9 +346,17 @@ pub async fn list(State(app): State<App>, auth: Auth, Query(q): Query<ListQuery>
     if let Some(r) = &role {
         sql.push_str(&format!(" AND role = '{r}'"));
     }
+    let name = q.username.map(|n| n.trim().to_lowercase()).unwrap_or_default();
+    if !name.is_empty() {
+        sql.push_str(" AND username = ?1");
+    }
     sql.push_str(" ORDER BY username");
     let mut st = conn.prepare(&sql)?;
-    let users: Vec<User> = st.query_map([], user_from_row)?.collect::<Result<_, _>>()?;
+    let users: Vec<User> = if name.is_empty() {
+        st.query_map([], user_from_row)?.collect::<Result<_, _>>()?
+    } else {
+        st.query_map([&name], user_from_row)?.collect::<Result<_, _>>()?
+    };
     let out = users.iter().map(|u| account_json(&conn, u)).collect::<Result<Vec<_>, _>>()?;
     Ok(Json(Value::Array(out)))
 }

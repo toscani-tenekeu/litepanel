@@ -9,7 +9,7 @@ const username = ref('')
 const password = ref('')
 const code = ref('')
 const needCode = ref(false)
-const error = ref('')
+const error = ref(new URLSearchParams(location.search).get('sso') === 'expired' ? 'That sign-in link has expired or was already used. Open it again from your billing account, or sign in here.' : '')
 const busy = ref(false)
 const codeInput = ref<HTMLInputElement>()
 
