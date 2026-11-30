@@ -187,7 +187,7 @@ async fn build_registry(dir: &std::path::Path, keyfile: &str) -> Result<(), Stri
             "id": m.id, "name": m.name, "version": m.version, "description": m.description,
             "author": m.author, "homepage": m.homepage, "category": m.category, "core": m.core,
             "families": m.families, "permissions": m.permissions,
-            "url": format!("dist/{name}"), "sha256": crate::util::hex(&Sha256::digest(&bytes)), "size": bytes.len(),
+            "requires": m.requires, "url": format!("dist/{name}"), "sha256": crate::util::hex(&Sha256::digest(&bytes)), "size": bytes.len(),
         }));
         println!("packed {} {} ({} bytes)", m.id, m.version, bytes.len());
     }
@@ -195,5 +195,148 @@ async fn build_registry(dir: &std::path::Path, keyfile: &str) -> Result<(), Stri
     std::fs::write(dir.join("index.json"), &index).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("index.json.sig"), crate::util::hex(kp.sign(&index).as_ref())).map_err(|e| e.to_string())?;
     println!("wrote and signed {}", dir.join("index.json").display());
+    Ok(())
+}
+
+// ---------- certificates (used by the SSL addon) ----------
+
+struct CertArgs {
+    webroot: String,
+    dir: String,
+    email: String,
+    staging: bool,
+    days: i64,
+    names: Vec<String>,
+}
+
+fn cert_args(args: &[String]) -> Result<CertArgs, String> {
+    let mut a = CertArgs { webroot: String::new(), dir: String::new(), email: String::new(), staging: false, days: 30, names: vec![] };
+    let mut it = args.iter();
+    while let Some(x) = it.next() {
+        match x.as_str() {
+            "--webroot" => a.webroot = it.next().cloned().unwrap_or_default(),
+            "--dir" => a.dir = it.next().cloned().unwrap_or_default(),
+            "--email" => a.email = it.next().cloned().unwrap_or_default(),
+            "--days" => a.days = it.next().and_then(|d| d.parse().ok()).unwrap_or(30),
+            "--staging" => a.staging = true,
+            n => {
+                let n = n.trim().trim_end_matches('.').to_lowercase();
+                if !crate::util::valid_domain(&n) {
+                    return Err(format!("invalid domain name: {n}"));
+                }
+                if !a.names.contains(&n) {
+                    a.names.push(n);
+                }
+            }
+        }
+    }
+    if a.webroot.is_empty() || a.dir.is_empty() {
+        return Err("--webroot and --dir are required".into());
+    }
+    Ok(a)
+}
+
+/// Issues one certificate for `names` and writes <dir>/<first name>/.
+async fn issue_cert(a: &CertArgs, names: &[String]) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let acct_file = format!("{}/{}", a.dir, if a.staging { "account-staging.json" } else { "account.json" });
+    std::fs::create_dir_all(&a.dir).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&a.dir, std::fs::Permissions::from_mode(0o700)).ok();
+    let saved = std::fs::read_to_string(&acct_file).ok().and_then(|s| serde_json::from_str(&s).ok());
+    let (account, creds) = crate::panel::acme::account(saved, &a.email, a.staging).await?;
+    if let Some(c) = creds {
+        crate::panel::acme::write_key(&acct_file, &serde_json::to_string(&c).unwrap_or_default())?;
+    }
+    let chal = format!("{}/.well-known/acme-challenge", a.webroot);
+    std::fs::create_dir_all(&chal).map_err(|e| e.to_string())?;
+    for d in [a.webroot.clone(), format!("{}/.well-known", a.webroot), chal.clone()] {
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).ok();
+    }
+    let written = std::sync::Mutex::new(Vec::new());
+    let res = crate::panel::acme::order(&account, names, |tok, ka| {
+        if !tok.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+            return Err("unexpected challenge token".into());
+        }
+        let p = format!("{chal}/{tok}");
+        std::fs::write(&p, ka).map_err(|e| e.to_string())?;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).ok();
+        written.lock().unwrap().push(p);
+        Ok(())
+    })
+    .await;
+    for p in written.into_inner().unwrap() {
+        let _ = std::fs::remove_file(p);
+    }
+    let (key, chain) = res?;
+    let out = format!("{}/{}", a.dir, names[0]);
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    crate::panel::acme::write_key(&format!("{out}/privkey.pem"), &key)?;
+    std::fs::write(format!("{out}/fullchain.pem"), chain).map_err(|e| e.to_string())?;
+    std::fs::write(format!("{out}/names"), names.join(" ") + "\n").map_err(|e| e.to_string())?;
+    std::fs::write(format!("{out}/issued_at"), format!("{}\n", now())).map_err(|e| e.to_string())?;
+    std::fs::write(format!("{out}/staging"), if a.staging { "1\n" } else { "0\n" }).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub async fn cert(args: &[String]) -> Result<(), String> {
+    if unsafe { libc::geteuid() } != 0 {
+        return Err("run this as root".into());
+    }
+    match args.first().map(String::as_str) {
+        Some("issue") => {
+            let a = cert_args(&args[1..])?;
+            if a.names.is_empty() {
+                return Err("give at least one domain name".into());
+            }
+            issue_cert(&a, &a.names).await?;
+            println!("issued {}", a.names.join(" "));
+            Ok(())
+        }
+        Some("renew") => {
+            // Renews every certificate under --dir issued more than (90 - days) days ago.
+            let a = cert_args(&args[1..])?;
+            let mut failed = 0;
+            let mut dirs: Vec<_> = std::fs::read_dir(&a.dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|p| p.join("names").exists()).collect();
+            dirs.sort();
+            for d in dirs {
+                let names: Vec<String> = std::fs::read_to_string(d.join("names")).unwrap_or_default().split_whitespace().map(String::from).collect();
+                let issued: i64 = std::fs::read_to_string(d.join("issued_at")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                if names.is_empty() || now() - issued < (90 - a.days) * 86400 {
+                    continue;
+                }
+                let staging = std::fs::read_to_string(d.join("staging")).map(|s| s.trim() == "1").unwrap_or(false);
+                let one = CertArgs { webroot: a.webroot.clone(), dir: a.dir.clone(), email: a.email.clone(), staging, days: a.days, names: names.clone() };
+                match issue_cert(&one, &names).await {
+                    Ok(()) => println!("renewed {}", names.join(" ")),
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("could not renew {}: {e}", names.join(" "));
+                    }
+                }
+            }
+            if failed > 0 { Err(format!("{failed} certificate(s) could not be renewed")) } else { Ok(()) }
+        }
+        _ => Err("usage: litepanel cert issue|renew --webroot <dir> --dir <dir> [--email <e>] [--staging] [--days 30] [names...]".into()),
+    }
+}
+
+/// One line per domain: name, kind, parent, owner, owner status.
+/// Addons use it to catch up with domains that existed before they were installed.
+pub fn domains() -> Result<(), String> {
+    let db = open()?;
+    let conn = db.get();
+    let mut st = conn
+        .prepare(
+            "SELECT d.name, d.kind, COALESCE(p.name, '-'), u.username, u.status FROM domains d
+             JOIN users u ON u.id = d.user_id LEFT JOIN domains p ON p.id = d.parent_id
+             ORDER BY d.kind = 'alias', d.name",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map([], |r| Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
+        .map_err(|e| e.to_string())?;
+    for r in rows.flatten() {
+        println!("{}", r.join(" "));
+    }
     Ok(())
 }

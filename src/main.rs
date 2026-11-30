@@ -17,6 +17,7 @@ Tools:
   create-admin <username>       Create an admin account and print its password
   reset-password <username>     Set a new random password [--disable-2fa]
   accounts                      List accounts
+  domains                       List domains: name kind parent owner status
   status                        Show panel and agent status
   version                       Print the version
 
@@ -26,6 +27,10 @@ Addons:
   addon keygen <keyfile>        Make an Ed25519 key for signing a registry
   addon build-registry <dir> <keyfile>
                                 Pack <dir>/addons/*, write <dir>/index.json and sign it
+
+Certificates (used by the SSL addon):
+  cert issue --webroot <dir> --dir <dir> [--email <e>] [--staging] <names...>
+  cert renew --webroot <dir> --dir <dir> [--days 30]
 ";
 
 fn main() {
@@ -52,7 +57,9 @@ fn main() {
             None => Err("usage: litepanel reset-password <username> [--disable-2fa]".into()),
         },
         "accounts" => cli::accounts(),
+        "domains" => cli::domains(),
         "addon" => rt().block_on(cli::addon(&args[1..])),
+        "cert" => rt().block_on(cli::cert(&args[1..])),
         "status" => rt().block_on(cli::status()),
         "version" | "--version" | "-V" => {
             println!("litePanel {}", panel::VERSION);
