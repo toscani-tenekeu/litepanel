@@ -133,6 +133,6 @@ async function remove() {
 
   <Modal v-if="out" :title="out.title" wide @close="out = null">
     <div v-if="!out.ok" class="note bad" style="margin-bottom: 12px">{{ $t('The script reported an error.') }}</div>
-    <pre>{{ $t(out.text) }}</pre>
+    <pre>{{ $tl(out.text) }}</pre>
   </Modal>
 </template>

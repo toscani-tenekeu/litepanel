@@ -33,10 +33,10 @@ export async function loadLanguage() {
   buildPatterns()
 }
 
-// Only keys with enough fixed text, longest first, so "{0} of {1}" can't swallow a sentence.
+// Only keys with enough fixed text (8 characters), longest first, so "{0} of {1}" can't swallow a sentence.
 function buildPatterns() {
   patterns = Object.keys(table)
-    .filter((k) => /\{\d\}/.test(k) && k.replace(/\{\d\}/g, '').trim().length >= 12)
+    .filter((k) => /\{\d\}/.test(k) && k.replace(/\{\d\}/g, '').trim().length >= 8)
     .sort((a, b) => b.length - a.length)
     .map((k) => {
       const re = k.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&').replace(/\\\{(\d)\\\}/g, '([\\s\\S]+?)')
@@ -75,6 +75,16 @@ export function learn(items: { translations?: Record<string, Record<string, stri
     if (m) for (const k in m) if (!(k in table)) table[k] = m[k]
   }
   buildPatterns()
+}
+
+/** Translates text that scripts print, one line at a time. */
+export function tLines(text: string): string {
+  if (lang === 'en' || !text) return text
+  return String(text).split('\n').map((l) => {
+    const lead = l.match(/^\s*/)![0]
+    const core = l.trim()
+    return core ? lead + t(core) : l
+  }).join('\n')
 }
 
 export function setLanguage(l: Lang) {
