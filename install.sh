@@ -178,8 +178,9 @@ if ! runuser -u litepanel -- "$BIN" accounts 2>/dev/null | awk 'NR>1 && $2=="adm
   admin_out="$(runuser -u litepanel -- "$BIN" create-admin admin)"
 fi
 
-ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1)"
-[ -n "$ip" ] || ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+# The address to show at the end; a missing "ip" or "hostname -I" must not stop the install.
+ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") print $(i+1)}' | head -1 || true)"
+[ -n "$ip" ] || ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 
 echo
 say "litePanel $("$BIN" version | awk '{print $2}') is installed."

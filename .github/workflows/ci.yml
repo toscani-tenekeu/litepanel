@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, tests and size budgets
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - name: Rust toolchain (musl)
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl
+          rustup default stable
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - uses: Swatinem/rust-cache@v2
+      - name: Unit tests
+        run: cargo test --locked
+      # Fails when the initial JS is over 80 KB gzipped or the binary over 15 MB.
+      - name: Release build
+        run: ./scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: litepanel
+          path: dist/litepanel-x86_64-linux
+          retention-days: 7
+
+  install-ubuntu:
+    name: Install on Ubuntu 24.04
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: litepanel
+          path: dist
+      - name: Fresh install, budgets, accounts, uninstall
+        run: sudo bash scripts/ci/install-test.sh "$PWD/dist/litepanel-x86_64-linux" "$PWD/install.sh" "$PWD/uninstall.sh"
+
+  install-lxd:
+    name: Install on ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian/12, debian/13, almalinux/9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: litepanel
+          path: dist
+      - name: Set up LXD
+        run: |
+          sudo snap install lxd 2>/dev/null || sudo snap refresh lxd
+          sudo lxd waitready
+          sudo lxd init --auto
+          # Docker on the runner drops forwarded traffic, which cuts containers off.
+          sudo iptables -P FORWARD ACCEPT
+      - name: Start ${{ matrix.image }}
+        run: |
+          sudo lxc launch "images:${{ matrix.image }}" t
+          for i in $(seq 1 60); do sudo lxc exec t -- getent hosts deb.debian.org >/dev/null 2>&1 && break; sleep 2; done
+          if sudo lxc exec t -- test -x /usr/bin/apt-get; then
+            sudo lxc exec t -- sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl procps ca-certificates >/dev/null'
+          else
+            sudo lxc exec t -- sh -c 'dnf install -y -q curl procps-ng >/dev/null'
+          fi
+          for f in dist/litepanel-x86_64-linux install.sh uninstall.sh scripts/ci/install-test.sh; do
+            sudo lxc file push "$f" "t/root/$(basename "$f")"
+          done
+      - name: Fresh install, budgets, accounts, uninstall
+        run: sudo lxc exec t -- bash /root/install-test.sh /root/litepanel-x86_64-linux /root/install.sh /root/uninstall.sh
+
+  # Rocky Linux and AlmaLinux 10 have no x86 LXD images; their official
+  # systemd images run under Docker instead.
+  install-docker:
+    name: Install on ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Rocky Linux 9
+            image: rockylinux/rockylinux:9-ubi-init
+          - name: AlmaLinux 10
+            image: almalinux/10-init
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: litepanel
+          path: dist
+      - name: Start ${{ matrix.name }}
+        run: |
+          docker run -d --name lptest --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw "${{ matrix.image }}"
+          for i in $(seq 1 30); do docker exec lptest systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && break; sleep 2; done
+          # Real servers have dnf; the slim systemd images may only have microdnf.
+          docker exec lptest sh -c 'command -v dnf >/dev/null || microdnf install -y dnf >/dev/null'
+          docker exec lptest sh -c 'for p in curl ps tar; do command -v $p >/dev/null || dnf install -y -q $p procps-ng >/dev/null; done; true'
+          for f in dist/litepanel-x86_64-linux install.sh uninstall.sh scripts/ci/install-test.sh; do
+            docker cp "$f" "lptest:/root/$(basename "$f")"
+          done
+      - name: Fresh install, budgets, accounts, uninstall
+        run: docker exec lptest bash /root/install-test.sh /root/litepanel-x86_64-linux /root/install.sh /root/uninstall.sh
