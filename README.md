@@ -187,7 +187,7 @@ To write your own, see the [addon guide](https://github.com/toscani-tenekeu/lite
 Both processes come from the same binary.
 
 - **Panel:** runs as the unprivileged `litepanel` user under a hardened systemd unit (read-only system, no new privileges).
-- **Agent:** the only part that runs as root. It accepts connections only from root and the panel user. It also runs addon scripts, which come only from the signed registry, or from a local folder when root installs one.
+- **Agent:** the only part that runs as root. It accepts connections only from root and the panel user. It also runs addon scripts, which come only from signed sources (the official registry, or a source the admin added with its own key), or from a local folder when root installs one.
 
 | Path | Contents |
 |---|---|
@@ -223,7 +223,8 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 - [x] **Phase 4:** webmail, alerts, malware scan, VPS (Incus), Docker, WHMCS billing module
 - [x] **Languages:** English and French
 - [x] **Addon translations**
-- [ ] **Next:** more billing systems (Blesta, HostBill), third-party addon registries
+- [x] **Third-party addon sources**
+- [ ] **Next:** more billing systems (Blesta, HostBill)
 
 ## Build from source
 

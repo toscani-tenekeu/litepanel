@@ -313,6 +313,8 @@ pub fn router(app: App) -> Router {
         .route("/api/settings/tls", post(system::enable_tls).delete(system::disable_tls))
         .route("/api/addons", get(addons::list))
         .route("/api/addons/catalog", get(addons::catalog))
+        .route("/api/addons/registries", get(addons::registries).post(addons::registry_add))
+        .route("/api/addons/registries/{id}", delete(addons::registry_remove))
         .route("/api/addons/{id}/install", post(addons::install))
         .route("/api/addons/{id}/uninstall", post(addons::uninstall))
         .route("/api/addons/{id}/enable", post(addons::enable))

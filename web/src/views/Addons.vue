@@ -3,14 +3,18 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
-import { get, post, attempt, toast, waitTask, newer } from '../api'
-import { learn } from '../i18n'
+import { get, post, del, attempt, toast, waitTask, newer, confirmAction } from '../api'
+import { learn, t } from '../i18n'
 
 const router = useRouter()
-const tab = ref<'installed' | 'catalog'>('installed')
+const tab = ref<'installed' | 'catalog' | 'catalogs'>('installed')
 const installed = ref<any[]>([])
 const catalog = ref<any[] | null>(null)
 const catalogError = ref('')
+const catalogProblems = ref<any[]>([])
+const registries = ref<any[]>([])
+const newReg = ref({ name: '', url: '', key: '' })
+const addingReg = ref(false)
 const loadingCatalog = ref(false)
 const confirm = ref<any>(null)
 const busy = ref('')
@@ -25,7 +29,9 @@ async function loadCatalog() {
   loadingCatalog.value = true
   catalogError.value = ''
   try {
-    catalog.value = (await get('/addons/catalog')).addons || []
+    const r = await get('/addons/catalog')
+    catalog.value = r.addons || []
+    catalogProblems.value = r.errors || []
     learn(catalog.value)
   } catch (e: any) {
     catalogError.value = e.message
@@ -34,21 +40,52 @@ async function loadCatalog() {
   }
 }
 
+async function loadRegistries() {
+  registries.value = await get('/addons/registries')
+}
+
 onMounted(async () => {
   await loadInstalled()
   loadCatalog()
+  loadRegistries()
 })
+
+async function addRegistry() {
+  addingReg.value = true
+  let r: any
+  const ok = await attempt(async () => (r = await post('/addons/registries', newReg.value)))
+  addingReg.value = false
+  if (!ok) return
+  toast(t('Source added: {0} addons', [r.addons]))
+  newReg.value = { name: '', url: '', key: '' }
+  await loadRegistries()
+  loadCatalog()
+}
+
+async function removeRegistry(r: any) {
+  const text = r.installed.length
+    ? t('Its addons stay installed ({0}) but get no more updates.', [r.installed.join(', ')])
+    : t('Its addons disappear from the catalog.')
+  if (!(await confirmAction(t('Remove {0}?', [r.name]), text, 'Remove'))) return
+  if (await attempt(() => del(`/addons/registries/${r.id}`), 'Source removed')) {
+    await loadRegistries()
+    loadCatalog()
+  }
+}
 
 const byId = computed(() => Object.fromEntries(installed.value.map((a) => [a.id, a])))
 const missing = (a: any) => (a.requires || []).filter((r: string) => !byId.value[r])
 const nameOf = (id: string) => (catalog.value || []).find((c) => c.id === id)?.name || id
-const updates = computed(() => (catalog.value || []).filter((c) => byId.value[c.id] && newer(c.version, byId.value[c.id].version)))
+// An installed addon only takes updates from the catalog it came from.
+const sameSource = (c: any) => byId.value[c.id] && byId.value[c.id].registry === c.registry
+const updates = computed(() => (catalog.value || []).filter((c) => sameSource(c) && newer(c.version, byId.value[c.id].version)))
+const updateFor = (a: any) => updates.value.find((c) => c.id === a.id)
 
 async function install(a: any) {
   confirm.value = null
   busy.value = a.id
   let r: any
-  if (!(await attempt(async () => (r = await post(`/addons/${a.id}/install`))))) {
+  if (!(await attempt(async () => (r = await post(`/addons/${a.id}/install`, { registry: a.registry }))))) {
     busy.value = ''
     return
   }
@@ -76,6 +113,7 @@ function size(n: number) {
   <div class="tabs">
     <button :class="{ on: tab === 'installed' }" @click="tab = 'installed'">{{ $t('Installed ({0})', [installed.length]) }}</button>
     <button :class="{ on: tab === 'catalog' }" @click="tab = 'catalog'">{{ $t('Catalog') }}<span v-if="updates.length"> · {{ $t(updates.length > 1 ? '{0} updates' : '{0} update', [updates.length]) }}</span></button>
+    <button :class="{ on: tab === 'catalogs' }" @click="tab = 'catalogs'">{{ $t('Sources') }} ({{ registries.length }})</button>
   </div>
 
   <template v-if="tab === 'installed'">
@@ -91,22 +129,25 @@ function size(n: number) {
         <p class="muted" style="margin: 12px 0 0">{{ $t(a.description) }}</p>
         <div class="row small" style="margin-top: 12px">
           <span v-for="s in a.services" :key="s.unit" class="row" style="gap: 6px"><span class="dot" :class="{ ok: s.active === 'active', bad: s.active === 'failed' }" />{{ s.unit }}</span>
-          <span v-if="byId[a.id] && catalog?.find((c) => c.id === a.id && newer(c.version, a.version))" class="badge brand">{{ $t('Update available') }}</span>
+          <span v-if="updateFor(a)" class="badge brand">{{ $t('Update available') }}</span>
+          <span v-if="a.registry && a.registry !== 'official'" class="badge warn">{{ registries.find((r) => r.id === a.registry)?.name || a.registry }}</span>
           <span v-if="a.source === 'local'" class="badge">{{ $t('Local') }}</span>
         </div>
       </div>
     </div>
   </template>
 
-  <template v-else>
+  <template v-else-if="tab === 'catalog'">
+    <div v-for="e in catalogProblems" :key="e.registry" class="note warn" style="margin-bottom: 12px">{{ $t('Could not read {0}: {1}', [e.name, $t(e.error)]) }}</div>
     <div v-if="loadingCatalog" class="card empty"><span class="spin" /> {{ $t('Loading the catalog...') }}</div>
     <div v-else-if="catalogError" class="note bad">{{ catalogError }}</div>
     <div v-else-if="catalog && !catalog.length" class="card empty">{{ $t('The catalog is empty.') }}</div>
     <div v-else class="grid g2">
-      <div v-for="a in catalog" :key="a.id" class="card addon">
+      <div v-for="a in catalog" :key="a.registry + '/' + a.id" class="card addon">
         <div class="spread">
           <div class="row"><span class="addon-mark"><Icon name="puzzle" :size="18" /></span><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.category"> · {{ $t(a.category) }}</template> · {{ size(a.size) }}</div></div></div>
-          <template v-if="byId[a.id]">
+          <span v-if="byId[a.id] && !sameSource(a)" class="badge">{{ $t('Installed from another source') }}</span>
+          <template v-else-if="byId[a.id]">
             <button v-if="newer(a.version, byId[a.id].version)" class="btn sm primary" :disabled="!!busy" @click="confirm = a"><span v-if="busy === a.id" class="spin" />{{ $t('Update to {0}', [a.version]) }}</button>
             <span v-else class="badge ok">{{ $t('Installed') }}</span>
           </template>
@@ -114,9 +155,39 @@ function size(n: number) {
           <span v-else class="badge warn">{{ $t('Not for this system') }}</span>
         </div>
         <p class="muted" style="margin: 12px 0 0">{{ $t(a.description) }}</p>
+        <p v-if="!a.official" class="small" style="margin: 8px 0 0"><span class="badge warn">{{ $t('From {0}', [a.registry_name]) }}</span></p>
         <p v-if="a.requires?.length" class="small muted" style="margin: 8px 0 0">{{ $t('Needs {0}', [a.requires.map(nameOf).join(', ')]) }}</p>
       </div>
     </div>
+  </template>
+
+  <template v-if="tab === 'catalogs'">
+    <div class="card flush" style="margin-bottom: 16px">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>{{ $t('Name') }}</th><th>{{ $t('Address') }}</th><th>{{ $t('Signing key') }}</th><th>{{ $t('Installed') }}</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="r in registries" :key="r.id">
+              <td><b>{{ r.name }}</b> <span v-if="r.official" class="badge ok">{{ $t('Official') }}</span></td>
+              <td class="mono small long">{{ r.url }}</td>
+              <td class="mono small" :title="r.keys.join(' ')">{{ r.keys[0]?.slice(0, 16) }}…</td>
+              <td>{{ r.installed.length }}</td>
+              <td class="actions"><button v-if="!r.official" class="btn sm" @click="removeRegistry(r)">{{ $t('Remove') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <form class="card form" style="max-width: 640px" @submit.prevent="addRegistry">
+      <b>{{ $t('Add a source') }}</b>
+      <div class="note warn small">{{ $t('Addons run as root. Only add sources from publishers you trust: litePanel does not review their addons.') }}</div>
+      <label class="field"><span>{{ $t('Name') }}</span><input v-model="newReg.name" required maxlength="60" :placeholder="$t('Example Hosting addons')" /></label>
+      <label class="field"><span>{{ $t('Address') }}</span><input v-model="newReg.url" required type="url" pattern="https://.*" placeholder="https://example.com/litepanel-addons" />
+        <small>{{ $t('The folder that holds index.json and index.json.sig.') }}</small></label>
+      <label class="field"><span>{{ $t('Signing key') }}</span><input v-model="newReg.key" required class="mono" minlength="64" maxlength="64" pattern="[0-9a-fA-F]{64}" spellcheck="false" />
+        <small>{{ $t('The publisher\'s public key, 64 hexadecimal characters. The panel checks the signature before adding the source.') }}</small></label>
+      <div><button class="btn primary" :disabled="addingReg"><span v-if="addingReg" class="spin" />{{ $t('Add source') }}</button></div>
+    </form>
   </template>
 
   <Modal v-if="confirm" :title="$t(byId[confirm.id] ? 'Update {0}' : 'Install {0}', [$t(confirm.name)])" @close="confirm = null">
@@ -127,7 +198,8 @@ function size(n: number) {
         <ul style="margin: 0; padding-left: 18px"><li v-for="p in confirm.permissions" :key="p">{{ $t(p) }}</li></ul>
       </div>
       <div v-if="missing(confirm).length" class="note warn">{{ $t('Install {0} first.', [missing(confirm).map(nameOf).join(', ')]) }}</div>
-      <div class="note small">{{ $t('Addons run with full root access on this server. This one comes from the signed litePanel registry{0}.', [confirm.author ? $t(', by {0}', [confirm.author]) : '']) }}</div>
+      <div v-if="confirm.official" class="note small">{{ $t('Addons run with full root access on this server. This one comes from the signed litePanel registry{0}.', [confirm.author ? $t(', by {0}', [confirm.author]) : '']) }}</div>
+      <div v-else class="note bad small">{{ $t('This addon comes from {0}, a source you added. litePanel did not review it, and it will run with full root access on this server.', [confirm.registry_name]) }}</div>
     </div>
     <template #foot>
       <button class="btn" @click="confirm = null">{{ $t('Cancel') }}</button>

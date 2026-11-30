@@ -59,7 +59,8 @@ export function t(text: string, args: unknown[] = []): string {
     if (m) {
       const keyOrder = [...key.matchAll(/\{(\d)\}/g)].map((x) => +x[1])
       const vals: string[] = []
-      keyOrder.forEach((n, i) => (vals[n] = m[i + 1]))
+      // Values can be messages themselves; they are shorter, so this ends.
+      keyOrder.forEach((n, i) => (vals[n] = t(m[i + 1])))
       return fill(table[key], vals)
     }
   }
