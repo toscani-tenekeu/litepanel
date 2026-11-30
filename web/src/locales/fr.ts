@@ -583,5 +583,6 @@ export default {
  "Use automatic sidebar": "Menu automatique",
  "Your server, light and fast.": "Votre serveur, léger et rapide.",
  "Accounts, websites, mail and DNS from one small panel. Everything else is an addon.": "Comptes, sites, e-mails et DNS depuis un petit panneau. Tout le reste est un addon.",
- "Use your litePanel account.": "Utilisez votre compte litePanel."
+ "Use your litePanel account.": "Utilisez votre compte litePanel.",
+ "Loading": "Chargement"
 } as Record<string, string>

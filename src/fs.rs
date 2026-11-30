@@ -51,15 +51,27 @@ fn entry(p: &Path, name: String) -> Value {
     }
 }
 
-fn run(req: &Value) -> Result<Value, String> {
-    let home = PathBuf::from(req["home"].as_str().ok_or("no home")?);
-    let path = |k: &str| inside(&home, req[k].as_str().unwrap_or(""));
-    let e = |x: std::io::Error| match x.kind() {
+/// A file error in words an account owner understands.
+fn io_message(x: std::io::Error) -> String {
+    match x.raw_os_error() {
+        // EDQUOT: the account's disk limit (package) is used up.
+        Some(122) => return "This account has used all its disk space. Delete some files, or ask for a bigger package.".to_string(),
+        // ENOSPC: the server's own disk is full.
+        Some(28) => return "The server's disk is full. Tell your host.".to_string(),
+        _ => {}
+    }
+    match x.kind() {
         std::io::ErrorKind::NotFound => "Not found".to_string(),
         std::io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
         std::io::ErrorKind::AlreadyExists => "Something with this name already exists".to_string(),
         _ => x.to_string(),
-    };
+    }
+}
+
+fn run(req: &Value) -> Result<Value, String> {
+    let home = PathBuf::from(req["home"].as_str().ok_or("no home")?);
+    let path = |k: &str| inside(&home, req[k].as_str().unwrap_or(""));
+    let e = io_message;
     match req["op"].as_str().unwrap_or("") {
         "list" => {
             let dir = path("path")?;
