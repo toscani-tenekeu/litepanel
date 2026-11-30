@@ -72,36 +72,36 @@ async function reboot() {
 
 <template>
   <div class="page-head">
-    <div><h1>Updates</h1><p>System package updates. Safe updates are selected for you; risky ones wait for your decision.</p></div>
+    <div><h1>{{ $t('Updates') }}</h1><p>{{ $t('System package updates. Safe updates are selected for you; risky ones wait for your decision.') }}</p></div>
     <div class="row">
-      <button class="btn" :disabled="running" @click="start('/updates/check')"><Icon name="refresh" />Check now</button>
-      <button class="btn primary" :disabled="running || !picked.size" @click="install"><Icon name="download" />Install selected ({{ picked.size }})</button>
+      <button class="btn" :disabled="running" @click="start('/updates/check')"><Icon name="refresh" />{{ $t('Check now') }}</button>
+      <button class="btn primary" :disabled="running || !picked.size" @click="install"><Icon name="download" />{{ $t('Install selected ({0})', [picked.size]) }}</button>
     </div>
   </div>
 
   <div class="stack">
-    <div v-if="running" class="note row"><span class="spin" />{{ task.title }}... this can take a few minutes.</div>
-    <div v-else-if="task?.status === 'failed'" class="note bad"><b>{{ task.title }} failed.</b><pre style="margin-top: 8px">{{ task.log }}</pre></div>
-    <div v-if="data?.reboot_required" class="note warn spread"><span>A reboot is needed to finish installing updates.</span><button class="btn sm" @click="reboot"><Icon name="power" :size="15" />Reboot</button></div>
+    <div v-if="running" class="note row"><span class="spin" />{{ $t('{0}... this can take a few minutes.', [task.title]) }}</div>
+    <div v-else-if="task?.status === 'failed'" class="note bad"><b>{{ $t('{0} failed.', [task.title]) }}</b><pre style="margin-top: 8px">{{ task.log }}</pre></div>
+    <div v-if="data?.reboot_required" class="note warn spread"><span>{{ $t('A reboot is needed to finish installing updates.') }}</span><button class="btn sm" @click="reboot"><Icon name="power" :size="15" />{{ $t('Reboot') }}</button></div>
     <div v-if="data?.repo_changes?.length" class="note warn">
-      <b>A package source changed.</b> This often means it was moved or is no longer maintained. Check that you still trust it.
+      <b>{{ $t('A package source changed.') }}</b> {{ $t('This often means it was moved or is no longer maintained. Check that you still trust it.') }}
       <ul style="margin: 8px 0 0; padding-left: 18px"><li v-for="c in data.repo_changes" :key="c" class="small">{{ c }}</li></ul>
     </div>
 
-    <div v-if="!data" class="card empty">Press Check now to look for updates.</div>
-    <div v-else-if="!data.packages.length" class="card empty">Everything is up to date. Checked {{ ago(data.checked_at) }}.</div>
+    <div v-if="!data" class="card empty">{{ $t('Press Check now to look for updates.') }}</div>
+    <div v-else-if="!data.packages.length" class="card empty">{{ $t('Everything is up to date. Checked {0}.', [ago(data.checked_at)]) }}</div>
     <template v-else>
       <div v-if="risky.length" class="card flush">
         <div class="card-head">
-          <div><h2>Needs your attention ({{ risky.length }})</h2><div class="muted small">Not selected by default. Install these when you can deal with a restart or a problem.</div></div>
-          <button class="btn sm ghost" @click="pickAll(risky, pickedRisky.length < risky.length)">{{ pickedRisky.length < risky.length ? 'Select all' : 'Clear' }}</button>
+          <div><h2>{{ $t('Needs your attention ({0})', [risky.length]) }}</h2><div class="muted small">{{ $t('Not selected by default. Install these when you can deal with a restart or a problem.') }}</div></div>
+          <button class="btn sm ghost" @click="pickAll(risky, pickedRisky.length < risky.length)">{{ pickedRisky.length < risky.length ? $t('Select all') : $t('Clear') }}</button>
         </div>
         <div class="table-wrap">
           <table>
             <tbody>
               <tr v-for="p in risky" :key="p.name" style="cursor: pointer" @click="toggle(p.name)">
                 <td style="width: 36px"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
-                <td><b class="mono">{{ p.name }}</b><div class="small" style="color: var(--warn)">{{ p.risk }}</div></td>
+                <td><b class="mono">{{ p.name }}</b><div class="small" style="color: var(--warn)">{{ $t(p.risk) }}</div></td>
                 <td class="muted mono small">{{ p.from || '' }}</td>
                 <td class="mono small">{{ p.version }}</td>
               </tr>
@@ -112,12 +112,12 @@ async function reboot() {
 
       <div v-if="safe.length" class="card flush">
         <div class="card-head">
-          <div><h2>Safe updates ({{ safe.length }})</h2><div class="muted small">Routine updates. Checked {{ ago(data.checked_at) }}.</div></div>
-          <button class="btn sm ghost" @click="pickAll(safe, safe.some((p: any) => !picked.has(p.name)))">{{ safe.some((p: any) => !picked.has(p.name)) ? 'Select all' : 'Clear' }}</button>
+          <div><h2>{{ $t('Safe updates ({0})', [safe.length]) }}</h2><div class="muted small">{{ $t('Routine updates. Checked {0}.', [ago(data.checked_at)]) }}</div></div>
+          <button class="btn sm ghost" @click="pickAll(safe, safe.some((p: any) => !picked.has(p.name)))">{{ safe.some((p: any) => !picked.has(p.name)) ? $t('Select all') : $t('Clear') }}</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th></th><th>Package</th><th>Installed</th><th>New version</th></tr></thead>
+            <thead><tr><th></th><th>{{ $t('Package') }}</th><th>{{ $t('Installed') }}</th><th>{{ $t('New version') }}</th></tr></thead>
             <tbody>
               <tr v-for="p in safe" :key="p.name" style="cursor: pointer" @click="toggle(p.name)">
                 <td style="width: 36px"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
@@ -130,21 +130,21 @@ async function reboot() {
         </div>
       </div>
     </template>
-    <div class="row"><button class="btn ghost" @click="reboot"><Icon name="power" />Reboot server</button></div>
+    <div class="row"><button class="btn ghost" @click="reboot"><Icon name="power" />{{ $t('Reboot server') }}</button></div>
   </div>
 
-  <Modal v-if="review" title="Install risky updates?" @close="review = false">
+  <Modal v-if="review" :title="$t('Install risky updates?')" @close="review = false">
     <div class="stack">
-      <p style="margin: 0">You selected {{ pickedRisky.length }} update{{ pickedRisky.length === 1 ? '' : 's' }} that can restart services or cut off access:</p>
+      <p style="margin: 0">{{ $t(pickedRisky.length === 1 ? 'You selected {0} update that can restart services or cut off access:' : 'You selected {0} updates that can restart services or cut off access:', [pickedRisky.length]) }}</p>
       <div class="note warn">
-        <div v-for="p in pickedRisky" :key="p.name" style="margin-bottom: 6px"><b class="mono">{{ p.name }}</b><div class="small">{{ p.risk }}</div></div>
+        <div v-for="p in pickedRisky" :key="p.name" style="margin-bottom: 6px"><b class="mono">{{ p.name }}</b><div class="small">{{ $t(p.risk) }}</div></div>
       </div>
-      <p class="muted small" style="margin: 0">Make sure you have a backup or snapshot, and a way to reach the server if SSH stops working (for example your provider's console).</p>
-      <label class="check"><input type="checkbox" v-model="understood" />I understand the risk and want to continue</label>
+      <p class="muted small" style="margin: 0">{{ $t('Make sure you have a backup or snapshot, and a way to reach the server if SSH stops working (for example your provider\'s console).') }}</p>
+      <label class="check"><input type="checkbox" v-model="understood" />{{ $t('I understand the risk and want to continue') }}</label>
     </div>
     <template #foot>
-      <button class="btn" @click="review = false">Cancel</button>
-      <button class="btn danger solid" :disabled="!understood" @click="installAnyway">Install anyway</button>
+      <button class="btn" @click="review = false">{{ $t('Cancel') }}</button>
+      <button class="btn danger solid" :disabled="!understood" @click="installAnyway">{{ $t('Install anyway') }}</button>
     </template>
   </Modal>
 </template>

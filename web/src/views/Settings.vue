@@ -46,38 +46,38 @@ async function disableTls() {
 </script>
 
 <template>
-  <div class="page-head"><div><h1>Settings</h1><p>litePanel {{ s?.version }}</p></div></div>
+  <div class="page-head"><div><h1>{{ $t('Settings') }}</h1><p>{{ $t('litePanel {0}', [s?.version]) }}</p></div></div>
   <div v-if="s" class="grid g2">
     <form class="card form" @submit.prevent="saveHost">
-      <h2>Server hostname</h2>
-      <label class="field"><span>Hostname</span><input v-model="hostname" required /><small>For example server1.example.com.</small></label>
-      <div><button class="btn primary">Save</button></div>
+      <h2>{{ $t('Server hostname') }}</h2>
+      <label class="field"><span>{{ $t('Hostname') }}</span><input v-model="hostname" required /><small>{{ $t('For example server1.example.com.') }}</small></label>
+      <div><button class="btn primary">{{ $t('Save') }}</button></div>
     </form>
 
     <form class="card form" @submit.prevent="savePort">
-      <h2>Panel port</h2>
-      <label class="field"><span>Port</span><input v-model.number="port" type="number" min="1024" max="65535" required />
-        <small>The firewall and ufw/firewalld are updated for you.</small></label>
-      <div><button class="btn primary" :disabled="port === s.port">Change port</button></div>
+      <h2>{{ $t('Panel port') }}</h2>
+      <label class="field"><span>{{ $t('Port') }}</span><input v-model.number="port" type="number" min="1024" max="65535" required />
+        <small>{{ $t('The firewall and ufw/firewalld are updated for you.') }}</small></label>
+      <div><button class="btn primary" :disabled="port === s.port">{{ $t('Change port') }}</button></div>
     </form>
 
     <form class="card form" @submit.prevent="enableTls" style="grid-column: 1 / -1">
       <div class="spread">
-        <h2 style="margin: 0">HTTPS for the panel</h2>
-        <span class="badge" :class="s.tls.active ? 'ok' : ''">{{ s.tls.active ? 'On' : 'Off' }}</span>
+        <h2 style="margin: 0">{{ $t('HTTPS for the panel') }}</h2>
+        <span class="badge" :class="s.tls.active ? 'ok' : ''">{{ s.tls.active ? $t('On') : $t('Off') }}</span>
       </div>
-      <p class="muted" style="margin: 0">A free Let's Encrypt certificate. The domain must point to this server and port 80 must be free and reachable while it is issued. It renews by itself.</p>
+      <p class="muted" style="margin: 0">{{ $t('A free Let\'s Encrypt certificate. The domain must point to this server and port 80 must be free and reachable while it is issued. It renews by itself.') }}</p>
       <div class="form cols">
-        <label class="field"><span>Domain</span><input v-model="domain" placeholder="panel.example.com" required /></label>
-        <label class="field"><span>Email (optional)</span><input v-model="email" type="email" placeholder="For expiry notices" /></label>
+        <label class="field"><span>{{ $t('Domain') }}</span><input v-model="domain" :placeholder="$t('panel.example.com')" required /></label>
+        <label class="field"><span>{{ $t('Email (optional)') }}</span><input v-model="email" type="email" :placeholder="$t('For expiry notices')" /></label>
       </div>
-      <div v-if="s.tls.issued_at" class="muted small">Certificate for {{ s.tls.domain }} issued {{ date(s.tls.issued_at) }}.</div>
-      <div v-if="task?.status === 'running'" class="note row"><span class="spin" />Getting the certificate...</div>
+      <div v-if="s.tls.issued_at" class="muted small">{{ $t('Certificate for {0} issued {1}.', [s.tls.domain, date(s.tls.issued_at)]) }}</div>
+      <div v-if="task?.status === 'running'" class="note row"><span class="spin" />{{ $t('Getting the certificate...') }}</div>
       <div v-else-if="task?.status === 'failed'" class="note bad">{{ task.log }}</div>
       <div v-else-if="task?.status === 'done'" class="note ok">{{ task.log }}</div>
       <div class="row">
-        <button class="btn primary" :disabled="task?.status === 'running'">{{ s.tls.enabled ? 'Get a new certificate' : 'Turn on HTTPS' }}</button>
-        <button v-if="s.tls.enabled" type="button" class="btn" @click="disableTls">Turn off HTTPS</button>
+        <button class="btn primary" :disabled="task?.status === 'running'">{{ s.tls.enabled ? $t('Get a new certificate') : $t('Turn on HTTPS') }}</button>
+        <button v-if="s.tls.enabled" type="button" class="btn" @click="disableTls">{{ $t('Turn off HTTPS') }}</button>
       </div>
     </form>
   </div>

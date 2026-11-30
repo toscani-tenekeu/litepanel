@@ -93,13 +93,13 @@ async function remove(row: any) {
 </script>
 
 <template>
-  <div v-if="!page" class="card empty">This page is not available. The addon may have been turned off.</div>
+  <div v-if="!page" class="card empty">{{ $t('This page is not available. The addon may have been turned off.') }}</div>
   <template v-else>
     <div class="page-head">
       <div><h1>{{ page.label }}</h1><p>{{ page.description }}</p></div>
       <div class="row">
-        <button class="btn ghost icon" title="Refresh" @click="load"><Icon name="refresh" /></button>
-        <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ page.create_label || 'New' }}</button>
+        <button class="btn ghost icon" :title="$t('Refresh')" @click="load"><Icon name="refresh" /></button>
+        <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ page.create_label || $t('New') }}</button>
       </div>
     </div>
     <div v-if="message" class="note ok spread" style="margin-bottom: 16px">
@@ -118,16 +118,16 @@ async function remove(row: any) {
               </td>
               <td class="actions">
                 <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger }" @click="runAction(r, a)">{{ a.label }}</button>
-                <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" title="Delete" @click="remove(r)"><Icon name="trash" :size="15" /></button>
+                <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove(r)"><Icon name="trash" :size="15" /></button>
               </td>
             </tr>
           </tbody>
         </table>
         <div v-if="loading" class="empty"><span class="spin" /></div>
-        <div v-else-if="!rows.length && !error" class="empty">Nothing here yet.</div>
+        <div v-else-if="!rows.length && !error" class="empty">{{ $t('Nothing here yet.') }}</div>
       </div>
     </div>
-    <p class="muted small">Provided by the {{ page.addon_name }} addon.</p>
+    <p class="muted small">{{ $t('Provided by the {0} addon.', [page.addon_name]) }}</p>
   </template>
 
   <Modal v-if="form" :title="form.title" @close="form = null">
@@ -146,8 +146,8 @@ async function remove(row: any) {
       </template>
     </form>
     <template #foot>
-      <button class="btn" @click="form = null">Cancel</button>
-      <button class="btn primary" form="apf" :disabled="busy"><span v-if="busy" class="spin" />Save</button>
+      <button class="btn" @click="form = null">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="apf" :disabled="busy"><span v-if="busy" class="spin" />{{ $t('Save') }}</button>
     </template>
   </Modal>
 </template>

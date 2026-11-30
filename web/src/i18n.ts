@@ -1,0 +1,72 @@
+// Translations. English is the source: t('Text') returns the French for 'Text'
+// when French is on, else the text itself. The French table is its own chunk,
+// downloaded only by people who use French.
+
+export const languages = { en: 'English', fr: 'Français' } as const
+export type Lang = keyof typeof languages
+
+// One loader per language other than English; each becomes its own chunk.
+const loaders: Record<Exclude<Lang, 'en'>, () => Promise<{ default: Record<string, string> }>> = {
+  fr: () => import('./locales/fr'),
+}
+
+const KEY = 'lp-lang'
+let table: Record<string, string> = {}
+let patterns: [RegExp, string][] = []
+
+function pick(): Lang {
+  try {
+    const saved = localStorage.getItem(KEY)
+    if (saved && saved in languages) return saved as Lang
+  } catch {}
+  const nav = (navigator.language || '').toLowerCase().slice(0, 2)
+  return (nav in languages ? nav : 'en') as Lang
+}
+
+export const lang: Lang = pick()
+
+export async function loadLanguage() {
+  document.documentElement.lang = lang
+  if (lang === 'en') return
+  table = (await loaders[lang]()).default
+  // Keys with {0}, {1}... also match server messages that carry values.
+  // Only keys with enough fixed text, longest first, so "{0} of {1}" can't swallow a sentence.
+  patterns = Object.keys(table)
+    .filter((k) => /\{\d\}/.test(k) && k.replace(/\{\d\}/g, '').trim().length >= 12)
+    .sort((a, b) => b.length - a.length)
+    .map((k) => {
+      const re = k.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&').replace(/\\\{(\d)\\\}/g, '([\\s\\S]+?)')
+      return [new RegExp('^' + re + '$'), k] as [RegExp, string]
+    })
+}
+
+const fill = (s: string, args: unknown[]) => s.replace(/\{(\d)\}/g, (_, i) => String(args[+i] ?? ''))
+
+/** Translates interface text; {0}, {1}... are filled from args. */
+export function t(text: string, args: unknown[] = []): string {
+  if (text == null) return ''
+  const s = String(text)
+  const hit = table[s]
+  if (hit !== undefined) return fill(hit, args)
+  if (args.length) return fill(s, args)
+  // Text that arrives already filled (server messages, toasts with values).
+  for (const [re, key] of patterns) {
+    const m = s.match(re)
+    if (m) {
+      const keyOrder = [...key.matchAll(/\{(\d)\}/g)].map((x) => +x[1])
+      const vals: string[] = []
+      keyOrder.forEach((n, i) => (vals[n] = m[i + 1]))
+      return fill(table[key], vals)
+    }
+  }
+  return s
+}
+
+export function setLanguage(l: Lang) {
+  try {
+    localStorage.setItem(KEY, l)
+  } catch {}
+  location.reload()
+}
+
+export const locale = () => (lang === 'fr' ? 'fr-FR' : undefined)

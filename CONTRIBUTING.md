@@ -48,3 +48,11 @@ LP_BINARY=./dist/litepanel-x86_64-linux bash install.sh
 ## License
 
 By contributing, you agree that your work is released under the [AGPL-3.0](LICENSE).
+
+## Translations
+
+The interface is written in English; English text is the key. To translate:
+
+- Wrap new interface text in `$t('...')` in templates, or `t('...')` from `src/i18n.ts` in scripts. Values go in placeholders: `$t('Welcome back, {0}.', [name])`. Toasts, confirm dialogs and server errors are translated where they are shown, so plain English strings there are enough.
+- Each language is `web/src/locales/<code>.ts`, a map from the English text to the translation. A missing entry shows the English text.
+- To add a language, copy `locales/fr.ts`, translate the values, and add the code to `languages` and `loaders` in `src/i18n.ts`. It is downloaded only by people who pick it, so it does not slow the panel down for anyone else.

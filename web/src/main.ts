@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import { session, loadSession } from './api'
+import { loadLanguage, t } from './i18n'
 import './style.css'
 
 
@@ -37,4 +38,8 @@ router.beforeEach(async (to) => {
   return true
 })
 
-createApp(App).use(router).mount('#app')
+loadLanguage().finally(() => {
+  const app = createApp(App)
+  app.config.globalProperties.$t = t
+  app.use(router).mount('#app')
+})

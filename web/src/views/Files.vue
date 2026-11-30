@@ -159,11 +159,11 @@ function onDrop(e: DragEvent) {
 
 <template>
   <div class="page-head">
-    <div><h1>Files</h1><p>Everything in your account. Websites live in <code>sites/&lt;domain&gt;/public</code>.</p></div>
+    <div><h1>{{ $t('Files') }}</h1><p>{{ $t('Everything in your account. Websites live in') }} <code>{{ $t('sites/&lt;domain&gt;/public') }}</code>.</p></div>
     <div class="row">
-      <button class="btn" @click="naming = { mode: 'folder', value: '' }"><Icon name="folder" />New folder</button>
-      <button class="btn" @click="naming = { mode: 'file', value: '' }"><Icon name="file" />New file</button>
-      <button class="btn primary" @click="fileInput?.click()"><Icon name="upload" />Upload</button>
+      <button class="btn" @click="naming = { mode: 'folder', value: '' }"><Icon name="folder" />{{ $t('New folder') }}</button>
+      <button class="btn" @click="naming = { mode: 'file', value: '' }"><Icon name="file" />{{ $t('New file') }}</button>
+      <button class="btn primary" @click="fileInput?.click()"><Icon name="upload" />{{ $t('Upload') }}</button>
       <input ref="fileInput" type="file" multiple hidden @change="uploadFiles(($event.target as HTMLInputElement).files!); ($event.target as HTMLInputElement).value = ''" />
     </div>
   </div>
@@ -171,12 +171,12 @@ function onDrop(e: DragEvent) {
   <div class="card flush" :class="{ dropping: dragging }" @dragover.prevent="dragging = true" @dragleave.self="dragging = false" @drop.prevent="onDrop">
     <div class="card-head">
       <div class="row crumbs">
-        <a href="#" @click.prevent="go('')"><Icon name="folder" :size="15" /> /home/{{ session.user?.username }}</a>
+        <a href="#" @click.prevent="go('')"><Icon name="folder" :size="15" /> {{ $t('/home/{0}', [session.user?.username]) }}</a>
         <template v-for="c in crumbs" :key="c.path"><span class="muted">/</span><a href="#" @click.prevent="go(c.path)">{{ c.name }}</a></template>
       </div>
       <div class="row">
-        <button v-if="picked.size" class="btn sm danger" @click="remove([...picked])"><Icon name="trash" :size="15" />Delete {{ picked.size }}</button>
-        <button class="btn sm ghost icon" title="Refresh" @click="load"><Icon name="refresh" :size="15" /></button>
+        <button v-if="picked.size" class="btn sm danger" @click="remove([...picked])"><Icon name="trash" :size="15" />{{ $t('Delete {0}', [picked.size]) }}</button>
+        <button class="btn sm ghost icon" :title="$t('Refresh')" @click="load"><Icon name="refresh" :size="15" /></button>
       </div>
     </div>
     <div v-if="uploads.length" class="uploads">
@@ -192,7 +192,7 @@ function onDrop(e: DragEvent) {
         <thead>
           <tr>
             <th style="width: 36px"><input type="checkbox" :checked="allPicked" @change="pickAll" /></th>
-            <th>Name</th><th>Size</th><th>Modified</th><th>Mode</th><th></th>
+            <th>{{ $t('Name') }}</th><th>{{ $t('Size') }}</th><th>{{ $t('Modified') }}</th><th>{{ $t('Mode') }}</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -205,39 +205,39 @@ function onDrop(e: DragEvent) {
             <td>
               <a href="#" class="row" style="gap: 8px; flex-wrap: nowrap" @click.prevent="open(it)">
                 <Icon :name="it.dir ? 'folder' : 'file'" :size="16" /><span>{{ it.name }}</span>
-                <span v-if="it.link" class="badge">link</span>
+                <span v-if="it.link" class="badge">{{ $t('link') }}</span>
               </a>
             </td>
             <td class="muted small">{{ it.dir ? '' : bytes(it.size) }}</td>
             <td class="muted small">{{ date(it.mtime) }}</td>
             <td class="mono muted">{{ it.mode }}</td>
             <td class="actions">
-              <button v-if="!it.dir" class="btn sm ghost icon" title="Download" @click="download(it)"><Icon name="download" :size="15" /></button>
-              <button class="btn sm ghost icon" title="Rename" @click="naming = { mode: 'rename', value: it.name, from: it.name }"><Icon name="edit" :size="15" /></button>
-              <button class="btn sm ghost icon danger" title="Delete" @click="remove([it.name])"><Icon name="trash" :size="15" /></button>
+              <button v-if="!it.dir" class="btn sm ghost icon" :title="$t('Download')" @click="download(it)"><Icon name="download" :size="15" /></button>
+              <button class="btn sm ghost icon" :title="$t('Rename')" @click="naming = { mode: 'rename', value: it.name, from: it.name }"><Icon name="edit" :size="15" /></button>
+              <button class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove([it.name])"><Icon name="trash" :size="15" /></button>
             </td>
           </tr>
         </tbody>
       </table>
-      <div v-if="!loading && !items.length && !error" class="empty">This folder is empty. Drop files here to upload them.</div>
+      <div v-if="!loading && !items.length && !error" class="empty">{{ $t('This folder is empty. Drop files here to upload them.') }}</div>
       <div v-if="loading" class="empty"><span class="spin" /></div>
     </div>
   </div>
 
-  <Modal v-if="naming" :title="naming.mode === 'rename' ? 'Rename' : naming.mode === 'folder' ? 'New folder' : 'New file'" @close="naming = null">
+  <Modal v-if="naming" :title="$t(naming.mode === 'rename' ? 'Rename' : naming.mode === 'folder' ? 'New folder' : 'New file')" @close="naming = null">
     <form id="nm" @submit.prevent="submitName"><input v-model="naming.value" autofocus required maxlength="255" /></form>
     <template #foot>
-      <button class="btn" @click="naming = null">Cancel</button>
-      <button class="btn primary" form="nm">{{ naming.mode === 'rename' ? 'Rename' : 'Create' }}</button>
+      <button class="btn" @click="naming = null">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="nm">{{ naming.mode === 'rename' ? $t('Rename') : $t('Create') }}</button>
     </template>
   </Modal>
 
   <Modal v-if="editing" :title="editing.path" wide @close="editing = null">
     <textarea v-model="editing.content" class="editor" spellcheck="false" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
     <template #foot>
-      <span class="muted small grow">Ctrl+S saves</span>
-      <button class="btn" @click="editing = null">Close</button>
-      <button class="btn primary" :disabled="editing.saving" @click="save"><span v-if="editing.saving" class="spin" />Save</button>
+      <span class="muted small grow">{{ $t('Ctrl+S saves') }}</span>
+      <button class="btn" @click="editing = null">{{ $t('Close') }}</button>
+      <button class="btn primary" :disabled="editing.saving" @click="save"><span v-if="editing.saving" class="spin" />{{ $t('Save') }}</button>
     </template>
   </Modal>
 </template>

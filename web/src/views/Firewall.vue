@@ -44,52 +44,52 @@ async function save() {
 
 <template>
   <div class="page-head">
-    <div><h1>Firewall</h1><p>nftables rules for incoming traffic. Outgoing traffic is not filtered.</p></div>
-    <button class="btn primary" :disabled="busy || !st || !st.nft" @click="save"><span v-if="busy" class="spin" />Apply rules</button>
+    <div><h1>{{ $t('Firewall') }}</h1><p>{{ $t('nftables rules for incoming traffic. Outgoing traffic is not filtered.') }}</p></div>
+    <button class="btn primary" :disabled="busy || !st || !st.nft" @click="save"><span v-if="busy" class="spin" />{{ $t('Apply rules') }}</button>
   </div>
   <template v-if="st">
-    <div v-if="!st.nft" class="note bad" style="margin-bottom: 16px">nftables is not installed on this server.</div>
-    <div v-else-if="st.other" class="note warn" style="margin-bottom: 16px">{{ st.other }} is active on this server. Turn it off before you use the litePanel firewall.</div>
+    <div v-if="!st.nft" class="note bad" style="margin-bottom: 16px">{{ $t('nftables is not installed on this server.') }}</div>
+    <div v-else-if="st.other" class="note warn" style="margin-bottom: 16px">{{ $t('{0} is active on this server. Turn it off before you use the litePanel firewall.', [st.other]) }}</div>
 
     <div class="stack">
       <div class="card spread">
         <div>
-          <h2 style="margin: 0">Firewall is {{ st.active ? 'on' : 'off' }}</h2>
-          <div class="muted small">Always open: TCP {{ st.always_open.join(', ') }} (SSH and the panel).</div>
+          <h2 style="margin: 0">{{ $t('Firewall is {0}', [st.active ? $t('on') : $t('off')]) }}</h2>
+          <div class="muted small">{{ $t('Always open: TCP {0} (SSH and the panel).', [st.always_open.join(', ')]) }}</div>
         </div>
-        <label class="check"><input type="checkbox" v-model="enabled" />Turn on</label>
+        <label class="check"><input type="checkbox" v-model="enabled" />{{ $t('Turn on') }}</label>
       </div>
 
       <div class="grid g2">
         <div class="card">
-          <h2>Open TCP ports</h2>
+          <h2>{{ $t('Open TCP ports') }}</h2>
           <div class="row" style="margin-bottom: 12px">
             <span v-for="p in tcp" :key="p" class="badge brand">{{ p }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" @click="tcp = tcp.filter((x) => x !== p)"><Icon name="x" :size="12" /></button></span>
-            <span v-if="!tcp.length" class="muted small">No extra ports.</span>
+            <span v-if="!tcp.length" class="muted small">{{ $t('No extra ports.') }}</span>
           </div>
           <form class="row" @submit.prevent="addPort(tcp, newTcp); newTcp = ''">
-            <input v-model="newTcp" type="number" min="1" max="65535" placeholder="Port" style="width: 120px" />
-            <button class="btn"><Icon name="plus" />Add</button>
+            <input v-model="newTcp" type="number" min="1" max="65535" :placeholder="$t('Port')" style="width: 120px" />
+            <button class="btn"><Icon name="plus" />{{ $t('Add') }}</button>
           </form>
           <div class="row" style="margin-top: 10px">
             <button v-for="[p, n] in common" :key="p" class="btn sm ghost" :disabled="tcp.includes(p)" @click="addPort(tcp, p)">{{ n }} {{ p }}</button>
           </div>
         </div>
         <div class="card">
-          <h2>Open UDP ports</h2>
+          <h2>{{ $t('Open UDP ports') }}</h2>
           <div class="row" style="margin-bottom: 12px">
             <span v-for="p in udp" :key="p" class="badge brand">{{ p }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" @click="udp = udp.filter((x) => x !== p)"><Icon name="x" :size="12" /></button></span>
-            <span v-if="!udp.length" class="muted small">No UDP ports open.</span>
+            <span v-if="!udp.length" class="muted small">{{ $t('No UDP ports open.') }}</span>
           </div>
           <form class="row" @submit.prevent="addPort(udp, newUdp); newUdp = ''">
-            <input v-model="newUdp" type="number" min="1" max="65535" placeholder="Port" style="width: 120px" />
-            <button class="btn"><Icon name="plus" />Add</button>
+            <input v-model="newUdp" type="number" min="1" max="65535" :placeholder="$t('Port')" style="width: 120px" />
+            <button class="btn"><Icon name="plus" />{{ $t('Add') }}</button>
           </form>
         </div>
       </div>
 
       <div class="card flush">
-        <div class="card-head"><h2>Blocked IP addresses</h2><span class="muted small">Single addresses or ranges like 203.0.113.0/24</span></div>
+        <div class="card-head"><h2>{{ $t('Blocked IP addresses') }}</h2><span class="muted small">{{ $t('Single addresses or ranges like 203.0.113.0/24') }}</span></div>
         <table>
           <tbody>
             <tr v-for="(b, i) in blocked" :key="b.value">
@@ -99,12 +99,12 @@ async function save() {
           </tbody>
         </table>
         <form class="row" style="padding: 14px 18px; border-top: 1px solid var(--border)" @submit.prevent="addIp">
-          <input v-model="newIp" placeholder="IP or range" style="max-width: 220px" />
-          <input v-model="newNote" placeholder="Note (optional)" style="max-width: 260px" />
-          <button class="btn"><Icon name="plus" />Block</button>
+          <input v-model="newIp" :placeholder="$t('IP or range')" style="max-width: 220px" />
+          <input v-model="newNote" :placeholder="$t('Note (optional)')" style="max-width: 260px" />
+          <button class="btn"><Icon name="plus" />{{ $t('Block') }}</button>
         </form>
       </div>
-      <p class="muted small">Changes take effect when you press Apply rules.</p>
+      <p class="muted small">{{ $t('Changes take effect when you press Apply rules.') }}</p>
     </div>
   </template>
 </template>
