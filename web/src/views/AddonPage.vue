@@ -60,6 +60,11 @@ async function openCreate() {
   form.value = { title: p.create_label || 'New', fields: p.fields, values: defaults(p.fields), submit: (v) => post(`/pages/${addon}/${res}`, { inputs: v }) }
 }
 
+// Short state words get a coloured dot (running, stopped, failed...).
+const OK = /^(running|active|on|online|enabled|up|valid|ok|healthy|started)$/i
+const BAD = /^(failed|error|down|expired|invalid|unhealthy|crashed)$/i
+const OFF = /^(stopped|exited|inactive|off|disabled|paused|frozen|dead|offline)$/i
+const tone = (v: any) => (typeof v !== 'string' ? '' : OK.test(v) ? 'ok' : BAD.test(v) ? 'bad' : OFF.test(v) ? 'off' : '')
 // Web addresses open in a new tab; a page may lift one up as its main button.
 const isUrl = (v: any) => typeof v === 'string' && /^https?:\/\/\S+$/.test(v)
 const openUrl = computed(() => {
@@ -148,6 +153,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
             <tr v-for="r in rows" :key="r.id">
               <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
                 <span v-if="c.logo && logoFor(String(r[c.key] || '').split(' ')[0])" class="row" style="gap: 8px; flex-wrap: nowrap"><BrandIcon :name="String(r[c.key]).split(' ')[0]" :size="18" /><b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] }}</template></span>
+                <span v-else-if="tone(r[c.key])" class="badge" :class="tone(r[c.key])">{{ r[c.key] }}</span>
                 <a v-else-if="isUrl(r[c.key])" :href="r[c.key]" target="_blank" rel="noopener" class="ext-link">{{ r[c.key] }}<Icon name="external" :size="14" /></a>
                 <b v-else-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
                 <button v-if="c.copy && r[c.key]" class="btn sm icon ghost copy-btn" :title="$t('Copy')" @click="copy(String(r[c.key]))"><Icon name="copy" :size="14" /></button>
