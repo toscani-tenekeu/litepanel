@@ -7,7 +7,7 @@
 
 use super::*;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
 const DIR: &str = "/var/lib/litepanel/brand";
@@ -42,13 +42,22 @@ fn reseller_of(conn: &rusqlite::Connection, user: &User) -> Option<i64> {
     (role == "reseller").then_some(parent)
 }
 
-fn logo_url(conn: &rusqlite::Connection, owner: Option<i64>) -> String {
-    let v = get_s(conn, owner, "logo");
+/// The pictures a brand may have: its logo for light and dark themes, and the browser
+/// tab icon for each. "logo" keeps its old name and file, so existing logos stay.
+const KINDS: [&str; 4] = ["logo", "logo_dark", "favicon", "favicon_dark"];
+
+fn kind_of(k: Option<&str>) -> Result<&'static str, ApiError> {
+    let k = k.unwrap_or("logo");
+    KINDS.iter().copied().find(|x| *x == k).ok_or_else(|| bad("Unknown picture"))
+}
+
+fn logo_url(conn: &rusqlite::Connection, owner: Option<i64>, kind: &str) -> String {
+    let v = get_s(conn, owner, kind);
     if v.is_empty() {
         return String::new();
     }
     let who = owner.map(|o| o.to_string()).unwrap_or_else(|| "admin".into());
-    format!("/api/brand/logo/{who}?v={v}")
+    format!("/api/brand/logo/{who}?kind={kind}&v={v}")
 }
 
 fn own(conn: &rusqlite::Connection, owner: Option<i64>) -> Value {
@@ -56,7 +65,10 @@ fn own(conn: &rusqlite::Connection, owner: Option<i64>) -> Value {
         "name": get_s(conn, owner, "name"),
         "color": get_s(conn, owner, "color"),
         "help_url": get_s(conn, owner, "help_url"),
-        "logo": logo_url(conn, owner),
+        "logo": logo_url(conn, owner, "logo"),
+        "logo_dark": logo_url(conn, owner, "logo_dark"),
+        "favicon": logo_url(conn, owner, "favicon"),
+        "favicon_dark": logo_url(conn, owner, "favicon_dark"),
     })
 }
 
@@ -77,7 +89,7 @@ pub fn for_user(conn: &rusqlite::Connection, user: &User) -> Value {
     // Direct accounts of the admin always get the admin's branding.
     let admin_applies = apply_all || reseller.is_none();
     let mut out = json!({});
-    for f in ["name", "color", "help_url", "logo"] {
+    for f in ["name", "color", "help_url", "logo", "logo_dark", "favicon", "favicon_dark"] {
         let pick = mine[f].as_str().filter(|s| !s.is_empty()).map(str::to_string).or_else(|| {
             if admin_applies {
                 admin[f].as_str().filter(|s| !s.is_empty()).map(str::to_string)
@@ -218,46 +230,85 @@ fn image_kind(b: &[u8]) -> Option<&'static str> {
         Some("image/jpeg")
     } else if b.len() > 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
         Some("image/webp")
+    } else if is_svg(b) {
+        Some("image/svg+xml")
+    } else if b.len() > 6 && b.starts_with(&[0, 0, 1, 0]) {
+        // Favicons are often .ico files.
+        Some("image/x-icon")
     } else {
         None
     }
 }
 
-fn logo_path(owner: Option<i64>) -> String {
-    match owner {
-        Some(id) => format!("{DIR}/{id}.img"),
-        None => format!("{DIR}/admin.img"),
+/// An SVG without anything that could run: no scripts, event handlers, javascript: links
+/// or embedded HTML. It is also served with a CSP that forbids scripts.
+fn is_svg(b: &[u8]) -> bool {
+    let Ok(t) = std::str::from_utf8(b) else { return false };
+    let l = t.trim_start_matches('\u{feff}').trim_start().to_ascii_lowercase();
+    if !(l.starts_with("<svg") || l.starts_with("<?xml") || l.starts_with("<!--")) || !l.contains("<svg") {
+        return false;
     }
+    let bad = ["<script", "javascript:", "<foreignobject", "<iframe", "<embed", "<object", "data:text/html"];
+    if bad.iter().any(|x| l.contains(x)) {
+        return false;
+    }
+    // on...= attributes (onload, onclick...)
+    let bytes = l.as_bytes();
+    for i in 1..bytes.len().saturating_sub(3) {
+        if bytes[i] == b'o' && bytes[i + 1] == b'n' && bytes[i - 1].is_ascii_whitespace() {
+            let rest = &l[i + 2..];
+            let name: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+            if !name.is_empty() && rest[name.len()..].trim_start().starts_with('=') {
+                return false;
+            }
+        }
+    }
+    true
 }
 
-pub async fn put_logo(State(app): State<App>, auth: Auth, body: Bytes) -> Res {
+fn logo_path(owner: Option<i64>, kind: &str) -> String {
+    let who = owner.map(|o| o.to_string()).unwrap_or_else(|| "admin".into());
+    if kind == "logo" { format!("{DIR}/{who}.img") } else { format!("{DIR}/{who}.{kind}.img") }
+}
+
+#[derive(serde::Deserialize, Default)]
+pub struct KindQ {
+    kind: Option<String>,
+}
+
+pub async fn put_logo(State(app): State<App>, auth: Auth, Query(q): Query<KindQ>, body: Bytes) -> Res {
     let owner = owner_key(&auth)?;
+    let kind = kind_of(q.kind.as_deref())?;
     if body.len() > MAX_LOGO {
         return Err(bad("The logo must be 256 KB or less"));
     }
-    let mime = image_kind(&body).ok_or_else(|| bad("Use a PNG, JPEG or WebP image"))?;
+    let mime = image_kind(&body).ok_or_else(|| bad("Use a PNG, JPEG, WebP, ICO or SVG image (SVG without scripts)"))?;
     std::fs::create_dir_all(DIR).map_err(|e| bad(e.to_string()))?;
-    let path = logo_path(owner);
+    let path = logo_path(owner, kind);
     std::fs::write(format!("{path}.new"), &body).map_err(|e| bad(e.to_string()))?;
     std::fs::rename(format!("{path}.new"), &path).map_err(|e| bad(e.to_string()))?;
     let conn = app.db.get();
     // The value changes on every upload, so browsers fetch the new picture.
-    db::set_setting(&conn, &key(owner, "logo"), &format!("{}{}", &mime[6..7], crate::util::now()));
+    db::set_setting(&conn, &key(owner, kind), &format!("{}{}", &mime[6..7], crate::util::now()));
     drop(conn);
-    auth.audit(&app.db, "brand_logo", mime);
+    auth.audit(&app.db, "brand_logo", kind);
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn delete_logo(State(app): State<App>, auth: Auth) -> Res {
+pub async fn delete_logo(State(app): State<App>, auth: Auth, Query(q): Query<KindQ>) -> Res {
     let owner = owner_key(&auth)?;
-    let _ = std::fs::remove_file(logo_path(owner));
-    db::set_setting(&app.db.get(), &key(owner, "logo"), "");
-    auth.audit(&app.db, "brand_logo_remove", "");
+    let kind = kind_of(q.kind.as_deref())?;
+    let _ = std::fs::remove_file(logo_path(owner, kind));
+    db::set_setting(&app.db.get(), &key(owner, kind), "");
+    auth.audit(&app.db, "brand_logo_remove", kind);
     Ok(Json(json!({ "ok": true })))
 }
 
 /// Logos are public (the sign-in page shows the server's), and never scripts.
-pub async fn get_logo(Path(who): Path<String>) -> Response {
+pub async fn get_logo(Path(who): Path<String>, Query(q): Query<KindQ>) -> Response {
+    let Ok(kind) = kind_of(q.kind.as_deref()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let owner = if who == "admin" {
         None
     } else {
@@ -266,7 +317,7 @@ pub async fn get_logo(Path(who): Path<String>) -> Response {
             Err(_) => return StatusCode::NOT_FOUND.into_response(),
         }
     };
-    let Ok(bytes) = std::fs::read(logo_path(owner)) else {
+    let Ok(bytes) = std::fs::read(logo_path(owner, kind)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(mime) = image_kind(&bytes) else {
@@ -277,6 +328,7 @@ pub async fn get_logo(Path(who): Path<String>) -> Response {
             (header::CONTENT_TYPE, mime),
             (header::CACHE_CONTROL, "public, max-age=86400"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; sandbox"),
         ],
         bytes,
     )
@@ -337,5 +389,20 @@ mod tests {
         assert!(valid_url("https://help.example.com/x") && valid_url("mailto:a@b.c") && !valid_url("javascript:alert(1)"));
         assert_eq!(image_kind(b"\x89PNG\r\n\x1a\nxxxx"), Some("image/png"));
         assert_eq!(image_kind(b"<svg onload=alert(1)>"), None);
+    }
+}
+
+#[cfg(test)]
+mod svg_tests {
+    #[test]
+    fn svg_checks() {
+        assert!(super::is_svg(b"<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0'/></svg>"));
+        assert!(super::is_svg(b"<?xml version='1.0'?><svg><rect width='1' height='1'/></svg>"));
+        assert!(!super::is_svg(b"<svg><script>alert(1)</script></svg>"));
+        assert!(!super::is_svg(b"<svg onload=\"alert(1)\"></svg>"));
+        assert!(!super::is_svg(b"<svg><a href='javascript:x'>a</a></svg>"));
+        assert!(!super::is_svg(b"<html><svg></svg></html>"));
+        // "font" or "position" contain "on" but are not handlers.
+        assert!(super::is_svg(b"<svg><text font-family='x' transform='translate(1)'>on</text></svg>"));
     }
 }
