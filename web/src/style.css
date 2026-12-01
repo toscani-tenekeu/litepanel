@@ -735,6 +735,7 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .rail-filter:hover { background: var(--layer-hover); }
 .rail-filter.on { background: color-mix(in srgb, var(--brand) 14%, transparent); font-weight: 600; }
 .pkg-card { align-content: start; cursor: default; }
+.pkg-card > .spread .row { flex-shrink: 0; }
 .pkg-card:hover { background: var(--layer); }
 .pkg-limits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; font-size: 0.8125rem; }
 .pkg-limits span { display: block; color: var(--muted); font-size: 0.75rem; }
@@ -744,3 +745,15 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 button.is-busy { cursor: progress; pointer-events: none; opacity: 0.85; }
 button.is-busy > svg { display: none; }
 button.is-busy > .busy-spin { width: 14px; height: 14px; flex-shrink: 0; }
+/* main views: no sidebar, the tiles are the menu */
+.shell.immersive .main, .shell.immersive.auto .main { padding-left: 0; }
+.shell.immersive .head { padding: 0 12px 0 16px; gap: 8px; }
+.shell.immersive .content { max-width: 92rem; padding-left: 2.5rem; padding-right: 2.5rem; }
+.crumbs { display: flex; align-items: center; gap: 6px; margin-left: 10px; padding-left: 14px; border-left: 1px solid var(--border); font-size: 0.875rem; color: var(--muted); }
+.crumbs a { color: var(--muted); }
+.crumbs span { color: var(--text); font-weight: 500; }
+.crumbs .crumb-sep { color: var(--muted); font-weight: 400; opacity: 0.6; }
+.head-tasks { position: relative; width: auto; padding: 0 8px; gap: 6px; display: inline-flex; align-items: center; }
+.head-tasks .nav-count { margin: 0; background: var(--brand); color: var(--on-brand, #fff); }
+.shell.immersive .task-panel { left: auto; right: 1rem; bottom: auto; top: calc(var(--head) + var(--banner) + 0.5rem); }
+@media (max-width: 700px) { .shell.immersive .content { padding-left: 1rem; padding-right: 1rem; } .crumbs { display: none; } }
