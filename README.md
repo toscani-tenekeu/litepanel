@@ -4,7 +4,7 @@
 
 # litePanel
 
-**A fast, lightweight web control panel for Linux servers.**
+**A fast, lightweight, open-source web control panel for Linux servers.**
 
 One 8 MB binary · under 10 MB of RAM · admin, reseller and user levels · everything else is an addon.
 
