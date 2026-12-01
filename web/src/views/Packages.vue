@@ -7,26 +7,30 @@ import BrandIcon from '../components/BrandIcon.vue'
 import { logoFor } from '../logos'
 import FeaturePicker from '../components/FeaturePicker.vue'
 import { session, get, post, put, del, attempt, confirmAction, toast, mb, limit } from '../api'
-import { lang } from '../i18n'
+import { lang, learn } from '../i18n'
 
 const isAdmin = computed(() => session.user?.role === 'admin')
 const list = ref<any[]>([])
 const edit = ref<any>(null)
 const busy = ref(false)
 
-const blank = () => ({ id: 0, name: '', kind: 'user', disk_mb: 1024, bandwidth_mb: 10240, domains: 1, subdomains: 5, aliases: 5, inodes: 0, cpu_pct: 100, ram_mb: 1024, max_users: 0, off: ['vps', 'docker'], owner_id: null as number | null })
+const blank = () => ({ id: 0, name: '', kind: 'user', disk_mb: 1024, bandwidth_mb: 10240, domains: 1, subdomains: 5, aliases: 5, inodes: 0, cpu_pct: 100, ram_mb: 1024, max_users: 0, off: ['vps', 'docker'], limits: {} as Record<string, number>, owner_id: null as number | null })
 const fields = [
   ['disk_mb', 'Disk (MB)'], ['bandwidth_mb', 'Bandwidth per month (MB)'], ['domains', 'Domains'], ['subdomains', 'Subdomains'],
   ['aliases', 'Domain aliases'], ['inodes', 'Files (inodes)'], ['cpu_pct', 'CPU (% of one core)'], ['ram_mb', 'Memory (MB)'],
 ] as const
 
 const features = ref<any[]>([])
+// Limits enabled addons declare (VPS count...), stored per package in `limits`.
+const addonLimits = ref<any[]>([])
 const kind = ref('all')
 const shown = computed(() => list.value.filter((p) => kind.value === 'all' || p.kind === kind.value))
 const allowed = (p: any) => features.value.filter((f) => !(p.off || []).includes(f.id))
 async function load() {
   list.value = await get('/packages')
   features.value = await get('/packages/features').catch(() => [])
+  addonLimits.value = await get('/packages/limits').catch(() => [])
+  learn(addonLimits.value)
   if (isAdmin.value) resellers.value = (await get('/accounts').catch(() => [])).filter((a: any) => a.role === 'reseller')
 }
 // Features a reseller's own package leaves out stay out of the packages it sells.
@@ -35,13 +39,15 @@ const ownOff = computed<string[]>(() => (session.user?.role === 'reseller' ? ses
 const resellers = ref<any[]>([])
 const canEdit = computed(() => session.user?.role !== 'reseller' || session.policies?.reseller_packages !== false)
 function openEdit(p: any) {
-  edit.value = { ...p, off: [...(p.off || [])] }
+  edit.value = { ...p, off: [...(p.off || [])], limits: { ...(p.limits || {}) } }
 }
 onMounted(load)
 
 async function save() {
   busy.value = true
   const p = { ...edit.value }
+  // An empty box means unlimited (0).
+  p.limits = Object.fromEntries(Object.entries(p.limits || {}).map(([k, v]) => [k, Number(v) || 0]))
   let r: any
   const okd = await attempt(async () => (r = p.id ? await put(`/packages/${p.id}`, p) : await post('/packages', p)), p.id ? 'Package saved' : 'Package created')
   busy.value = false
@@ -93,6 +99,7 @@ async function remove(p: any) {
           <div><span>{{ $t('CPU') }}</span><b>{{ p.cpu_pct ? p.cpu_pct + '%' : $t('Unlimited') }}</b></div>
           <div><span>{{ $t('Memory') }}</span><b>{{ mb(p.ram_mb) }}</b></div>
           <div v-if="p.kind === 'reseller'"><span>{{ $t('Max accounts') }}</span><b>{{ limit(p.max_users) }}</b></div>
+          <div v-for="l in addonLimits" :key="l.id"><span>{{ $t(l.label) }}</span><b>{{ limit(p.limits?.[l.id] || 0) }}</b></div>
         </div>
         <div v-if="features.length" class="pkg-features">
           <span v-for="f in allowed(p)" :key="f.id" class="pkg-feature" :title="f.name"><BrandIcon v-if="logoFor(f.id)" :name="f.id" :size="13" />{{ $t(f.name) }}</span>
@@ -120,6 +127,8 @@ async function remove(p: any) {
       <div class="form cols">
         <label v-for="[k, label] in fields" :key="k" class="field"><span>{{ $t(label) }}</span><input v-model.number="edit[k]" type="number" min="0" /></label>
         <label v-if="edit.kind === 'reseller'" class="field"><span>{{ $t('Max accounts') }}</span><input v-model.number="edit.max_users" type="number" min="0" /></label>
+        <label v-for="l in addonLimits" :key="l.id" class="field"><span>{{ $t(l.label) }}</span><input v-model.number="edit.limits[l.id]" type="number" min="0" placeholder="0" />
+          <small v-if="l.help">{{ $t(l.help) }}</small></label>
       </div>
       <div v-if="features.length" class="field">
         <span>{{ $t('Features') }}</span>

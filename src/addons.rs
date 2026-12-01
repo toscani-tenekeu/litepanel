@@ -185,6 +185,15 @@ pub struct Resource {
     pub open: Option<OpenLink>,
 }
 
+/// A countable thing a package can limit ("vps"): the core stores the number, the addon enforces it.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Limit {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub help: String,
+}
+
 #[derive(Deserialize, Serialize, Clone)]
 pub struct Manifest {
     pub id: String,
@@ -233,6 +242,9 @@ pub struct Manifest {
     /// File manager tools this addon brings ("files:zip", "files:media"...).
     #[serde(default)]
     pub provides: Vec<String>,
+    /// [[limits]]: numbers packages set for this addon; scripts get LP_LIMIT_<ID>.
+    #[serde(default)]
+    pub limits: Vec<Limit>,
     /// [translations.<lang>]: the addon's English text -> translation.
     #[serde(default)]
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
@@ -242,6 +254,11 @@ pub fn valid_id(id: &str) -> bool {
     (2..=40).contains(&id.len())
         && id.as_bytes()[0].is_ascii_lowercase()
         && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+
+/// Limit ids become env names (LP_LIMIT_VPS), so no dashes.
+pub fn valid_limit_id(id: &str) -> bool {
+    (2..=40).contains(&id.len()) && id.as_bytes()[0].is_ascii_lowercase() && id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
 }
 
 pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
@@ -300,6 +317,11 @@ pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
         };
         if !ok {
             return Err(format!("Unknown tool in provides: {p}"));
+        }
+    }
+    for l in &m.limits {
+        if !valid_limit_id(&l.id) || l.label.trim().is_empty() {
+            return Err(format!("Invalid limit {}", l.id));
         }
     }
     for (lang, table) in &m.translations {
@@ -1087,7 +1109,7 @@ pub async fn list() -> Result<Value, String> {
             "hooks": m.hooks.keys().collect::<Vec<_>>(), "requires": m.requires,
             "enabled": st.enabled, "settings": public_settings(&m, &st),
             "installed_at": st.installed_at, "source": st.source, "services": services,
-            "translations": m.translations,
+            "translations": m.translations, "limits": m.limits,
             "registry": source_registry(&st.source),
         }));
     }
@@ -1256,6 +1278,15 @@ mod tests {
     }
 
     #[test]
+    fn limit_ids() {
+        assert!(valid_limit_id("vps"));
+        assert!(valid_limit_id("db_users"));
+        assert!(!valid_limit_id("my-vps"));
+        assert!(!valid_limit_id("VPS"));
+        assert!(!valid_limit_id("v"));
+    }
+
+    #[test]
     fn sources() {
         assert_eq!(source_registry("registry"), Some("official"));
         assert_eq!(source_registry("registry:acme"), Some("acme"));
@@ -1366,22 +1397,27 @@ pub fn check_inputs(fields: &[Field], inputs: &Map<String, Value>, domains: &[St
     Ok(env)
 }
 
-async fn res_run(m: &Manifest, st: &State, script: &str, user: &str, domains: &[String], extra: Vec<(String, String)>) -> Result<String, String> {
+async fn res_run(m: &Manifest, st: &State, script: &str, user: &str, domains: &[String], limits: &BTreeMap<String, i64>, extra: Vec<(String, String)>) -> Result<String, String> {
     let mut env: Vec<(String, String)> = vec![
         ("LP_USER".into(), user.to_string()),
         ("LP_ROLE".into(), if user.is_empty() { "admin".into() } else { "user".into() }),
         ("LP_HOME".into(), if user.is_empty() { String::new() } else { format!("/home/{user}") }),
         ("LP_DOMAINS".into(), domains.iter().filter(|d| util::valid_domain(d)).cloned().collect::<Vec<_>>().join(" ")),
     ];
+    // Only the limits this addon declares; empty means unlimited.
+    for l in &m.limits {
+        let n = limits.get(&l.id).copied().unwrap_or(0);
+        env.push((format!("LP_LIMIT_{}", l.id.to_uppercase()), if n > 0 { n.to_string() } else { String::new() }));
+    }
     env.extend(extra);
     let env_ref: Vec<(&str, String)> = env.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     let r = run_script(m, script, &st.settings, &env_ref, &json!({ "user": user, "settings": st.settings }), Duration::from_secs(120)).await;
     if r.ok { Ok(r.output) } else { Err(if r.output.trim().is_empty() { "The addon reported an error".into() } else { r.output }) }
 }
 
-pub async fn res_list(addon: &str, res: &str, user: &str, domains: &[String]) -> Result<Value, String> {
+pub async fn res_list(addon: &str, res: &str, user: &str, domains: &[String], limits: &BTreeMap<String, i64>) -> Result<Value, String> {
     let (m, st, r) = find_res(addon, res, user)?;
-    let out = res_run(&m, &st, &r.list, user, domains, vec![]).await?;
+    let out = res_run(&m, &st, &r.list, user, domains, limits, vec![]).await?;
     let rows: Value = serde_json::from_str(out.trim()).map_err(|_| "The addon returned a list the panel can't read".to_string())?;
     if !rows.is_array() {
         return Err("The addon returned a list the panel can't read".into());
@@ -1389,11 +1425,11 @@ pub async fn res_list(addon: &str, res: &str, user: &str, domains: &[String]) ->
     Ok(rows)
 }
 
-pub async fn res_create(addon: &str, res: &str, user: &str, inputs: Map<String, Value>, domains: &[String]) -> Result<Value, String> {
+pub async fn res_create(addon: &str, res: &str, user: &str, inputs: Map<String, Value>, domains: &[String], limits: &BTreeMap<String, i64>) -> Result<Value, String> {
     let (m, st, r) = find_res(addon, res, user)?;
     let script = r.create.clone().ok_or("This page has no create form")?;
     let env = check_inputs(&r.fields, &inputs, domains)?;
-    let out = res_run(&m, &st, &script, user, domains, env).await?;
+    let out = res_run(&m, &st, &script, user, domains, limits, env).await?;
     Ok(json!({ "message": out.trim() }))
 }
 
@@ -1401,17 +1437,17 @@ fn valid_row_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 300 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"._:@-+=/ ".contains(&c))
 }
 
-pub async fn res_delete(addon: &str, res: &str, user: &str, id: &str, domains: &[String]) -> Result<Value, String> {
+pub async fn res_delete(addon: &str, res: &str, user: &str, id: &str, domains: &[String], limits: &BTreeMap<String, i64>) -> Result<Value, String> {
     let (m, st, r) = find_res(addon, res, user)?;
     let script = r.delete.clone().ok_or("Items on this page cannot be deleted")?;
     if !valid_row_id(id) {
         return Err("Invalid item".into());
     }
-    let out = res_run(&m, &st, &script, user, domains, vec![("LP_ROW_ID".into(), id.to_string())]).await?;
+    let out = res_run(&m, &st, &script, user, domains, limits, vec![("LP_ROW_ID".into(), id.to_string())]).await?;
     Ok(json!({ "message": out.trim() }))
 }
 
-pub async fn res_action(addon: &str, res: &str, user: &str, id: &str, action: &str, inputs: Map<String, Value>, domains: &[String]) -> Result<Value, String> {
+pub async fn res_action(addon: &str, res: &str, user: &str, id: &str, action: &str, inputs: Map<String, Value>, domains: &[String], limits: &BTreeMap<String, i64>) -> Result<Value, String> {
     let (m, st, r) = find_res(addon, res, user)?;
     let a = r.row_actions.iter().find(|a| a.id == action).cloned().ok_or("Unknown action")?;
     if !valid_row_id(id) {
@@ -1420,6 +1456,6 @@ pub async fn res_action(addon: &str, res: &str, user: &str, id: &str, action: &s
     let mut env = check_inputs(&a.fields, &inputs, domains)?;
     env.push(("LP_ROW_ID".into(), id.to_string()));
     env.push(("LP_ACTION".into(), a.id.clone()));
-    let out = res_run(&m, &st, &a.script, user, domains, env).await?;
+    let out = res_run(&m, &st, &a.script, user, domains, limits, env).await?;
     Ok(json!({ "message": out.trim() }))
 }

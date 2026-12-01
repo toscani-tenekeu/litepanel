@@ -166,6 +166,8 @@ const MIGRATIONS: &[&str] = &[
     ",
     // 6: tasks belong to whoever started them; an addon's background job is a systemd unit.
     "ALTER TABLE tasks ADD COLUMN user_id INTEGER; ALTER TABLE tasks ADD COLUMN unit TEXT",
+    // 7: limits that addons declare ({"vps": 2}); 0 or missing means unlimited.
+    "ALTER TABLE packages ADD COLUMN limits TEXT NOT NULL DEFAULT '{}'",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once

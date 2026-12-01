@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -67,10 +68,11 @@ pub enum Req {
     UserUsage { name: String },
     /// File manager tools of the enabled addons.
     AddonTools,
-    AddonResList { addon: String, res: String, user: String, domains: Vec<String> },
-    AddonResCreate { addon: String, res: String, user: String, inputs: serde_json::Map<String, Value>, domains: Vec<String> },
-    AddonResDelete { addon: String, res: String, user: String, id: String, domains: Vec<String> },
-    AddonResAction { addon: String, res: String, user: String, id: String, action: String, inputs: serde_json::Map<String, Value>, domains: Vec<String> },
+    /// `limits`: the account's package limits for addon resources ({"vps": 2}).
+    AddonResList { addon: String, res: String, user: String, domains: Vec<String>, #[serde(default)] limits: BTreeMap<String, i64> },
+    AddonResCreate { addon: String, res: String, user: String, inputs: serde_json::Map<String, Value>, domains: Vec<String>, #[serde(default)] limits: BTreeMap<String, i64> },
+    AddonResDelete { addon: String, res: String, user: String, id: String, domains: Vec<String>, #[serde(default)] limits: BTreeMap<String, i64> },
+    AddonResAction { addon: String, res: String, user: String, id: String, action: String, inputs: serde_json::Map<String, Value>, domains: Vec<String>, #[serde(default)] limits: BTreeMap<String, i64> },
 }
 
 #[derive(Debug, Serialize, Deserialize)]

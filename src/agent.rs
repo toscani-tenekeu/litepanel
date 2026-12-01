@@ -349,27 +349,27 @@ async fn handle(req: Req) -> Resp {
         Req::AddonResources => addons::resources(),
         Req::AddonTools => addons::file_tools(),
         Req::UserUsage { name } => user_usage(&name).await,
-        Req::AddonResList { addon, res, user, domains } => {
+        Req::AddonResList { addon, res, user, domains, limits } => {
             match if user.is_empty() { Ok(()) } else { managed(&user).await } {
-                Ok(()) => addons::res_list(&addon, &res, &user, &domains).await,
+                Ok(()) => addons::res_list(&addon, &res, &user, &domains, &limits).await,
                 Err(e) => Err(e),
             }
         }
-        Req::AddonResCreate { addon, res, user, inputs, domains } => {
+        Req::AddonResCreate { addon, res, user, inputs, domains, limits } => {
             match if user.is_empty() { Ok(()) } else { managed(&user).await } {
-                Ok(()) => addons::res_create(&addon, &res, &user, inputs, &domains).await,
+                Ok(()) => addons::res_create(&addon, &res, &user, inputs, &domains, &limits).await,
                 Err(e) => Err(e),
             }
         }
-        Req::AddonResDelete { addon, res, user, id, domains } => {
+        Req::AddonResDelete { addon, res, user, id, domains, limits } => {
             match if user.is_empty() { Ok(()) } else { managed(&user).await } {
-                Ok(()) => addons::res_delete(&addon, &res, &user, &id, &domains).await,
+                Ok(()) => addons::res_delete(&addon, &res, &user, &id, &domains, &limits).await,
                 Err(e) => Err(e),
             }
         }
-        Req::AddonResAction { addon, res, user, id, action, inputs, domains } => {
+        Req::AddonResAction { addon, res, user, id, action, inputs, domains, limits } => {
             match if user.is_empty() { Ok(()) } else { managed(&user).await } {
-                Ok(()) => addons::res_action(&addon, &res, &user, &id, &action, inputs, &domains).await,
+                Ok(()) => addons::res_action(&addon, &res, &user, &id, &action, inputs, &domains, &limits).await,
                 Err(e) => Err(e),
             }
         }

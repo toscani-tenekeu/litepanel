@@ -7,6 +7,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
 use futures_util::StreamExt;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -469,15 +470,20 @@ fn user_domains(app: &App, user_id: i64) -> Result<Vec<String>, ApiError> {
 
 /// Who acts on an addon page: the hosting account's user, or "" for the admin.
 /// Resellers have no addon pages. The agent checks the page's scope matches.
-fn page_actor(app: &App, auth: &Auth, addon: &str) -> Result<(String, Vec<String>), ApiError> {
+/// Who runs an addon page script: the account, its domains and its package's addon limits.
+fn page_actor(app: &App, auth: &Auth, addon: &str) -> Result<(String, Vec<String>, BTreeMap<String, i64>), ApiError> {
     if auth.is_admin() {
-        return Ok((String::new(), Vec::new()));
+        return Ok((String::new(), Vec::new(), BTreeMap::new()));
     }
     let u = owner(auth)?;
     if crate::panel::accounts::features_off(&app.db.get(), auth.user.id).iter().any(|f| f == addon) {
         return Err(bad("Your package does not include this"));
     }
-    Ok((u, user_domains(app, auth.user.id)?))
+    let limits = match auth.user.package_id {
+        Some(p) => crate::panel::accounts::load_package(&app.db.get(), p)?.map(|p| p.addon_limits).unwrap_or_default(),
+        None => BTreeMap::new(),
+    };
+    Ok((u, user_domains(app, auth.user.id)?, limits))
 }
 
 /// Pages enabled addons offer: account pages to hosting accounts, admin pages to admins.
@@ -508,6 +514,22 @@ pub async fn pages(State(app): State<App>, auth: Auth) -> Res {
     Ok(Json(Value::Array(list)))
 }
 
+/// Limits that enabled addons let packages set ([[limits]] in addon.toml).
+pub async fn package_limits(auth: Auth) -> Res {
+    auth.require_manager()?;
+    let list = proto::quick(Req::AddonList).await.map_err(agent_err)?;
+    let mut out = Vec::new();
+    for a in list.as_array().cloned().unwrap_or_default() {
+        if a["enabled"] != json!(true) {
+            continue;
+        }
+        for l in a["limits"].as_array().cloned().unwrap_or_default() {
+            out.push(json!({ "id": l["id"], "label": l["label"], "help": l["help"], "addon": a["id"], "translations": a["translations"] }));
+        }
+    }
+    Ok(Json(Value::Array(out)))
+}
+
 /// What a package can turn off: the web terminal and every addon that gives accounts pages.
 pub async fn package_features(auth: Auth) -> Res {
     auth.require_manager()?;
@@ -536,8 +558,8 @@ pub async fn package_features(auth: Auth) -> Res {
 }
 
 pub async fn page_list(State(app): State<App>, auth: Auth, Path((addon, res)): Path<(String, String)>) -> Res {
-    let (u, domains) = page_actor(&app, &auth, &addon)?;
-    Ok(Json(proto::call(&Req::AddonResList { addon, res, user: u, domains }, Duration::from_secs(130)).await.map_err(bad)?))
+    let (u, domains, limits) = page_actor(&app, &auth, &addon)?;
+    Ok(Json(proto::call(&Req::AddonResList { addon, res, user: u, domains, limits }, Duration::from_secs(130)).await.map_err(bad)?))
 }
 
 #[derive(Deserialize)]
@@ -547,22 +569,22 @@ pub struct InputsBody {
 }
 
 pub async fn page_create(State(app): State<App>, auth: Auth, Path((addon, res)): Path<(String, String)>, Json(b): Json<InputsBody>) -> Res {
-    let (u, domains) = page_actor(&app, &auth, &addon)?;
-    let v = proto::call(&Req::AddonResCreate { addon: addon.clone(), res: res.clone(), user: u, inputs: b.inputs, domains }, Duration::from_secs(130)).await.map_err(bad)?;
+    let (u, domains, limits) = page_actor(&app, &auth, &addon)?;
+    let v = proto::call(&Req::AddonResCreate { addon: addon.clone(), res: res.clone(), user: u, inputs: b.inputs, domains, limits }, Duration::from_secs(130)).await.map_err(bad)?;
     auth.audit(&app.db, "addon_item_create", &format!("{addon}/{res}"));
     Ok(Json(v))
 }
 
 pub async fn page_delete(State(app): State<App>, auth: Auth, Path((addon, res, id)): Path<(String, String, String)>) -> Res {
-    let (u, domains) = page_actor(&app, &auth, &addon)?;
-    let v = proto::call(&Req::AddonResDelete { addon: addon.clone(), res: res.clone(), user: u, id: id.clone(), domains }, Duration::from_secs(130)).await.map_err(bad)?;
+    let (u, domains, limits) = page_actor(&app, &auth, &addon)?;
+    let v = proto::call(&Req::AddonResDelete { addon: addon.clone(), res: res.clone(), user: u, id: id.clone(), domains, limits }, Duration::from_secs(130)).await.map_err(bad)?;
     auth.audit(&app.db, "addon_item_delete", &format!("{addon}/{res} {id}"));
     Ok(Json(v))
 }
 
 pub async fn page_action(State(app): State<App>, auth: Auth, Path((addon, res, id, action)): Path<(String, String, String, String)>, Json(b): Json<InputsBody>) -> Res {
-    let (u, domains) = page_actor(&app, &auth, &addon)?;
-    let v = proto::call(&Req::AddonResAction { addon: addon.clone(), res: res.clone(), user: u, id: id.clone(), action: action.clone(), inputs: b.inputs, domains }, Duration::from_secs(130))
+    let (u, domains, limits) = page_actor(&app, &auth, &addon)?;
+    let v = proto::call(&Req::AddonResAction { addon: addon.clone(), res: res.clone(), user: u, id: id.clone(), action: action.clone(), inputs: b.inputs, domains, limits }, Duration::from_secs(130))
         .await
         .map_err(bad)?;
     auth.audit(&app.db, "addon_item_action", &format!("{addon}/{res} {id} {action}"));
