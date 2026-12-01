@@ -1,54 +1,114 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import FileIcon from '../components/files/FileIcon.vue'
+import ContextMenu, { type MenuItem } from '../components/files/ContextMenu.vue'
+import { KINDS, kindOf, isText, isArchive } from '../components/files/kinds'
 import { session, get, post, put, attempt, confirmAction, toast, bytes, date } from '../api'
+import { t } from '../i18n'
 
+// A file explorer like on a computer: click selects, double click opens, right click
+// shows every action, keyboard shortcuts, three layouts.
 const route = useRoute()
 const router = useRouter()
 const path = ref(String(route.query.path || ''))
 const items = ref<any[]>([])
 const loading = ref(false)
 const error = ref('')
-const picked = ref<Set<string>>(new Set())
+const sel = ref<Set<string>>(new Set())
+let anchor = ''
+const renaming = ref<{ from: string; value: string } | null>(null)
+const creating = ref<{ dir: boolean; value: string } | null>(null)
 const editing = ref<{ path: string; content: string; saving: boolean } | null>(null)
-const naming = ref<{ mode: 'folder' | 'file' | 'rename'; value: string; from?: string } | null>(null)
 const uploads = ref<{ name: string; pct: number; error?: string }[]>([])
 const fileInput = ref<HTMLInputElement>()
-const dragging = ref(false)
-// Copy / cut and paste: kept while moving between folders.
+const pane = ref<HTMLDivElement>()
+const dropping = ref(false)
 const clip = ref<{ mode: 'copy' | 'move'; paths: string[]; from: string } | null>(null)
 const busy = ref('')
 const zipping = ref<{ names: string[]; name: string; format: string } | null>(null)
 const perms = ref<{ name: string; mode: string } | null>(null)
+const props_ = ref<any>(null)
 const query = ref('')
 const results = ref<any[] | null>(null)
 const more = ref(false)
-// Shortcuts to each website's folder (public_html in other panels).
+const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
+const editingPath = ref(false)
+const pathText = ref('')
+const touch = window.matchMedia?.('(pointer: coarse)').matches
+
+// ---- layout and sorting, remembered in this browser ----
+type View = 'grid' | 'list' | 'compact'
+const store = (k: string, v?: string) => {
+  try {
+    if (v === undefined) return localStorage.getItem(k)
+    localStorage.setItem(k, v)
+  } catch {}
+  return null
+}
+const view = ref<View>((store('lp-files-view') as View) || 'grid')
+watch(view, (v) => store('lp-files-view', v))
+const sortKey = ref<'name' | 'size' | 'mtime' | 'kind'>((store('lp-files-sort') as any) || 'name')
+const sortDesc = ref(store('lp-files-desc') === '1')
+watch([sortKey, sortDesc], ([k, d]) => {
+  store('lp-files-sort', k)
+  store('lp-files-desc', d ? '1' : '0')
+})
+function sortBy(k: typeof sortKey.value) {
+  if (sortKey.value === k) sortDesc.value = !sortDesc.value
+  else {
+    sortKey.value = k
+    sortDesc.value = k === 'mtime' || k === 'size'
+  }
+}
+const shown = computed(() => {
+  const k = sortKey.value
+  const dir = sortDesc.value ? -1 : 1
+  return [...items.value].sort((a, b) => {
+    if (a.dir !== b.dir) return a.dir ? -1 : 1
+    let r = 0
+    if (k === 'size') r = (a.size || 0) - (b.size || 0)
+    else if (k === 'mtime') r = (a.mtime || 0) - (b.mtime || 0)
+    else if (k === 'kind') r = kindOf(a.name).localeCompare(kindOf(b.name))
+    if (!r) r = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    return r * dir
+  })
+})
+
+// ---- places: home, website folders, recent ----
 const sites = ref<string[]>([])
+const sitePath = (d: string) => `sites/${d}/public`
+const isSiteFolder = (name: string) => path.value === 'sites' || (path.value.startsWith('sites/') && path.value.split('/').length === 2 && name === 'public')
+const recent = ref<string[]>(JSON.parse(store('lp-files-recent') || '[]'))
+function remember(p: string) {
+  if (!p) return
+  recent.value = [p, ...recent.value.filter((x) => x !== p)].slice(0, 6)
+  store('lp-files-recent', JSON.stringify(recent.value))
+}
 async function loadSites() {
   try {
     const d = await get('/domains')
     sites.value = (Array.isArray(d) ? d : d.domains || []).filter((x: any) => x.kind !== 'alias').map((x: any) => x.name).sort()
   } catch {}
 }
-onMounted(loadSites)
-const sitePath = (d: string) => `sites/${d}/public`
-const ARCHIVE = /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|gz)$/i
 
+// ---- navigation ----
 const crumbs = computed(() => {
   const parts = path.value.split('/').filter(Boolean)
   return parts.map((p, i) => ({ name: p, path: parts.slice(0, i + 1).join('/') }))
 })
 const join = (name: string) => (path.value ? `${path.value}/${name}` : name)
+const parent = computed(() => path.value.split('/').slice(0, -1).join('/'))
 
 async function load() {
   loading.value = true
   error.value = ''
-  picked.value = new Set()
   try {
     items.value = (await get(`/files?path=${encodeURIComponent(path.value)}`)).items
+    const keep = new Set(items.value.map((i) => i.name))
+    sel.value = new Set([...sel.value].filter((n) => keep.has(n)))
   } catch (e: any) {
     error.value = e.message
     items.value = []
@@ -56,21 +116,63 @@ async function load() {
     loading.value = false
   }
 }
-
 function go(p: string) {
-  router.replace({ query: p ? { path: p } : {} })
+  if (p === path.value) return load()
+  router.push({ query: p ? { path: p } : {} })
 }
 watch(() => route.query.path, (p) => {
   path.value = String(p || '')
+  sel.value = new Set()
+  results.value = null
+  remember(path.value)
   load()
+  nextTick(() => pane.value?.focus())
 })
-onMounted(load)
+onMounted(() => {
+  load()
+  loadSites()
+  remember(path.value)
+  pane.value?.focus()
+})
 
-function open(it: any) {
-  if (it.dir) return go(join(it.name))
-  edit(it)
+function startPathEdit() {
+  pathText.value = '/' + path.value
+  editingPath.value = true
+  nextTick(() => (document.querySelector('.fx-path input') as HTMLInputElement)?.select())
+}
+function submitPath() {
+  editingPath.value = false
+  go(pathText.value.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/'))
 }
 
+// ---- selection ----
+function click(e: MouseEvent, it: any) {
+  if (touch && !e.ctrlKey && !e.metaKey && !e.shiftKey && !sel.value.size) return open(it)
+  const s = new Set(e.ctrlKey || e.metaKey ? sel.value : [])
+  if (e.shiftKey && anchor) {
+    const names = shown.value.map((i) => i.name)
+    const [a, b] = [names.indexOf(anchor), names.indexOf(it.name)].sort((x, y) => x - y)
+    if (a >= 0) names.slice(a, b + 1).forEach((n) => s.add(n))
+  } else if ((e.ctrlKey || e.metaKey) && s.has(it.name)) {
+    s.delete(it.name)
+  } else {
+    s.add(it.name)
+    anchor = it.name
+  }
+  sel.value = s
+}
+function clearSel(e: MouseEvent) {
+  if (e.target === e.currentTarget) sel.value = new Set()
+}
+const selected = computed(() => shown.value.filter((i) => sel.value.has(i.name)))
+const selSize = computed(() => selected.value.reduce((n, i) => n + (i.dir ? 0 : i.size || 0), 0))
+
+// ---- open ----
+function open(it: any) {
+  if (it.dir) return go(join(it.name))
+  if (isText(it.name)) return edit(it)
+  download(it)
+}
 async function edit(it: any) {
   try {
     const r = await get(`/files/read?path=${encodeURIComponent(join(it.name))}`)
@@ -79,7 +181,6 @@ async function edit(it: any) {
     toast(e.message, 'error')
   }
 }
-
 async function save() {
   if (!editing.value) return
   editing.value.saving = true
@@ -87,56 +188,83 @@ async function save() {
   if (editing.value) editing.value.saving = false
   if (okd) load()
 }
-
 function download(it: any) {
   window.location.href = `/api/files/download?path=${encodeURIComponent(join(it.name))}`
 }
 
+// ---- actions ----
 async function remove(names: string[]) {
-  const what = names.length === 1 ? names[0] : `${names.length} items`
+  if (!names.length) return
+  const what = names.length === 1 ? names[0] : t('{0} items', [names.length])
   if (!(await confirmAction('Delete', `Delete ${what}? Folders are deleted with everything inside. This cannot be undone.`, 'Delete'))) return
-  if (await attempt(() => post('/files/delete', { paths: names.map(join) }), 'Deleted')) load()
-}
-
-async function submitName() {
-  const n = naming.value
-  if (!n) return
-  const v = n.value.trim()
-  if (!v || v.includes('/')) return toast('Enter a name without /', 'error')
-  const okd =
-    n.mode === 'rename'
-      ? await attempt(() => post('/files/rename', { from: join(n.from!), to: join(v) }), 'Renamed')
-      : await attempt(() => post('/files/new', { path: join(v), folder: n.mode === 'folder' }), n.mode === 'folder' ? 'Folder created' : 'File created')
-  if (okd) {
-    naming.value = null
+  if (await attempt(() => post('/files/delete', { paths: names.map(join) }), 'Deleted')) {
+    sel.value = new Set()
     load()
   }
 }
-
-function cut(mode: 'copy' | 'move', names: string[]) {
-  clip.value = { mode, paths: names.map(join), from: path.value }
-  picked.value = new Set()
-  toast(mode === 'copy' ? 'Copied. Open a folder and paste.' : 'Cut. Open a folder and paste.')
+function startRename(name?: string) {
+  const n = name || [...sel.value][0]
+  if (!n) return
+  renaming.value = { from: n, value: n }
+  nextTick(() => {
+    const el = document.querySelector('.fx-rename') as HTMLInputElement | null
+    if (!el) return
+    el.focus()
+    const dot = n.lastIndexOf('.')
+    el.setSelectionRange(0, dot > 0 ? dot : n.length)
+  })
 }
-
-async function paste() {
+async function submitRename() {
+  const r = renaming.value
+  if (!r) return
+  renaming.value = null
+  const v = r.value.trim()
+  if (!v || v === r.from) return
+  if (v.includes('/')) return toast('Enter a name without /', 'error')
+  if (await attempt(() => post('/files/rename', { from: join(r.from), to: join(v) }), 'Renamed')) {
+    sel.value = new Set([v])
+    load()
+  }
+}
+function startCreate(dir: boolean) {
+  creating.value = { dir, value: dir ? t('New folder') : 'new-file.txt' }
+  nextTick(() => (document.querySelector('.fx-create') as HTMLInputElement)?.select())
+}
+async function submitCreate() {
+  const c = creating.value
+  if (!c) return
+  creating.value = null
+  const v = c.value.trim()
+  if (!v) return
+  if (v.includes('/')) return toast('Enter a name without /', 'error')
+  if (await attempt(() => post('/files/new', { path: join(v), folder: c.dir }), c.dir ? 'Folder created' : 'File created')) {
+    sel.value = new Set([v])
+    load()
+  }
+}
+function cut(mode: 'copy' | 'move', names = [...sel.value]) {
+  if (!names.length) return
+  clip.value = { mode, paths: names.map(join), from: path.value }
+  toast(mode === 'copy' ? t('{0} item(s) copied', [names.length]) : t('{0} item(s) cut', [names.length]))
+}
+async function paste(into = path.value) {
   const c = clip.value
   if (!c) return
-  if (c.mode === 'move' && !(await confirmAction('Move here', `Move ${c.paths.length} item(s) into this folder? Links and apps that use the old place stop working.`, 'Move'))) return
+  if (c.mode === 'move' && c.from === into) return toast('These items are already here', 'error')
+  if (c.mode === 'move' && !(await confirmAction('Move here', `Move ${c.paths.length} item(s) into ${into || 'your home'}? Links and apps that use the old place stop working.`, 'Move'))) return
   busy.value = c.mode === 'copy' ? 'Copying…' : 'Moving…'
-  const okd = await attempt(() => post(c.mode === 'copy' ? '/files/copy' : '/files/move', { paths: c.paths, dest: path.value }), c.mode === 'copy' ? 'Copied here' : 'Moved here')
+  const okd = await attempt(() => post(c.mode === 'copy' ? '/files/copy' : '/files/move', { paths: c.paths, dest: into }), c.mode === 'copy' ? 'Copied' : 'Moved')
   busy.value = ''
   if (okd) {
     if (c.mode === 'move') clip.value = null
     load()
   }
 }
-
-function startZip(names: string[]) {
+function startZip(names = [...sel.value]) {
+  if (!names.length) return
   const base = names.length === 1 ? names[0].replace(/\.[^.]+$/, '') || names[0] : 'archive'
   zipping.value = { names, name: base, format: 'zip' }
 }
-
 async function compress() {
   const z = zipping.value
   if (!z) return
@@ -148,13 +276,12 @@ async function compress() {
   busy.value = ''
   if (okd) load()
 }
-
 async function extract(it: any) {
   if (!(await confirmAction('Extract', `Extract ${it.name} into a new folder next to it? It uses disk space.`, 'Extract'))) return
   busy.value = 'Extracting…'
   try {
     const r = await post('/files/extract', { path: join(it.name) })
-    toast(`Extracted to ${r.into}`)
+    toast(t('Extracted to {0}', [r.into]))
     load()
   } catch (e: any) {
     toast(e.message, 'error')
@@ -162,13 +289,10 @@ async function extract(it: any) {
     busy.value = ''
   }
 }
-
-// Permissions: 9 boxes (read, write, run for owner, group, others) and the number they make.
 const bits = [256, 128, 64, 32, 16, 8, 4, 2, 1]
 const permNum = computed(() => parseInt(perms.value?.mode || '0', 8) || 0)
 function flip(b: number) {
-  if (!perms.value) return
-  perms.value.mode = (permNum.value ^ b).toString(8).padStart(3, '0')
+  if (perms.value) perms.value.mode = (permNum.value ^ b).toString(8).padStart(3, '0')
 }
 async function savePerms() {
   const p = perms.value
@@ -180,9 +304,10 @@ async function savePerms() {
   }
 }
 
+// ---- search ----
 async function search() {
   const q = query.value.trim()
-  if (!q) { results.value = null; return }
+  if (!q) return (results.value = null)
   busy.value = 'Searching…'
   try {
     const r = await get(`/files/search?path=${encodeURIComponent(path.value)}&q=${encodeURIComponent(q)}`)
@@ -199,17 +324,11 @@ function openResult(r: any) {
   results.value = null
   query.value = ''
   if (r.dir) return go(r.path)
+  sel.value = new Set([r.path.split('/').pop()])
   go(dir)
 }
 
-function toggle(name: string) {
-  const s = new Set(picked.value)
-  s.has(name) ? s.delete(name) : s.add(name)
-  picked.value = s
-}
-const allPicked = computed(() => items.value.length > 0 && picked.value.size === items.value.length)
-const pickAll = () => (picked.value = allPicked.value ? new Set() : new Set(items.value.map((i) => i.name)))
-
+// ---- upload (button, drop from the computer) ----
 function uploadOne(file: File, overwrite = false): Promise<void> {
   const entry = { name: file.name, pct: 0 } as { name: string; pct: number; error?: string }
   uploads.value.push(entry)
@@ -240,147 +359,329 @@ function uploadOne(file: File, overwrite = false): Promise<void> {
     x.send(file)
   })
 }
-
 async function uploadFiles(files: FileList | File[]) {
   const list = Array.from(files)
   if (!list.length) return
   const existing = new Set(items.value.map((i) => i.name))
   const clash = list.filter((f) => existing.has(f.name))
   let overwrite = false
-  if (clash.length && !(overwrite = await confirmAction('Replace files', `${clash.map((f) => f.name).join(', ')} already exist${clash.length === 1 ? 's' : ''}. Replace?`, 'Replace'))) {
-    return
-  }
+  if (clash.length && !(overwrite = await confirmAction('Replace files', `${clash.map((f) => f.name).join(', ')} already exist${clash.length === 1 ? 's' : ''}. Replace?`, 'Replace'))) return
   for (const f of list) await uploadOne(f, overwrite)
-  const failed = uploads.value.filter((u) => u.error).length
-  if (!failed) {
-    toast(list.length === 1 ? 'Uploaded' : `${list.length} files uploaded`)
+  if (!uploads.value.some((u) => u.error)) {
+    toast(list.length === 1 ? 'Uploaded' : t('{0} files uploaded', [list.length]))
     setTimeout(() => (uploads.value = uploads.value.filter((u) => u.error)), 1500)
   }
   load()
 }
 
-function onDrop(e: DragEvent) {
-  dragging.value = false
+// ---- drag items onto a folder to move them; drop files from the computer to upload ----
+const dragOver = ref('')
+function dragStart(e: DragEvent, it: any) {
+  if (!sel.value.has(it.name)) sel.value = new Set([it.name])
+  e.dataTransfer?.setData('application/x-lp-files', JSON.stringify([...sel.value].map(join)))
+  e.dataTransfer!.effectAllowed = 'move'
+}
+async function dropOn(e: DragEvent, it: any | null) {
+  dropping.value = false
+  dragOver.value = ''
+  const inner = e.dataTransfer?.getData('application/x-lp-files')
+  if (inner) {
+    if (!it?.dir) return
+    const paths: string[] = JSON.parse(inner)
+    const dest = join(it.name)
+    if (paths.includes(dest)) return
+    if (!(await confirmAction('Move', `Move ${paths.length} item(s) into ${it.name}?`, 'Move'))) return
+    if (await attempt(() => post('/files/move', { paths, dest }), 'Moved')) load()
+    return
+  }
   if (e.dataTransfer?.files?.length) uploadFiles(e.dataTransfer.files)
 }
+
+// ---- right-click menus ----
+function itemMenu(e: MouseEvent, it: any) {
+  if (!sel.value.has(it.name)) {
+    sel.value = new Set([it.name])
+    anchor = it.name
+  }
+  const many = sel.value.size > 1
+  const list: MenuItem[] = many
+    ? [
+        { label: 'Copy', icon: 'copy', keys: 'Ctrl+C', run: () => cut('copy') },
+        { label: 'Cut', icon: 'cut', keys: 'Ctrl+X', run: () => cut('move') },
+        { label: 'Compress…', icon: 'archive', run: () => startZip() },
+        { sep: true },
+        { label: 'Delete', icon: 'trash', keys: 'Del', danger: true, run: () => remove([...sel.value]) },
+      ]
+    : [
+        { label: it.dir ? 'Open' : isText(it.name) ? 'Edit' : 'Download', icon: it.dir ? 'folder' : isText(it.name) ? 'edit' : 'download', keys: 'Enter', run: () => open(it) },
+        ...(!it.dir && isText(it.name) ? [{ label: 'Download', icon: 'download', run: () => download(it) }] : []),
+        ...(it.dir && clip.value ? [{ label: 'Paste into this folder', icon: 'paste', run: () => paste(join(it.name)) }] : []),
+        ...(!it.dir && isArchive(it.name) ? [{ label: 'Extract here', icon: 'unarchive', run: () => extract(it) }] : []),
+        { sep: true },
+        { label: 'Copy', icon: 'copy', keys: 'Ctrl+C', run: () => cut('copy') },
+        { label: 'Cut', icon: 'cut', keys: 'Ctrl+X', run: () => cut('move') },
+        { label: 'Rename', icon: 'edit', keys: 'F2', run: () => startRename(it.name) },
+        { label: 'Compress…', icon: 'archive', run: () => startZip([it.name]) },
+        { label: 'Permissions…', icon: 'key', run: () => (perms.value = { name: it.name, mode: (it.mode || '644').padStart(3, '0') }) },
+        { label: 'Properties', icon: 'list', run: () => (props_.value = it) },
+        { sep: true },
+        { label: 'Delete', icon: 'trash', keys: 'Del', danger: true, run: () => remove([it.name]) },
+      ]
+  menu.value = { x: e.clientX, y: e.clientY, items: list }
+}
+function paneMenu(e: MouseEvent) {
+  if ((e.target as HTMLElement).closest('.fx-item')) return
+  sel.value = new Set()
+  menu.value = {
+    x: e.clientX,
+    y: e.clientY,
+    items: [
+      { label: 'New folder', icon: 'folder', keys: 'Ctrl+Shift+N', run: () => startCreate(true) },
+      { label: 'New file', icon: 'file', run: () => startCreate(false) },
+      { label: 'Upload files…', icon: 'upload', run: () => fileInput.value?.click() },
+      { sep: true },
+      { label: clip.value ? t('Paste ({0})', [clip.value.paths.length]) : 'Paste', icon: 'paste', keys: 'Ctrl+V', disabled: !clip.value, run: () => paste() },
+      { label: 'Select all', icon: 'check', keys: 'Ctrl+A', run: () => (sel.value = new Set(items.value.map((i) => i.name))) },
+      { sep: true },
+      { label: 'Large icons', icon: view.value === 'grid' ? 'check' : undefined, run: () => (view.value = 'grid') },
+      { label: 'Details', icon: view.value === 'list' ? 'check' : undefined, run: () => (view.value = 'list') },
+      { label: 'Small icons', icon: view.value === 'compact' ? 'check' : undefined, run: () => (view.value = 'compact') },
+      { sep: true },
+      { label: 'Refresh', icon: 'refresh', keys: 'F5', run: load },
+    ],
+  }
+}
+
+// ---- keyboard ----
+function cols() {
+  if (view.value === 'list') return 1
+  const grid = pane.value?.querySelector('.fx-items') as HTMLElement | null
+  const first = grid?.querySelector('.fx-item') as HTMLElement | null
+  if (!grid || !first) return 1
+  return Math.max(1, Math.round(grid.clientWidth / first.offsetWidth))
+}
+function moveSel(step: number, extend: boolean) {
+  const names = shown.value.map((i) => i.name)
+  if (!names.length) return
+  const cur = names.indexOf([...sel.value].pop() || '')
+  const next = cur < 0 ? 0 : Math.max(0, Math.min(names.length - 1, cur + step))
+  const s = new Set(extend ? sel.value : [])
+  s.add(names[next])
+  sel.value = s
+  if (!extend) anchor = names[next]
+  nextTick(() => pane.value?.querySelector('.fx-item.on:last-of-type, .fx-item.on')?.scrollIntoView({ block: 'nearest' }))
+}
+function onKey(e: KeyboardEvent) {
+  if (renaming.value || creating.value || editingPath.value || menu.value) return
+  if ((e.target as HTMLElement).closest('input, textarea, select')) return
+  const ctrl = e.ctrlKey || e.metaKey
+  const one = selected.value.length === 1 ? selected.value[0] : null
+  if (e.key === 'Enter' && one) open(one)
+  else if (e.key === 'Delete') remove([...sel.value])
+  else if (e.key === 'F2' && one) startRename(one.name)
+  else if (e.key === 'Backspace' && path.value) go(parent.value)
+  else if (e.key === 'F5') load()
+  else if (e.key === 'Escape') sel.value = new Set()
+  else if (ctrl && e.key.toLowerCase() === 'a') sel.value = new Set(items.value.map((i) => i.name))
+  else if (ctrl && e.key.toLowerCase() === 'c') cut('copy')
+  else if (ctrl && e.key.toLowerCase() === 'x') cut('move')
+  else if (ctrl && e.key.toLowerCase() === 'v') paste()
+  else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'n') startCreate(true)
+  else if (e.key === 'ArrowDown') moveSel(cols(), e.shiftKey)
+  else if (e.key === 'ArrowUp') moveSel(-cols(), e.shiftKey)
+  else if (e.key === 'ArrowRight' && view.value !== 'list') moveSel(1, e.shiftKey)
+  else if (e.key === 'ArrowLeft' && view.value !== 'list') moveSel(-1, e.shiftKey)
+  else return
+  e.preventDefault()
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+
+const kindLabel = (it: any) => t(KINDS[it.dir ? 'folder' : kindOf(it.name)]?.label || 'File')
+const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'compact' ? 22 : 24))
 </script>
 
 <template>
   <div class="page-head">
-    <div><h1>{{ $t('Files') }}</h1><p>{{ $t('Everything in your account. Websites live in') }} <code>{{ $t('sites/&lt;domain&gt;/public') }}</code>.</p></div>
+    <div><h1>{{ $t('Files') }}</h1><p>{{ $t('Double-click to open, right-click for every action. Websites live in') }} <code>sites/&lt;domain&gt;/public</code>.</p></div>
     <div class="row">
-      <button class="btn" @click="naming = { mode: 'folder', value: '' }"><Icon name="folder" />{{ $t('New folder') }}</button>
-      <button class="btn" @click="naming = { mode: 'file', value: '' }"><Icon name="file" />{{ $t('New file') }}</button>
+      <button class="btn" @click="startCreate(true)"><Icon name="folder" />{{ $t('New folder') }}</button>
       <button class="btn primary" @click="fileInput?.click()"><Icon name="upload" />{{ $t('Upload') }}</button>
       <input ref="fileInput" type="file" multiple hidden @change="uploadFiles(($event.target as HTMLInputElement).files!); ($event.target as HTMLInputElement).value = ''" />
     </div>
   </div>
 
-  <div v-if="sites.length" class="site-links">
-    <span class="muted small">{{ $t('Website folders (public_html):') }}</span>
-    <button v-for="d in sites" :key="d" class="chip" :class="{ on: path === sitePath(d) || path.startsWith(sitePath(d) + '/') }" @click="go(sitePath(d))">
-      <Icon name="globe" :size="14" />{{ d }}
-    </button>
+  <div class="card flush fx">
+    <!-- toolbar -->
+    <div class="fx-bar">
+      <div class="row fx-nav">
+        <button class="btn sm ghost icon" :title="$t('Back')" @click="router.back()"><Icon name="chevron" :size="16" style="transform: rotate(180deg)" /></button>
+        <button class="btn sm ghost icon" :title="$t('Forward')" @click="router.forward()"><Icon name="chevron" :size="16" /></button>
+        <button class="btn sm ghost icon" :title="$t('Up')" :disabled="!path" @click="go(parent)"><Icon name="up" :size="16" /></button>
+      </div>
+      <div class="fx-path" @click.self="startPathEdit">
+        <form v-if="editingPath" @submit.prevent="submitPath"><input v-model="pathText" @blur="editingPath = false" @keydown.esc="editingPath = false" /></form>
+        <template v-else>
+          <button class="crumb" @click="go('')"><Icon name="folder" :size="15" />{{ session.user?.username }}</button>
+          <template v-for="c in crumbs" :key="c.path"><Icon name="chevron" :size="13" class="muted" /><button class="crumb" @click="go(c.path)">{{ c.name }}</button></template>
+        </template>
+      </div>
+      <form class="file-search" @submit.prevent="search">
+        <Icon name="search" :size="15" />
+        <input v-model="query" type="search" :placeholder="$t('Search in this folder')" @input="!query && (results = null)" />
+      </form>
+      <div class="seg" role="group" :aria-label="$t('Layout')">
+        <button :class="{ on: view === 'grid' }" :title="$t('Large icons')" @click="view = 'grid'"><Icon name="apps" :size="16" /></button>
+        <button :class="{ on: view === 'list' }" :title="$t('Details')" @click="view = 'list'"><Icon name="list" :size="16" /></button>
+        <button :class="{ on: view === 'compact' }" :title="$t('Small icons')" @click="view = 'compact'"><Icon name="menu" :size="16" /></button>
+      </div>
+    </div>
+
+    <div class="fx-body">
+      <!-- places -->
+      <aside class="fx-side">
+        <div class="fx-side-title">{{ $t('Places') }}</div>
+        <button :class="{ on: !path }" @click="go('')"><Icon name="user" :size="15" />{{ $t('Home') }}</button>
+        <template v-if="sites.length">
+          <div class="fx-side-title">{{ $t('Websites') }}</div>
+          <button v-for="d in sites" :key="d" :class="{ on: path === sitePath(d) || path.startsWith(sitePath(d) + '/') }" :title="sitePath(d)" @click="go(sitePath(d))"><Icon name="globe" :size="15" /><span>{{ d }}</span></button>
+        </template>
+        <template v-if="recent.filter((r) => r !== path).length">
+          <div class="fx-side-title">{{ $t('Recent') }}</div>
+          <button v-for="r in recent.filter((x) => x !== path).slice(0, 5)" :key="r" :title="r" @click="go(r)"><Icon name="history" :size="15" /><span>{{ r.split('/').pop() }}</span></button>
+        </template>
+      </aside>
+
+      <!-- items -->
+      <div
+        ref="pane"
+        class="fx-pane"
+        :class="{ dropping }"
+        tabindex="0"
+        @click="clearSel"
+        @contextmenu.prevent="paneMenu"
+        @dragover.prevent="dropping = true"
+        @dragleave.self="dropping = false"
+        @drop.prevent="dropOn($event, null)"
+      >
+        <div v-if="uploads.length" class="uploads">
+          <div v-for="(u, i) in uploads" :key="i" class="row small" style="justify-content: space-between">
+            <span>{{ u.name }}</span>
+            <span v-if="u.error" style="color: var(--bad)">{{ u.error }}</span>
+            <span v-else class="muted">{{ u.pct }}%</span>
+          </div>
+        </div>
+        <div v-if="error" class="note bad" style="margin: 14px">{{ error }}</div>
+
+        <!-- search results -->
+        <div v-if="results" class="table-wrap">
+          <table>
+            <thead><tr><th>{{ $t('Found') }}</th><th>{{ $t('Size') }}</th><th>{{ $t('Modified') }}</th></tr></thead>
+            <tbody>
+              <tr v-for="r in results" :key="r.path" class="fx-row" @dblclick="openResult(r)" @click="touch && openResult(r)">
+                <td><span class="row" style="gap: 8px; flex-wrap: nowrap"><FileIcon :name="r.path" :dir="r.dir" :size="22" /><span>{{ r.path }}</span></span></td>
+                <td class="muted small">{{ r.dir ? '' : bytes(r.size) }}</td>
+                <td class="muted small">{{ date(r.mtime) }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="!results.length" class="empty">{{ $t('Nothing found.') }}</div>
+          <div v-else-if="more" class="empty small">{{ $t('Showing the first results. Search inside a smaller folder to see more.') }}</div>
+        </div>
+
+        <!-- details -->
+        <div v-else-if="view === 'list'" class="table-wrap">
+          <table class="fx-table">
+            <thead>
+              <tr>
+                <th class="sortable" @click="sortBy('name')">{{ $t('Name') }}<span v-if="sortKey === 'name'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
+                <th class="sortable" @click="sortBy('mtime')">{{ $t('Modified') }}<span v-if="sortKey === 'mtime'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
+                <th class="sortable" @click="sortBy('kind')">{{ $t('Type') }}<span v-if="sortKey === 'kind'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
+                <th class="sortable" style="text-align: right" @click="sortBy('size')">{{ $t('Size') }}<span v-if="sortKey === 'size'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
+                <th>{{ $t('Mode') }}</th>
+              </tr>
+            </thead>
+            <tbody class="fx-items">
+              <tr v-if="creating" class="fx-item on"><td colspan="5"><span class="row" style="gap: 10px; flex-wrap: nowrap"><FileIcon name="new" :dir="creating.dir" :size="24" />
+                <input v-model="creating.value" class="fx-create" @keydown.enter.prevent="submitCreate" @keydown.esc="creating = null" @blur="submitCreate" /></span></td></tr>
+              <tr
+                v-for="it in shown"
+                :key="it.name"
+                class="fx-item fx-row"
+                :class="{ on: sel.has(it.name), cut: clip?.mode === 'move' && clip.paths.includes(join(it.name)), over: dragOver === it.name }"
+                draggable="true"
+                @click.stop="click($event, it)"
+                @dblclick="open(it)"
+                @contextmenu.prevent.stop="itemMenu($event, it)"
+                @dragstart="dragStart($event, it)"
+                @dragover.prevent="it.dir && (dragOver = it.name)"
+                @dragleave="dragOver = ''"
+                @drop.prevent.stop="dropOn($event, it)"
+              >
+                <td>
+                  <span class="row" style="gap: 10px; flex-wrap: nowrap">
+                    <FileIcon :name="it.name" :dir="it.dir" :link="it.link" :site="it.dir && isSiteFolder(it.name)" :size="iconSize" />
+                    <input v-if="renaming?.from === it.name" v-model="renaming.value" class="fx-rename" @click.stop @dblclick.stop @keydown.enter.prevent="submitRename" @keydown.esc="renaming = null" @blur="submitRename" />
+                    <span v-else class="fx-name">{{ it.name }}</span>
+                  </span>
+                </td>
+                <td class="muted small">{{ date(it.mtime) }}</td>
+                <td class="muted small">{{ kindLabel(it) }}</td>
+                <td class="muted small" style="text-align: right">{{ it.dir ? '' : bytes(it.size) }}</td>
+                <td class="mono muted small">{{ it.mode }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- large or small icons -->
+        <div v-else class="fx-items" :class="view === 'grid' ? 'fx-grid' : 'fx-compact'" @click="clearSel">
+          <div v-if="creating" class="fx-item on">
+            <FileIcon name="new" :dir="creating.dir" :size="iconSize" />
+            <input v-model="creating.value" class="fx-create" @keydown.enter.prevent="submitCreate" @keydown.esc="creating = null" @blur="submitCreate" />
+          </div>
+          <div
+            v-for="it in shown"
+            :key="it.name"
+            class="fx-item"
+            :class="{ on: sel.has(it.name), cut: clip?.mode === 'move' && clip.paths.includes(join(it.name)), over: dragOver === it.name }"
+            :title="`${it.name}\n${kindLabel(it)}${it.dir ? '' : ' · ' + bytes(it.size)}\n${date(it.mtime)}`"
+            draggable="true"
+            @click.stop="click($event, it)"
+            @dblclick="open(it)"
+            @contextmenu.prevent.stop="itemMenu($event, it)"
+            @dragstart="dragStart($event, it)"
+            @dragover.prevent="it.dir && (dragOver = it.name)"
+            @dragleave="dragOver = ''"
+            @drop.prevent.stop="dropOn($event, it)"
+          >
+            <FileIcon :name="it.name" :dir="it.dir" :link="it.link" :site="it.dir && isSiteFolder(it.name)" :open="dragOver === it.name" :size="iconSize" />
+            <input v-if="renaming?.from === it.name" v-model="renaming.value" class="fx-rename" @click.stop @dblclick.stop @keydown.enter.prevent="submitRename" @keydown.esc="renaming = null" @blur="submitRename" />
+            <span v-else class="fx-name">{{ it.name }}</span>
+          </div>
+        </div>
+
+        <div v-if="!loading && !items.length && !error && !results && !creating" class="empty fx-empty">
+          <Icon name="folder" :size="40" />
+          <div>{{ $t('This folder is empty.') }}</div>
+          <div class="muted small">{{ $t('Drop files here, or right-click to create something.') }}</div>
+        </div>
+        <div v-if="loading && !items.length" class="empty"><span class="spin" /></div>
+      </div>
+    </div>
+
+    <!-- status bar -->
+    <div class="fx-status small">
+      <span>{{ $t('{0} items', [items.length]) }}</span>
+      <span v-if="sel.size">· {{ $t('{0} selected', [sel.size]) }}<template v-if="selSize"> ({{ bytes(selSize) }})</template></span>
+      <span v-if="clip" class="muted">· {{ $t(clip.mode === 'copy' ? '{0} to paste (copy)' : '{0} to paste (move)', [clip.paths.length]) }}
+        <button class="btn sm ghost" style="height: 22px" @click="paste()">{{ $t('Paste here') }}</button></span>
+      <span class="grow" />
+      <span v-if="busy" class="row"><span class="spin" />{{ $t(busy) }}</span>
+    </div>
   </div>
 
-  <div class="card flush" :class="{ dropping: dragging }" @dragover.prevent="dragging = true" @dragleave.self="dragging = false" @drop.prevent="onDrop">
-    <div class="card-head">
-      <div class="row crumbs">
-        <a href="#" @click.prevent="go('')"><Icon name="folder" :size="15" /> {{ $t('/home/{0}', [session.user?.username]) }}</a>
-        <template v-for="c in crumbs" :key="c.path"><span class="muted">/</span><a href="#" @click.prevent="go(c.path)">{{ c.name }}</a></template>
-      </div>
-      <div class="row">
-        <form class="file-search" @submit.prevent="search">
-          <Icon name="search" :size="15" />
-          <input v-model="query" type="search" :placeholder="$t('Search in this folder')" @input="!query && (results = null)" />
-        </form>
-        <button class="btn sm ghost icon" :title="$t('Refresh')" @click="load"><Icon name="refresh" :size="15" /></button>
-      </div>
-    </div>
-    <div v-if="picked.size || clip || busy" class="file-bar">
-      <template v-if="picked.size">
-        <span class="small">{{ $t('{0} selected', [picked.size]) }}</span>
-        <button class="btn sm" @click="cut('copy', [...picked])"><Icon name="copy" :size="15" />{{ $t('Copy') }}</button>
-        <button class="btn sm" @click="cut('move', [...picked])"><Icon name="cut" :size="15" />{{ $t('Cut') }}</button>
-        <button class="btn sm" @click="startZip([...picked])"><Icon name="archive" :size="15" />{{ $t('Compress') }}</button>
-        <button class="btn sm danger" @click="remove([...picked])"><Icon name="trash" :size="15" />{{ $t('Delete') }}</button>
-      </template>
-      <template v-else-if="clip && !busy">
-        <span class="small">{{ $t(clip.mode === 'copy' ? '{0} item(s) to copy' : '{0} item(s) to move', [clip.paths.length]) }}</span>
-        <button class="btn sm primary" @click="paste"><Icon name="paste" :size="15" />{{ $t('Paste here') }}</button>
-        <button class="btn sm ghost" @click="clip = null">{{ $t('Cancel') }}</button>
-      </template>
-      <span v-if="busy" class="small row"><span class="spin" />{{ $t(busy) }}</span>
-    </div>
-    <div v-if="uploads.length" class="uploads">
-      <div v-for="(u, i) in uploads" :key="i" class="row small" style="justify-content: space-between">
-        <span>{{ u.name }}</span>
-        <span v-if="u.error" style="color: var(--bad)">{{ u.error }}</span>
-        <span v-else class="muted">{{ u.pct }}%</span>
-      </div>
-    </div>
-    <div v-if="error" class="note bad" style="margin: 14px 18px">{{ error }}</div>
-    <div v-if="results" class="table-wrap">
-      <table>
-        <thead><tr><th>{{ $t('Found') }}</th><th>{{ $t('Size') }}</th><th>{{ $t('Modified') }}</th><th></th></tr></thead>
-        <tbody>
-          <tr v-for="r in results" :key="r.path">
-            <td><a href="#" class="row" style="gap: 8px; flex-wrap: nowrap" @click.prevent="openResult(r)"><Icon :name="r.dir ? 'folder' : 'file'" :size="16" /><span>{{ r.path }}</span></a></td>
-            <td class="muted small">{{ r.dir ? '' : bytes(r.size) }}</td>
-            <td class="muted small">{{ date(r.mtime) }}</td>
-            <td class="actions"><button class="btn sm ghost" @click="openResult(r)">{{ $t(r.dir ? 'Open' : 'Show in folder') }}</button></td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!results.length" class="empty">{{ $t('Nothing found.') }}</div>
-      <div v-else-if="more" class="empty small">{{ $t('Showing the first results. Search inside a smaller folder to see more.') }}</div>
-    </div>
-    <div v-else class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th style="width: 36px"><input type="checkbox" :checked="allPicked" @change="pickAll" /></th>
-            <th>{{ $t('Name') }}</th><th>{{ $t('Size') }}</th><th>{{ $t('Modified') }}</th><th>{{ $t('Mode') }}</th><th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="path">
-            <td></td>
-            <td colspan="5"><a href="#" @click.prevent="go(crumbs.slice(0, -1).map((c) => c.name).join('/'))"><Icon name="up" :size="15" /> ..</a></td>
-          </tr>
-          <tr v-for="it in items" :key="it.name">
-            <td><input type="checkbox" :checked="picked.has(it.name)" @change="toggle(it.name)" /></td>
-            <td>
-              <a href="#" class="row" style="gap: 8px; flex-wrap: nowrap" @click.prevent="open(it)">
-                <Icon :name="it.dir ? 'folder' : 'file'" :size="16" /><span>{{ it.name }}</span>
-                <span v-if="it.link" class="badge">{{ $t('link') }}</span>
-              </a>
-            </td>
-            <td class="muted small">{{ it.dir ? '' : bytes(it.size) }}</td>
-            <td class="muted small">{{ date(it.mtime) }}</td>
-            <td class="mono muted">{{ it.mode }}</td>
-            <td class="actions">
-              <button v-if="!it.dir && ARCHIVE.test(it.name)" class="btn sm ghost icon" :title="$t('Extract')" @click="extract(it)"><Icon name="unarchive" :size="15" /></button>
-              <button v-if="!it.dir" class="btn sm ghost icon" :title="$t('Download')" @click="download(it)"><Icon name="download" :size="15" /></button>
-              <button class="btn sm ghost icon" :title="$t('Rename')" @click="naming = { mode: 'rename', value: it.name, from: it.name }"><Icon name="edit" :size="15" /></button>
-              <button class="btn sm ghost icon" :title="$t('Permissions')" @click="perms = { name: it.name, mode: it.mode.padStart(3, '0') }"><Icon name="key" :size="15" /></button>
-              <button class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove([it.name])"><Icon name="trash" :size="15" /></button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!loading && !items.length && !error" class="empty">{{ $t('This folder is empty. Drop files here to upload them.') }}</div>
-      <div v-if="loading" class="empty"><span class="spin" /></div>
-    </div>
-  </div>
-
-  <Modal v-if="naming" :title="$t(naming.mode === 'rename' ? 'Rename' : naming.mode === 'folder' ? 'New folder' : 'New file')" @close="naming = null">
-    <form id="nm" @submit.prevent="submitName"><input v-model="naming.value" autofocus required maxlength="255" /></form>
-    <template #foot>
-      <button class="btn" @click="naming = null">{{ $t('Cancel') }}</button>
-      <button class="btn primary" form="nm">{{ naming.mode === 'rename' ? $t('Rename') : $t('Create') }}</button>
-    </template>
-  </Modal>
+  <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
 
   <Modal v-if="zipping" :title="$t('Compress')" @close="zipping = null">
     <form id="zp" class="form" @submit.prevent="compress">
@@ -413,6 +714,24 @@ function onDrop(e: DragEvent) {
     <template #foot>
       <button class="btn" @click="perms = null">{{ $t('Cancel') }}</button>
       <button class="btn primary" form="pm">{{ $t('Save') }}</button>
+    </template>
+  </Modal>
+
+  <Modal v-if="props_" :title="props_.name" @close="props_ = null">
+    <div class="row" style="gap: 16px; flex-wrap: nowrap; margin-bottom: 1rem">
+      <FileIcon :name="props_.name" :dir="props_.dir" :link="props_.link" :size="64" />
+      <div><b>{{ props_.name }}</b><div class="muted small">{{ kindLabel(props_) }}</div></div>
+    </div>
+    <table><tbody>
+      <tr><td class="muted">{{ $t('Location') }}</td><td class="mono small">/home/{{ session.user?.username }}/{{ join(props_.name) }}</td></tr>
+      <tr v-if="!props_.dir"><td class="muted">{{ $t('Size') }}</td><td>{{ bytes(props_.size) }} <span class="muted small">({{ props_.size?.toLocaleString() }} {{ $t('bytes') }})</span></td></tr>
+      <tr><td class="muted">{{ $t('Modified') }}</td><td>{{ date(props_.mtime) }}</td></tr>
+      <tr><td class="muted">{{ $t('Permissions') }}</td><td class="mono">{{ props_.mode }}</td></tr>
+      <tr v-if="props_.link"><td class="muted">{{ $t('Link') }}</td><td>{{ $t('This is a shortcut to another place.') }}</td></tr>
+    </tbody></table>
+    <template #foot>
+      <button class="btn" @click="perms = { name: props_.name, mode: (props_.mode || '644').padStart(3, '0') }; props_ = null">{{ $t('Permissions…') }}</button>
+      <button class="btn primary" @click="props_ = null">{{ $t('Close') }}</button>
     </template>
   </Modal>
 
