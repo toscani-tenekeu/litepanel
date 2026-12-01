@@ -56,7 +56,7 @@ async function showLogs(s: any) {
         <tbody>
           <tr v-for="s in rows" :key="s.unit">
             <td><b class="mono">{{ s.unit }}</b><div class="muted small">{{ s.description }}</div></td>
-            <td><span class="row" style="gap: 6px"><span class="dot" :class="{ ok: s.active === 'active', bad: s.active === 'failed' }" />{{ $t(s.sub) }}</span></td>
+            <td><span class="row" style="gap: 6px"><span class="dot" :class="{ ok: s.sub === 'running', bad: s.active === 'failed' }" />{{ $t(s.sub) }}<span v-if="s.active === 'active' && s.sub === 'exited'" class="muted small">({{ $t('ran and finished') }})</span></span></td>
             <td><span class="badge" :class="s.enabled === 'enabled' ? 'ok' : ''">{{ s.enabled || '-' }}</span></td>
             <td class="actions">
               <button class="btn sm ghost" @click="showLogs(s)"><Icon name="file" :size="15" />{{ $t('Logs') }}</button>

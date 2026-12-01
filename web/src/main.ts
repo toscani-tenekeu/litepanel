@@ -34,6 +34,23 @@ const routes = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
+// The link that started a navigation shows a spinner while its page loads (a lazy page,
+// its first data), so a click never looks ignored.
+let navLink: HTMLAnchorElement | null = null
+let navTimer = 0
+document.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest?.('a[href^="/"]') as HTMLAnchorElement | null
+  if (a && !a.target) navLink = a
+}, true)
+const navDone = () => { clearTimeout(navTimer); navLink?.classList.remove('nav-wait'); navLink = null }
+router.beforeEach(() => {
+  clearTimeout(navTimer)
+  const el = navLink
+  navTimer = window.setTimeout(() => el?.isConnected && el.classList.add('nav-wait'), 120)
+})
+router.afterEach(navDone)
+router.onError(navDone)
+
 router.beforeEach(async (to) => {
   if (!session.loaded) await loadSession()
   if (to.meta.public) return session.user && to.path === '/login' ? '/' : true

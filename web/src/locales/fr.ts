@@ -979,4 +979,5 @@ export default {
   'Also delete the email': 'Supprimer aussi les e-mails',
   'Every mailbox of this domain and the messages in it. Unticked, the messages stay in ~/mail.': 'Toutes les boîtes de ce domaine et leurs messages. Sans cocher, les messages restent dans ~/mail.',
   'This cannot be undone.': 'Cette action est irréversible.',
+  'ran and finished': 'exécuté et terminé',
 } as Record<string, string>
