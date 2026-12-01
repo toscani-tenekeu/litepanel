@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
@@ -12,6 +12,7 @@ import Modal from './components/Modal.vue'
 import { session, get, post, toasts, ask, attempt, loadSession, net, confirmAction, toast } from './api'
 import { isDark, toggleTheme, autoSidebar, toggleSidebar } from './theme'
 
+const SearchPalette = defineAsyncComponent(() => import('./components/SearchPalette.vue'))
 const route = useRoute()
 const router = useRouter()
 const open = ref(false)
@@ -42,6 +43,17 @@ async function stopOne(t: any) {
   if (!(await confirmAction('Stop task', `Stop "${t.title}"? What it was running is stopped at once; a half-done job may need to be run again.`, 'Stop'))) return
   try { await stopTask(t.id); toast('Task stopped') } catch (e: any) { toast(e.message, 'error') }
 }
+// Search anywhere: Ctrl+K (Cmd+K on a Mac), or / outside a text field.
+const searching = ref(false)
+const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+function onKey(e: KeyboardEvent) {
+  if (!session.user) return
+  const typing = (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable=true], .cm-editor, .xterm')
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searching.value = !searching.value }
+  else if (e.key === '/' && !typing && !searching.value) { e.preventDefault(); searching.value = true }
+}
+onMounted(() => document.addEventListener('keydown', onKey))
+onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 const domMenu = ref(false)
 function closeDomMenu(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest('.menu-wrap')) domMenu.value = false
@@ -128,6 +140,9 @@ function answer(v: boolean) {
         <router-link to="/" class="brand"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="26" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
         <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><Icon name="chevron" :size="14" class="crumb-sep" /><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
       </template>
+      <button class="head-search" :aria-label="$t('Search')" @click="searching = true">
+        <Icon name="search" :size="16" /><span>{{ $t('Search…') }}</span><kbd>{{ mac ? '⌘' : 'Ctrl' }} K</kbd>
+      </button>
       <div class="spacer" />
       <button v-if="immersive && tasks.running.length" class="head-btn head-tasks" :title="$t('See and stop running tasks')" @click="taskPanel = !taskPanel">
         <Icon name="list" :size="18" /><span class="nav-count">{{ tasks.running.length }}</span>
@@ -201,6 +216,7 @@ function answer(v: boolean) {
     </div>
   </div>
 
+  <SearchPalette v-if="searching && session.user" @close="searching = false" />
   <Modal v-if="ask.open" :title="ask.title" @close="answer(false)">
     <p style="margin: 0">{{ ask.text }}</p>
     <template #foot>

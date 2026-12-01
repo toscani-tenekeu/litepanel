@@ -960,4 +960,13 @@ export default {
   'Accounts on them': 'Comptes qui les utilisent',
   'No features': 'Aucune fonction',
   'Could not copy': 'Copie impossible',
+  'Search…': 'Rechercher…',
+  'Search pages, domains, accounts…': 'Rechercher des pages, domaines, comptes…',
+  'Pages': 'Pages',
+  'Actions': 'Actions',
+  'Switch light or dark mode': 'Passer en mode clair ou sombre',
+  'Nothing found for "{0}".': 'Rien trouvé pour « {0} ».',
+  'to move': 'pour naviguer',
+  'to open': 'pour ouvrir',
+  'anywhere': 'partout',
 } as Record<string, string>
