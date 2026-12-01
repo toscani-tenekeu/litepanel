@@ -9,11 +9,11 @@ import { thumb } from './theme'
 
 const routes = [
   { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
-  { path: '/', component: () => import('./views/Dashboard.vue') },
-  { path: '/accounts', component: () => import('./views/Accounts.vue'), meta: { roles: ['admin', 'reseller'] } },
+  { path: '/', component: () => import('./views/Dashboard.vue'), meta: { immersive: true } },
+  { path: '/accounts', component: () => import('./views/Accounts.vue'), meta: { roles: ['admin', 'reseller'], immersive: true } },
   { path: '/accounts/:id', component: () => import('./views/AccountDetail.vue'), meta: { roles: ['admin', 'reseller'] } },
-  { path: '/packages', component: () => import('./views/Packages.vue'), meta: { roles: ['admin', 'reseller'] } },
-  { path: '/domains', component: () => import('./views/Domains.vue') },
+  { path: '/packages', component: () => import('./views/Packages.vue'), meta: { roles: ['admin', 'reseller'], immersive: true } },
+  { path: '/domains', component: () => import('./views/Domains.vue'), meta: { immersive: true } },
   { path: '/domains/:name', component: () => import('./views/DomainDetail.vue') },
   { path: '/services', component: () => import('./views/Services.vue'), meta: { roles: ['admin'] } },
   { path: '/firewall', component: () => import('./views/Firewall.vue'), meta: { roles: ['admin'] } },

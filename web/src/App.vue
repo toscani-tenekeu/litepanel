@@ -91,6 +91,7 @@ function closeMenu(e: MouseEvent) {
 watch(menu, (v) => (v ? document.addEventListener('click', closeMenu) : document.removeEventListener('click', closeMenu)))
 
 const role = computed(() => session.user?.role)
+const immersive = computed(() => !!route.meta.immersive)
 const nav = useNav()
 
 async function logout() {
@@ -114,15 +115,23 @@ function answer(v: boolean) {
 
 <template>
   <router-view v-if="route.meta.public || !session.user" />
-  <div v-else class="shell" :class="{ auto: autoSidebar }">
+  <div v-else class="shell" :class="{ auto: autoSidebar, immersive }">
     <div v-if="session.impersonator" class="banner">
       <span>{{ $t('You are signed in as') }} <b>{{ session.user.username }}</b> {{ $t('({0} is acting).', [session.impersonator.username]) }}</span>
       <button class="btn sm" @click="back">{{ $t('Back to {0}', [session.impersonator.username]) }}</button>
     </div>
     <div class="loadbar" :class="{ on: busy }" />
     <header class="head">
-      <button class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
+      <button v-if="!immersive" class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
+      <!-- The main views have no sidebar: their tiles are the menu. The brand leads home. -->
+      <template v-else>
+        <router-link to="/" class="brand"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="26" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
+        <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><span class="crumb-sep">/</span><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
+      </template>
       <div class="spacer" />
+      <button v-if="immersive && tasks.running.length" class="head-btn head-tasks" :title="$t('See and stop running tasks')" @click="taskPanel = !taskPanel">
+        <Icon name="list" :size="18" /><span class="nav-count">{{ tasks.running.length }}</span>
+      </button>
       <div v-if="session.user?.role === 'user' && domains.length" class="menu-wrap">
         <button class="domain-btn" :aria-expanded="domMenu" @click="domMenu = !domMenu">
           <Icon name="globe" :size="16" /><span>{{ currentDomain || $t('Domains') }}</span><Icon name="chevron" :size="14" class="chev" />
@@ -163,7 +172,7 @@ function answer(v: boolean) {
       <span class="spin" />{{ $t('Working…') }}
       <button class="btn sm danger" @click="stopAll"><Icon name="stop" :size="14" />{{ $t('Stop') }}</button>
     </div>
-    <aside class="side" :class="{ open }">
+    <aside v-if="!immersive" class="side" :class="{ open }">
       <nav class="nav">
         <template v-for="grp in nav" :key="grp.title">
           <div v-if="grp.title" class="group">{{ $t(grp.title) }}</div>
