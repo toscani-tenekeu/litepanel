@@ -6,6 +6,7 @@ use crate::util::{now, random_password, valid_username};
 use axum::extract::{Path, Query, State};
 use rusqlite::Connection;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 // ---------- packages ----------
 
@@ -69,6 +70,39 @@ pub struct Package {
     pub l: Limits,
     /// Features this package turns off: addon ids and "terminal".
     pub off: Vec<String>,
+    /// Limits declared by addons ([[limits]] in addon.toml), only those above 0.
+    pub addon_limits: BTreeMap<String, i64>,
+}
+
+/// Keeps valid ids with a number above 0: 0 and missing both mean unlimited.
+fn clean_limits(m: &BTreeMap<String, i64>) -> BTreeMap<String, i64> {
+    m.iter().filter(|(k, v)| **v > 0 && crate::addons::valid_limit_id(k)).map(|(k, v)| (k.clone(), *v)).collect()
+}
+
+/// Labels of the limits enabled addons declare, for error messages ("vps" -> "Servers (VPS)").
+pub async fn limit_labels() -> BTreeMap<String, String> {
+    let list = proto::quick(Req::AddonList).await.unwrap_or(Value::Null);
+    let mut out = BTreeMap::new();
+    for a in list.as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        for l in a["limits"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            if let (Some(id), Some(label)) = (l["id"].as_str(), l["label"].as_str()) {
+                out.insert(id.to_string(), label.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// A reseller's package caps each addon limit of the packages it hands out (unlimited caps nothing).
+fn check_addon_limits(own: &Package, theirs: &BTreeMap<String, i64>, labels: &BTreeMap<String, String>) -> Result<(), ApiError> {
+    for (k, mine) in &own.addon_limits {
+        let n = theirs.get(k).copied().unwrap_or(0);
+        if n == 0 || n > *mine {
+            let name = labels.get(k).map(String::as_str).unwrap_or(k);
+            return Err(bad(format!("{name} cannot be above your own limit ({mine})")));
+        }
+    }
+    Ok(())
 }
 
 /// "vps, docker" -> ["vps", "docker"]: trimmed, valid ids only, no repeats.
@@ -121,7 +155,7 @@ fn off_chain(conn: &Connection, user_id: i64, with_own: bool) -> Vec<String> {
 }
 
 const PKG_COLS: &str =
-    "id, owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, off";
+    "id, owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, off, limits";
 
 fn pkg_row(r: &rusqlite::Row) -> rusqlite::Result<Package> {
     Ok(Package {
@@ -141,6 +175,7 @@ fn pkg_row(r: &rusqlite::Row) -> rusqlite::Result<Package> {
             max_users: r.get(12)?,
         },
         off: parse_off(&r.get::<_, String>(13)?),
+        addon_limits: clean_limits(&serde_json::from_str(&r.get::<_, String>(14)?).unwrap_or_default()),
     })
 }
 
@@ -149,7 +184,7 @@ pub fn load_package(conn: &Connection, id: i64) -> rusqlite::Result<Option<Packa
 }
 
 pub(crate) fn pkg_json(p: &Package) -> Value {
-    let mut v = json!({ "id": p.id, "owner_id": p.owner_id, "kind": p.kind, "name": p.name, "off": p.off });
+    let mut v = json!({ "id": p.id, "owner_id": p.owner_id, "kind": p.kind, "name": p.name, "off": p.off, "limits": p.addon_limits });
     for (k, n) in p.l.fields() {
         v[k] = json!(n);
     }
@@ -205,6 +240,9 @@ pub struct PackageBody {
     limits: Limits,
     #[serde(default)]
     off: Vec<String>,
+    /// Addon limits ({"vps": 2}).
+    #[serde(default, rename = "limits")]
+    addon_limits: BTreeMap<String, i64>,
     /// Admin only: make the package for a reseller (it appears in its list).
     #[serde(default)]
     owner_id: Option<i64>,
@@ -214,7 +252,7 @@ fn user_kind() -> String {
     "user".into()
 }
 
-fn check_package(conn: &Connection, auth: &Auth, b: &PackageBody) -> Result<(), ApiError> {
+fn check_package(conn: &Connection, auth: &Auth, b: &PackageBody, labels: &BTreeMap<String, String>) -> Result<(), ApiError> {
     let name = b.name.trim();
     if name.is_empty() || name.len() > 60 {
         return Err(bad("Give the package a name"));
@@ -225,7 +263,7 @@ fn check_package(conn: &Connection, auth: &Auth, b: &PackageBody) -> Result<(), 
     if auth.is_reseller() && b.kind != "user" {
         return Err(forbidden());
     }
-    if b.limits.fields().iter().any(|(_, v)| *v < 0) {
+    if b.limits.fields().iter().any(|(_, v)| *v < 0) || b.addon_limits.values().any(|v| *v < 0) {
         return Err(bad("Limits cannot be negative"));
     }
     if b.limits.cpu_pct > 100 * 1024 {
@@ -242,6 +280,7 @@ fn check_package(conn: &Connection, auth: &Auth, b: &PackageBody) -> Result<(), 
                 return Err(bad(format!("{} cannot be above your own limit ({mine})", label(k))));
             }
         }
+        check_addon_limits(&own, &b.addon_limits, labels)?;
         let given = parse_off(&b.off.join(","));
         if let Some(f) = own.off.iter().find(|f| !given.contains(f)) {
             return Err(bad(format!("Your own package does not include {f}, so this one cannot either")));
@@ -287,6 +326,7 @@ fn reseller_may(conn: &Connection, auth: &Auth, key: &str, what: &str) -> Result
 
 pub async fn create_package(State(app): State<App>, auth: Auth, Json(b): Json<PackageBody>) -> Res {
     auth.require_manager()?;
+    let labels = limit_labels().await;
     let conn = app.db.get();
     reseller_may(&conn, &auth, "reseller_packages", "create packages")?;
     let owner = match (auth.is_admin(), b.owner_id) {
@@ -299,13 +339,13 @@ pub async fn create_package(State(app): State<App>, auth: Auth, Json(b): Json<Pa
         }
         _ => pkg_owner(&auth),
     };
-    check_package(&conn, &auth, &b)?;
+    check_package(&conn, &auth, &b, &labels)?;
     let l = &b.limits;
     let max_users = if b.kind == "reseller" { l.max_users } else { 0 };
     conn.execute(
-        "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at, off)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-        params![owner, b.kind, b.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, max_users, now(), parse_off(&b.off.join(",")).join(",")],
+        "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at, off, limits)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+        params![owner, b.kind, b.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, max_users, now(), parse_off(&b.off.join(",")).join(","), json!(clean_limits(&b.addon_limits)).to_string()],
     )
     .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
     let id = conn.last_insert_rowid();
@@ -317,6 +357,7 @@ pub async fn create_package(State(app): State<App>, auth: Auth, Json(b): Json<Pa
 pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Json(b): Json<PackageBody>) -> Res {
     auth.require_manager()?;
     reseller_may(&app.db.get(), &auth, "reseller_packages", "change packages")?;
+    let labels = limit_labels().await;
     let users: Vec<(String, bool)> = {
         let conn = app.db.get();
         let p = load_package(&conn, id)?.ok_or_else(not_found)?;
@@ -324,11 +365,11 @@ pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i
             return Err(forbidden());
         }
         let b2 = PackageBody { kind: p.kind.clone(), ..b };
-        check_package(&conn, &auth, &b2)?;
+        check_package(&conn, &auth, &b2, &labels)?;
         let l = &b2.limits;
         conn.execute(
-            "UPDATE packages SET name=?1, disk_mb=?2, bandwidth_mb=?3, domains=?4, subdomains=?5, aliases=?6, inodes=?7, cpu_pct=?8, ram_mb=?9, max_users=?10, off=?12 WHERE id=?11",
-            params![b2.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, if p.kind == "reseller" { l.max_users } else { 0 }, id, parse_off(&b2.off.join(",")).join(",")],
+            "UPDATE packages SET name=?1, disk_mb=?2, bandwidth_mb=?3, domains=?4, subdomains=?5, aliases=?6, inodes=?7, cpu_pct=?8, ram_mb=?9, max_users=?10, off=?12, limits=?13 WHERE id=?11",
+            params![b2.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, if p.kind == "reseller" { l.max_users } else { 0 }, id, parse_off(&b2.off.join(",")).join(","), json!(clean_limits(&b2.addon_limits)).to_string()],
         )
         .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
         let mut st = conn.prepare("SELECT username, system_user FROM users WHERE package_id = ?1")?;
@@ -387,8 +428,10 @@ pub async fn apply_limits(db: &Db, username: &str, package_id: Option<i64>) -> R
 
 /// Checks that giving `new_pkg` to one more account (or swapping `old_pkg`
 /// for it) keeps a reseller inside its own package.
-fn check_reseller_room(conn: &Connection, reseller: &User, new_pkg: &Package, old_pkg: Option<i64>, adding: bool) -> Result<(), ApiError> {
+fn check_reseller_room(conn: &Connection, reseller: &User, new_pkg: &Package, old_pkg: Option<i64>, adding: bool, labels: &BTreeMap<String, String>) -> Result<(), ApiError> {
     let own = reseller.package_id.and_then(|p| load_package(conn, p).ok().flatten()).ok_or_else(|| bad("Your account has no package"))?;
+    // Also catches packages made before the admin lowered the reseller's own limits.
+    check_addon_limits(&own, &new_pkg.addon_limits, labels)?;
     if adding && own.l.max_users > 0 {
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE parent_id = ?1", [reseller.id], |r| r.get(0))?;
         if n + 1 > own.l.max_users {
@@ -524,6 +567,7 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
     auth::check_password_strength(&password)?;
     let hash = auth::hash_async(password.clone()).await?;
     let system = b.role == "user";
+    let labels = if auth.is_reseller() { limit_labels().await } else { BTreeMap::new() };
 
     let id = {
         let conn = app.db.get();
@@ -535,7 +579,7 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
                 return Err(bad("This package cannot be used for this account"));
             }
             if auth.is_reseller() {
-                check_reseller_room(&conn, &auth.user, &p, None, true)?;
+                check_reseller_room(&conn, &auth.user, &p, None, true, &labels)?;
             }
             Some(p.id)
         };
@@ -605,6 +649,7 @@ pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Jso
     }
     let mut warning = None;
     if let Some(pid) = b.package_id.filter(|p| Some(*p) != target.package_id) {
+        let labels = if auth.is_reseller() { limit_labels().await } else { BTreeMap::new() };
         {
             let conn = app.db.get();
             let p = load_package(&conn, pid)?.ok_or_else(|| bad("Unknown package"))?;
@@ -612,7 +657,7 @@ pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Jso
                 return Err(bad("This package cannot be used for this account"));
             }
             if auth.is_reseller() {
-                check_reseller_room(&conn, &auth.user, &p, target.package_id, false)?;
+                check_reseller_room(&conn, &auth.user, &p, target.package_id, false, &labels)?;
             }
             conn.execute("UPDATE users SET package_id = ?1 WHERE id = ?2", params![pid, id])?;
         }

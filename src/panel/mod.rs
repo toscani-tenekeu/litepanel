@@ -308,6 +308,7 @@ pub fn router(app: App) -> Router {
         .route("/api/brand/public", get(brand::public_brand))
         .route("/api/policies", get(accounts::get_policies).put(accounts::set_policies))
         .route("/api/packages/features", get(files::package_features))
+        .route("/api/packages/limits", get(files::package_limits))
         .route("/api/packages/{id}", put(accounts::update_package).delete(accounts::delete_package))
         .route("/api/domains", get(domains::list).post(domains::create))
         .route("/api/domains/{id}", delete(domains::remove))

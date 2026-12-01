@@ -960,6 +960,8 @@ export default {
   'Accounts on them': 'Comptes qui les utilisent',
   'No features': 'Aucune fonction',
   'Could not copy': 'Copie impossible',
+  '{0} cannot be above your own limit ({1})': '{0} ne peut pas dépasser votre propre limite ({1})',
+  'Invalid limit {0}': 'Limite invalide {0}',
   'Search…': 'Rechercher…',
   'Search pages, domains, accounts…': 'Rechercher des pages, domaines, comptes…',
   'Pages': 'Pages',

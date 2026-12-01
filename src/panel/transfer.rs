@@ -88,9 +88,9 @@ fn ensure_package(conn: &rusqlite::Connection, p: &Value, owner: Option<i64>) ->
     let n = |k: &str| p[k].as_i64().unwrap_or(0);
     let off: Vec<String> = p["off"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
     conn.execute(
-        "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at, off)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-        params![owner, kind, name, n("disk_mb"), n("bandwidth_mb"), n("domains"), n("subdomains"), n("aliases"), n("inodes"), n("cpu_pct"), n("ram_mb"), n("max_users"), now(), parse_off(&off.join(",")).join(",")],
+        "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at, off, limits)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+        params![owner, kind, name, n("disk_mb"), n("bandwidth_mb"), n("domains"), n("subdomains"), n("aliases"), n("inodes"), n("cpu_pct"), n("ram_mb"), n("max_users"), now(), parse_off(&off.join(",")).join(","), if p["limits"].is_object() { p["limits"].to_string() } else { "{}".into() }],
     )
     .map_err(|e| e.to_string())?;
     Ok(Some(conn.last_insert_rowid()))
