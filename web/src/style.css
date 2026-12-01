@@ -516,8 +516,26 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .term .xterm { height: 100%; padding: 0.25rem; }
 .term .xterm-viewport { border-radius: var(--r); }
 
-.domain-pick { width: auto; max-width: 16rem; height: 2.25rem; margin-right: 0.5rem; border-radius: 99px; }
-@media (max-width: 671px) { .domain-pick { max-width: 9rem; } }
 .domain-hub h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 0.75rem; }
 .domain-hub .card > p { margin: 0 0 1rem; }
 .rollback-pick { width: auto; }
+
+/* logo at the bottom of the sidebar */
+.side-brand {
+  display: flex; align-items: center; justify-content: center; gap: 10px; padding: 1rem 0 1.25rem; margin-top: auto; flex-shrink: 0;
+  color: #fff; font-weight: 600; font-size: 1rem; white-space: nowrap; border-top: 1px solid color-mix(in srgb, var(--side-line) 60%, transparent);
+}
+.side-brand:hover { text-decoration: none; background: var(--side-hover); }
+.shell.auto .side:not(:hover) .side-brand span { display: none; }
+/* domain switcher in the header */
+.domain-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 2.25rem; padding: 0 0.875rem; margin-right: 0.5rem; max-width: 18rem;
+  border: 0; border-radius: 99px; background: transparent; color: var(--text); font: inherit; font-size: 0.875rem; cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+.domain-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.domain-btn:hover, .domain-btn[aria-expanded='true'] { background: var(--layer-hover); }
+.domain-btn .chev { transform: rotate(90deg); color: var(--muted); }
+.domain-menu { right: auto; left: 0; max-height: 60vh; overflow-y: auto; transform-origin: top left; }
+.domain-menu a.on { background: var(--layer-hover); font-weight: 600; }
+@media (max-width: 671px) { .domain-btn { max-width: 10rem; } }

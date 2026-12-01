@@ -122,6 +122,7 @@ function cut(mode: 'copy' | 'move', names: string[]) {
 async function paste() {
   const c = clip.value
   if (!c) return
+  if (c.mode === 'move' && !(await confirmAction('Move here', `Move ${c.paths.length} item(s) into this folder? Links and apps that use the old place stop working.`, 'Move'))) return
   busy.value = c.mode === 'copy' ? 'Copying…' : 'Moving…'
   const okd = await attempt(() => post(c.mode === 'copy' ? '/files/copy' : '/files/move', { paths: c.paths, dest: path.value }), c.mode === 'copy' ? 'Copied here' : 'Moved here')
   busy.value = ''
@@ -149,6 +150,7 @@ async function compress() {
 }
 
 async function extract(it: any) {
+  if (!(await confirmAction('Extract', `Extract ${it.name} into a new folder next to it? It uses disk space.`, 'Extract'))) return
   busy.value = 'Extracting…'
   try {
     const r = await post('/files/extract', { path: join(it.name) })
@@ -171,6 +173,7 @@ function flip(b: number) {
 async function savePerms() {
   const p = perms.value
   if (!p || !/^[0-7]{3,4}$/.test(p.mode)) return toast('Use three digits from 0 to 7, like 644', 'error')
+  if (/[2367]$/.test(p.mode) && !(await confirmAction('Permissions', `With ${p.mode} anyone on the server can change ${p.name}. Use 644 for files or 755 for folders unless you really need this.`, 'Use anyway'))) return
   if (await attempt(() => post('/files/chmod', { path: join(p.name), mode: p.mode }), 'Permissions saved')) {
     perms.value = null
     load()

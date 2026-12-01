@@ -21,7 +21,7 @@ const rows = computed(() =>
 const failed = computed(() => list.value.filter((s) => s.active === 'failed').length)
 
 async function act(s: any, action: string) {
-  if ((action === 'stop' || action === 'disable') && !(await confirmAction(`${action[0].toUpperCase() + action.slice(1)} service`, `${action} ${s.unit}?`, action[0].toUpperCase() + action.slice(1)))) return
+  if (!(await confirmAction(`${action[0].toUpperCase() + action.slice(1)} service`, `${action} ${s.unit}?`, action[0].toUpperCase() + action.slice(1)))) return
   busy.value = s.unit + action
   await attempt(() => post(`/services/${encodeURIComponent(s.unit)}/${action}`), `${s.unit}: ${action} done`)
   busy.value = ''

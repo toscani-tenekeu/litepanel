@@ -53,6 +53,7 @@ async function remove() {
 }
 
 async function loginAs() {
+  if (!(await confirmAction('Log in as', `Open ${a.value.username}'s panel? You act as this account (it is recorded in Activity) until you go back.`, 'Log in as'))) return
   if (await attempt(() => post(`/accounts/${id}/login-as`))) {
     await loadSession()
     router.push('/')

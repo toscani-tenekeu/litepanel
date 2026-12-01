@@ -25,6 +25,7 @@ async function loadLists() {
 onMounted(loadLists)
 
 async function changePw() {
+  if (!(await confirmAction('Change password', 'Change your password? You stay signed in here; every other session is signed out.', 'Change'))) return
   if (pw.value !== pw2.value) return attempt(() => Promise.reject(new Error('The new passwords do not match')))
   if (await attempt(() => post('/me/password', { current: cur.value, new: pw.value }), 'Password changed. Other sessions were signed out.')) {
     cur.value = pw.value = pw2.value = ''
@@ -42,6 +43,7 @@ async function enableTotp() {
   }
 }
 async function disableTotp() {
+  if (!(await confirmAction('Turn off 2FA', 'Turn off two-factor sign-in? Your account is then protected by its password only.', 'Turn off'))) return
   if (await attempt(() => post('/me/totp/disable', { password: offPw.value }), '2FA is off')) {
     offPw.value = ''
     loadSession()
@@ -49,6 +51,7 @@ async function disableTotp() {
 }
 
 async function revoke(s: any) {
+  if (!(await confirmAction('Sign out this session', `Sign out ${s.user_agent || 'this device'} (${s.ip})? It has to sign in again.`, 'Sign out'))) return
   if (await attempt(() => del(`/me/sessions/${s.id}`), 'Session signed out')) loadLists()
 }
 

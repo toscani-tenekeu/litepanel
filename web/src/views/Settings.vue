@@ -18,7 +18,10 @@ async function load() {
 }
 onMounted(load)
 
-const saveHost = () => attempt(() => put('/settings', { hostname: hostname.value }), 'Hostname changed')
+async function saveHost() {
+  if (!(await confirmAction('Change hostname', `Rename this server to ${hostname.value}? Mail, the DNS addon's name server and webmail follow the new name; it must point to this server, or mail from here may be refused.`, 'Rename'))) return
+  attempt(() => put('/settings', { hostname: hostname.value }), 'Hostname changed')
+}
 
 async function savePort() {
   if (!(await confirmAction('Change panel port', `The panel restarts on port ${port.value}. Make sure this port is reachable before you continue.`, 'Change port'))) return
@@ -35,6 +38,7 @@ async function follow(id: number) {
 }
 
 async function enableTls() {
+  if (!(await confirmAction('Turn on HTTPS', `Get a Let's Encrypt certificate for ${domain.value}? It must point to this server and port 80 must be open. The panel then restarts on HTTPS.`, 'Turn on'))) return
   let r: any
   if (await attempt(async () => (r = await post('/settings/tls', { domain: domain.value, email: email.value })))) follow(r.task)
 }

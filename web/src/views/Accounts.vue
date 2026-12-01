@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
-import { session, get, post, attempt, loadSession, date } from '../api'
+import { session, get, post, attempt, loadSession, date, confirmAction } from '../api'
 
 const router = useRouter()
 const isAdmin = computed(() => session.user?.role === 'admin')
@@ -45,6 +45,7 @@ async function create() {
 }
 
 async function loginAs(a: any) {
+  if (!(await confirmAction('Log in as', `Open ${a.username}'s panel? You act as this account (it is recorded in Activity) until you go back.`, 'Log in as'))) return
   if (await attempt(() => post(`/accounts/${a.id}/login-as`))) {
     await loadSession()
     router.push('/')

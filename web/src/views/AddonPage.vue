@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
@@ -60,7 +61,7 @@ async function runAction(row: any, a: any) {
     form.value = { title: a.label, fields: a.fields, values: defaults(a.fields), submit: (v) => post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: v }) }
     return
   }
-  if (a.confirm && !(await confirmAction(a.label, a.confirm, a.label))) return
+  if (!READONLY.test(a.id) && !(await confirmAction(a.label, a.confirm || t('{0} for {1}?', [t(a.label), r.label || r.name || r.id]), a.label))) return
   let r: any
   if (await attempt(async () => (r = await post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: {} })))) {
     if (r.message) message.value = r.message
@@ -90,6 +91,8 @@ async function remove(row: any) {
     load()
   }
 }
+// Actions that only show something run without asking; every other one asks first.
+const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
 </script>
 
 <template>
