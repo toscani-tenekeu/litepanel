@@ -752,9 +752,11 @@ button.is-busy > .busy-spin { width: 14px; height: 14px; flex-shrink: 0; }
 .crumbs { display: flex; align-items: center; gap: 6px; margin-left: 10px; padding-left: 14px; border-left: 1px solid var(--border); font-size: 0.875rem; color: var(--muted); }
 .crumbs a { color: var(--muted); }
 .crumbs span { color: var(--text); font-weight: 500; }
-.crumbs .crumb-sep { color: var(--muted); font-weight: 400; opacity: 0.6; }
+.crumbs .crumb-sep { color: var(--muted); opacity: 0.7; flex-shrink: 0; }
 .head-tasks { position: relative; width: auto; padding: 0 8px; gap: 6px; display: inline-flex; align-items: center; }
 .head-tasks .nav-count { margin: 0; background: var(--brand); color: var(--on-brand, #fff); }
 .shell.immersive .task-panel { left: auto; right: 1rem; bottom: auto; top: calc(var(--head) + var(--banner) + 0.5rem); }
 @media (max-width: 700px) { .shell.immersive .content { padding-left: 1rem; padding-right: 1rem; } .crumbs { display: none; } }
 .rail-id .rail-avatar.os { background: #fff; border: 1px solid var(--border); }
+.ext-link { display: inline-flex; align-items: center; gap: 6px; }
+.copy-btn { margin-left: 4px; vertical-align: middle; }

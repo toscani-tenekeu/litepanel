@@ -8,7 +8,7 @@ import BrandIcon from '../components/BrandIcon.vue'
 import { lookFor } from '../look'
 import { logoFor } from '../logos'
 import Modal from '../components/Modal.vue'
-import { session, get, post, del, attempt, confirmAction, loadSession } from '../api'
+import { session, get, post, del, attempt, confirmAction, loadSession, toast } from '../api'
 
 // A page an addon offers to hosting accounts, drawn from its manifest:
 // a table, a create form and row actions.
@@ -60,12 +60,23 @@ async function openCreate() {
   form.value = { title: p.create_label || 'New', fields: p.fields, values: defaults(p.fields), submit: (v) => post(`/pages/${addon}/${res}`, { inputs: v }) }
 }
 
+// Web addresses open in a new tab; a page may lift one up as its main button.
+const isUrl = (v: any) => typeof v === 'string' && /^https?:\/\/\S+$/.test(v)
+const openUrl = computed(() => {
+  const k = page.value?.open?.key
+  const v = k && rows.value?.[0]?.[k]
+  return isUrl(v) ? v : ''
+})
+async function copy(text: string) {
+  try { await navigator.clipboard.writeText(text); toast('Copied') } catch { toast('Could not copy', 'error') }
+}
+
 async function runAction(row: any, a: any) {
   if (a.fields?.length) {
     form.value = { title: a.label, fields: a.fields, values: defaults(a.fields), submit: (v) => post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: v }) }
     return
   }
-  if (!READONLY.test(a.id) && !(await confirmAction(a.label, a.confirm || t('{0} for {1}?', [t(a.label), r.label || r.name || r.id]), a.label))) return
+  if (!READONLY.test(a.id) && !(await confirmAction(a.label, a.confirm || t('{0} for {1}?', [t(a.label), row.label || row.name || row.id]), a.label))) return
   let r: any
   if (await attempt(async () => (r = await post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: {} })))) {
     if (r.message) message.value = r.message
@@ -109,6 +120,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
       </div>
       <div class="row">
         <button class="btn ghost icon" :title="$t('Refresh')" @click="load"><Icon name="refresh" /></button>
+        <a v-if="openUrl" :href="openUrl" target="_blank" rel="noopener" class="btn primary"><Icon name="external" />{{ $t(page.open.label) }}</a>
         <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ $t(page.create_label || 'New') }}</button>
       </div>
     </div>
@@ -125,7 +137,9 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
             <tr v-for="r in rows" :key="r.id">
               <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
                 <span v-if="c.logo && logoFor(String(r[c.key] || '').split(' ')[0])" class="row" style="gap: 8px; flex-wrap: nowrap"><BrandIcon :name="String(r[c.key]).split(' ')[0]" :size="18" /><b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] }}</template></span>
+                <a v-else-if="isUrl(r[c.key])" :href="r[c.key]" target="_blank" rel="noopener" class="ext-link">{{ r[c.key] }}<Icon name="external" :size="14" /></a>
                 <b v-else-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
+                <button v-if="c.copy && r[c.key]" class="btn sm icon ghost copy-btn" :title="$t('Copy')" @click="copy(String(r[c.key]))"><Icon name="copy" :size="14" /></button>
               </td>
               <td class="actions">
                 <router-link v-if="page.addon === 'vps'" class="btn sm primary" :to="`/terminal?target=vps:${r.id}`"><Icon name="terminal" :size="15" />{{ $t('Console') }}</router-link>
