@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import FileIcon from '../components/files/FileIcon.vue'
 import ContextMenu, { type MenuItem } from '../components/files/ContextMenu.vue'
-import { KINDS, kindOf, isText, isArchive } from '../components/files/kinds'
+import { KINDS, kindOf, isText, isArchive, archiveTool, isMedia } from '../components/files/kinds'
+// Tools from addons, loaded only when used.
+const CodeEditor = defineAsyncComponent(() => import('../components/files/CodeEditor.vue'))
+const MediaViewer = defineAsyncComponent(() => import('../components/files/MediaViewer.vue'))
+const ArchiveBrowser = defineAsyncComponent(() => import('../components/files/ArchiveBrowser.vue'))
 import { session, get, post, put, attempt, confirmAction, toast, bytes, date } from '../api'
 import { t } from '../i18n'
 
@@ -38,6 +42,18 @@ const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
 const editingPath = ref(false)
 const pathText = ref('')
 const touch = window.matchMedia?.('(pointer: coarse)').matches
+
+// File tools this account has (from installed addons it is allowed to use).
+const tools = computed<string[]>(() => session.file_tools || [])
+const has = (t: string) => tools.value.includes(t)
+const canArchive = (name: string) => {
+  const t = archiveTool(name)
+  return !!t && has(t)
+}
+const formats = computed(() => [...(has('zip') ? ['zip'] : []), ...(has('tar') ? ['tar.gz', 'tar.xz'] : []), ...(has('7z') ? ['7z'] : [])])
+const viewing = ref<{ names: string[]; start: string } | null>(null)
+const browsing = ref<string | null>(null)
+const thumb = (it: any) => view.value === 'grid' && has('media') && kindOf(it.name) === 'image' && (it.size || 0) < 8 * 1024 * 1024 && (it.size || 0) > 0
 
 // ---- layout and sorting, remembered in this browser ----
 type View = 'grid' | 'list' | 'compact'
@@ -170,8 +186,13 @@ const selSize = computed(() => selected.value.reduce((n, i) => n + (i.dir ? 0 : 
 // ---- open ----
 function open(it: any) {
   if (it.dir) return go(join(it.name))
+  if (isMedia(it.name) && has('media')) return showMedia(it)
+  if (canArchive(it.name)) return (browsing.value = join(it.name))
   if (isText(it.name)) return edit(it)
   download(it)
+}
+function showMedia(it: any) {
+  viewing.value = { names: shown.value.filter((i) => !i.dir && isMedia(i.name)).map((i) => i.name), start: it.name }
 }
 async function edit(it: any) {
   try {
@@ -263,7 +284,8 @@ async function paste(into = path.value) {
 function startZip(names = [...sel.value]) {
   if (!names.length) return
   const base = names.length === 1 ? names[0].replace(/\.[^.]+$/, '') || names[0] : 'archive'
-  zipping.value = { names, name: base, format: 'zip' }
+  if (!formats.value.length) return
+  zipping.value = { names, name: base, format: formats.value[0] }
 }
 async function compress() {
   const z = zipping.value
@@ -408,20 +430,26 @@ function itemMenu(e: MouseEvent, it: any) {
     ? [
         { label: 'Copy', icon: 'copy', keys: 'Ctrl+C', run: () => cut('copy') },
         { label: 'Cut', icon: 'cut', keys: 'Ctrl+X', run: () => cut('move') },
-        { label: 'Compress…', icon: 'archive', run: () => startZip() },
+        ...(formats.value.length ? [{ label: 'Compress…', icon: 'archive', run: () => startZip() }] : []),
         { sep: true },
         { label: 'Delete', icon: 'trash', keys: 'Del', danger: true, run: () => remove([...sel.value]) },
       ]
     : [
-        { label: it.dir ? 'Open' : isText(it.name) ? 'Edit' : 'Download', icon: it.dir ? 'folder' : isText(it.name) ? 'edit' : 'download', keys: 'Enter', run: () => open(it) },
-        ...(!it.dir && isText(it.name) ? [{ label: 'Download', icon: 'download', run: () => download(it) }] : []),
+        ...(it.dir
+          ? [{ label: 'Open', icon: 'folder', keys: 'Enter', run: () => open(it) }]
+          : [
+              ...(isMedia(it.name) && has('media') ? [{ label: 'Preview', icon: 'play', keys: 'Enter', run: () => showMedia(it) }] : []),
+              ...(canArchive(it.name) ? [{ label: 'Browse contents', icon: 'archive', keys: 'Enter', run: () => (browsing.value = join(it.name)) }] : []),
+              ...(isText(it.name) ? [{ label: has('code') ? 'Open in the code editor' : 'Edit', icon: 'edit', run: () => edit(it) }] : []),
+              { label: 'Download', icon: 'download', run: () => download(it) },
+            ]),
         ...(it.dir && clip.value ? [{ label: 'Paste into this folder', icon: 'paste', run: () => paste(join(it.name)) }] : []),
-        ...(!it.dir && isArchive(it.name) ? [{ label: 'Extract here', icon: 'unarchive', run: () => extract(it) }] : []),
+        ...(!it.dir && canArchive(it.name) ? [{ label: 'Extract here', icon: 'unarchive', run: () => extract(it) }] : []),
         { sep: true },
         { label: 'Copy', icon: 'copy', keys: 'Ctrl+C', run: () => cut('copy') },
         { label: 'Cut', icon: 'cut', keys: 'Ctrl+X', run: () => cut('move') },
         { label: 'Rename', icon: 'edit', keys: 'F2', run: () => startRename(it.name) },
-        { label: 'Compress…', icon: 'archive', run: () => startZip([it.name]) },
+        ...(formats.value.length ? [{ label: 'Compress…', icon: 'archive', run: () => startZip([it.name]) }] : []),
         { label: 'Permissions…', icon: 'key', run: () => (perms.value = { name: it.name, mode: (it.mode || '644').padStart(3, '0') }) },
         { label: 'Properties', icon: 'list', run: () => (props_.value = it) },
         { sep: true },
@@ -472,7 +500,7 @@ function moveSel(step: number, extend: boolean) {
   nextTick(() => pane.value?.querySelector('.fx-item.on:last-of-type, .fx-item.on')?.scrollIntoView({ block: 'nearest' }))
 }
 function onKey(e: KeyboardEvent) {
-  if (renaming.value || creating.value || editingPath.value || menu.value) return
+  if (renaming.value || creating.value || editingPath.value || menu.value || viewing.value || browsing.value || editing.value) return
   if ((e.target as HTMLElement).closest('input, textarea, select')) return
   const ctrl = e.ctrlKey || e.metaKey
   const one = selected.value.length === 1 ? selected.value[0] : null
@@ -655,7 +683,8 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
             @dragleave="dragOver = ''"
             @drop.prevent.stop="dropOn($event, it)"
           >
-            <FileIcon :name="it.name" :dir="it.dir" :link="it.link" :site="it.dir && isSiteFolder(it.name)" :open="dragOver === it.name" :size="iconSize" />
+            <span v-if="thumb(it)" class="fx-thumb"><img :src="`/api/files/raw?path=${encodeURIComponent(join(it.name))}`" loading="lazy" alt="" draggable="false" /></span>
+            <FileIcon v-else :name="it.name" :dir="it.dir" :link="it.link" :site="it.dir && isSiteFolder(it.name)" :open="dragOver === it.name" :size="iconSize" />
             <input v-if="renaming?.from === it.name" v-model="renaming.value" class="fx-rename" @click.stop @dblclick.stop @keydown.enter.prevent="submitRename" @keydown.esc="renaming = null" @blur="submitRename" />
             <span v-else class="fx-name">{{ it.name }}</span>
           </div>
@@ -681,6 +710,8 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
     </div>
   </div>
 
+  <MediaViewer v-if="viewing" :dir="path" :names="viewing.names" :start="viewing.start" @close="viewing = null" @download="(n: string) => download({ name: n })" />
+  <ArchiveBrowser v-if="browsing" :path="browsing" @close="browsing = null" @done="browsing = null; load()" />
   <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
 
   <Modal v-if="zipping" :title="$t('Compress')" @close="zipping = null">
@@ -688,7 +719,7 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
       <p class="muted" style="margin: 0">{{ $t('{0} item(s) into one archive, in this folder.', [zipping.names.length]) }}</p>
       <label class="field"><span>{{ $t('Archive name') }}</span>
         <div class="row" style="flex-wrap: nowrap"><input v-model="zipping.name" autofocus required maxlength="200" />
-          <select v-model="zipping.format" style="width: 8rem"><option value="zip">.zip</option><option value="tar.gz">.tar.gz</option></select></div>
+          <select v-model="zipping.format" style="width: 8rem"><option v-for="f in formats" :key="f" :value="f">.{{ f }}</option></select></div>
       </label>
     </form>
     <template #foot>
@@ -736,7 +767,8 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
   </Modal>
 
   <Modal v-if="editing" :title="editing.path" wide @close="editing = null">
-    <textarea v-model="editing.content" class="editor" spellcheck="false" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
+    <CodeEditor v-if="has('code')" v-model="editing.content" :name="editing.path" @save="save" />
+    <textarea v-else v-model="editing.content" class="editor" spellcheck="false" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
     <template #foot>
       <span class="muted small grow">{{ $t('Ctrl+S saves') }}</span>
       <button class="btn" @click="editing = null">{{ $t('Close') }}</button>

@@ -350,6 +350,8 @@ pub fn router(app: App) -> Router {
         .route("/api/files/move", post(files::move_to))
         .route("/api/files/compress", post(files::compress))
         .route("/api/files/extract", post(files::extract))
+        .route("/api/files/archive", get(files::archive_list))
+        .route("/api/files/raw", get(files::raw))
         .route("/api/files/search", get(files::search))
         .route("/api/files/upload", post(files::upload))
         .route("/api/files/download", get(files::download))

@@ -18,8 +18,6 @@ depends:
   - curl
   - tar
   - nftables
-  - zip
-  - unzip
   - quota
 contents:
   - src: ./rel/litepanel-x86_64-linux
