@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import FeaturePicker from '../components/FeaturePicker.vue'
 import { session, get, post, put, del, attempt, confirmAction, toast, mb, limit } from '../api'
 import { lang } from '../i18n'
 
@@ -10,7 +11,7 @@ const list = ref<any[]>([])
 const edit = ref<any>(null)
 const busy = ref(false)
 
-const blank = () => ({ id: 0, name: '', kind: 'user', disk_mb: 1024, bandwidth_mb: 10240, domains: 1, subdomains: 5, aliases: 5, inodes: 0, cpu_pct: 100, ram_mb: 1024, max_users: 0, off: ['vps', 'docker'] })
+const blank = () => ({ id: 0, name: '', kind: 'user', disk_mb: 1024, bandwidth_mb: 10240, domains: 1, subdomains: 5, aliases: 5, inodes: 0, cpu_pct: 100, ram_mb: 1024, max_users: 0, off: ['vps', 'docker'], owner_id: null as number | null })
 const fields = [
   ['disk_mb', 'Disk (MB)'], ['bandwidth_mb', 'Bandwidth per month (MB)'], ['domains', 'Domains'], ['subdomains', 'Subdomains'],
   ['aliases', 'Domain aliases'], ['inodes', 'Files (inodes)'], ['cpu_pct', 'CPU (% of one core)'], ['ram_mb', 'Memory (MB)'],
@@ -20,14 +21,13 @@ const features = ref<any[]>([])
 async function load() {
   list.value = await get('/packages')
   features.value = await get('/packages/features').catch(() => [])
+  if (isAdmin.value) resellers.value = (await get('/accounts').catch(() => [])).filter((a: any) => a.role === 'reseller')
 }
 // Features a reseller's own package leaves out stay out of the packages it sells.
-const ownOff = computed<string[]>(() => (session.user?.role === 'reseller' ? session.package?.off || [] : []))
-function toggle(id: string, on: boolean) {
-  const off = new Set<string>(edit.value.off || [])
-  on ? off.delete(id) : off.add(id)
-  edit.value.off = [...off]
-}
+const ownOff = computed<string[]>(() => (session.user?.role === 'reseller' ? session.features_off || [] : []))
+// The admin can make packages for a reseller; a reseller may be barred from making its own.
+const resellers = ref<any[]>([])
+const canEdit = computed(() => session.user?.role !== 'reseller' || session.policies?.reseller_packages !== false)
 function openEdit(p: any) {
   edit.value = { ...p, off: [...(p.off || [])] }
 }
@@ -53,8 +53,8 @@ async function remove(p: any) {
 
 <template>
   <div class="page-head">
-    <div><h1>{{ $t('Packages') }}</h1><p>{{ $t('Limits you give to accounts. 0 means unlimited.') }}</p></div>
-    <button class="btn primary" @click="edit = blank()"><Icon name="plus" />{{ $t('New package') }}</button>
+    <div><h1>{{ $t('Packages') }}</h1><p>{{ canEdit ? $t('Limits you give to accounts. 0 means unlimited.') : $t('The server admin makes your packages. You choose one for each new account.') }}</p></div>
+    <button v-if="canEdit" class="btn primary" @click="edit = blank()"><Icon name="plus" />{{ $t('New package') }}</button>
   </div>
 
   <div class="card flush">
@@ -73,8 +73,10 @@ async function remove(p: any) {
             <td>{{ p.users }}<span v-if="p.kind === 'reseller'" class="muted small"> {{ $t('· up to {0} each', [limit(p.max_users)]) }}</span></td>
             <td v-if="isAdmin">{{ p.owner || $t('admin') }}</td>
             <td class="actions">
+              <template v-if="canEdit">
               <button class="btn sm icon ghost" :title="$t('Edit')" @click="openEdit(p)"><Icon name="edit" :size="16" /></button>
               <button class="btn sm icon ghost danger" :title="$t('Delete')" @click="remove(p)"><Icon name="trash" :size="16" /></button>
+              </template>
             </td>
           </tr>
         </tbody>
@@ -90,18 +92,20 @@ async function remove(p: any) {
         <select v-model="edit.kind"><option value="user">{{ $t('User package') }}</option><option value="reseller">{{ $t('Reseller package') }}</option></select>
         <small v-if="edit.kind === 'reseller'">{{ $t('For resellers, disk, bandwidth and domains are totals they can share among their accounts.') }}</small>
       </label>
+      <label v-if="isAdmin && !edit.id && edit.kind === 'user' && resellers.length" class="field"><span>{{ $t('For') }}</span>
+        <select v-model="edit.owner_id">
+          <option :value="null">{{ $t('My own accounts') }}</option>
+          <option v-for="r in resellers" :key="r.id" :value="r.id">{{ $t('Reseller {0}', [r.username]) }}</option>
+        </select>
+        <small>{{ $t('A package made for a reseller shows in its list, so it can use it for its accounts.') }}</small>
+      </label>
       <div class="form cols">
         <label v-for="[k, label] in fields" :key="k" class="field"><span>{{ $t(label) }}</span><input v-model.number="edit[k]" type="number" min="0" /></label>
         <label v-if="edit.kind === 'reseller'" class="field"><span>{{ $t('Max accounts') }}</span><input v-model.number="edit.max_users" type="number" min="0" /></label>
       </div>
       <div v-if="features.length" class="field">
         <span>{{ $t('Features') }}</span>
-        <div class="checks">
-          <label v-for="f in features" :key="f.id" class="check" :title="ownOff.includes(f.id) ? $t('Not in your own package') : ''">
-            <input type="checkbox" :checked="!edit.off?.includes(f.id)" :disabled="ownOff.includes(f.id)" @change="toggle(f.id, ($event.target as HTMLInputElement).checked)" />
-            {{ f.translations?.[lang]?.[f.name] || $t(f.name) }}
-          </label>
-        </div>
+        <FeaturePicker v-model="edit.off" :features="features" :locked="ownOff" />
         <small>{{ $t('Accounts on this package see only what is ticked. VPS and Docker use real server resources, so give them only to packages meant for it.') }}</small>
       </div>
     </form>

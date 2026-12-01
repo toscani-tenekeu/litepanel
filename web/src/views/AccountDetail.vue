@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
+import FeaturePicker from '../components/FeaturePicker.vue'
 import { session, get, post, patch, del, attempt, confirmAction, loadSession, toast, date, mb, limit } from '../api'
 
 const route = useRoute()
@@ -13,9 +14,14 @@ const email = ref('')
 const password = ref('')
 const pkg = ref<number | null>(null)
 const domains = ref<any[]>([])
+const features = ref<any[]>([])
+const off = ref<string[]>([])
+const canLoginAs = computed(() => session.user?.role !== 'reseller' || session.policies?.reseller_login_as !== false)
 
 async function load() {
-  const [acc, pk, ds] = await Promise.all([get(`/accounts/${id}`), get('/packages'), get('/domains')])
+  const [acc, pk, ds, fe] = await Promise.all([get(`/accounts/${id}`), get('/packages'), get('/domains'), get('/packages/features').catch(() => [])])
+  features.value = fe
+  off.value = [...(acc.off || [])]
   a.value = acc
   packages.value = pk
   domains.value = ds.filter((d: any) => d.user_id === id)
@@ -34,6 +40,7 @@ async function save() {
   const body: any = { email: email.value }
   if (password.value) body.password = password.value
   if (pkg.value !== a.value.package_id) body.package_id = pkg.value
+  if (a.value.role === 'user') body.off = off.value
   if (await attempt(async () => (r = await patch(`/accounts/${id}`, body)), 'Saved')) {
     if (r.warning) toast(r.warning, 'error')
     password.value = ''
@@ -71,7 +78,7 @@ async function loginAs() {
         <p>{{ $t('Created {0}', [date(a.created_at)]) }}<template v-if="a.parent">{{ ' ' + $t('by {0}', [a.parent]) }}</template><template v-if="a.system_user">{{ ' ' + $t('· Linux user {0}, home /home/{1}', [a.username, a.username]) }}</template></p>
       </div>
       <div class="row" v-if="a.id !== session.user?.id">
-        <button class="btn" @click="loginAs"><Icon name="login" />{{ $t('Log in as') }}</button>
+        <button v-if="canLoginAs" class="btn" @click="loginAs"><Icon name="login" />{{ $t('Log in as') }}</button>
         <button class="btn" @click="toggle">{{ a.status === 'active' ? $t('Suspend') : $t('Unsuspend') }}</button>
         <button class="btn danger" @click="remove"><Icon name="trash" />{{ $t('Delete') }}</button>
       </div>
@@ -84,6 +91,11 @@ async function loginAs() {
         <label v-if="a.role !== 'admin'" class="field"><span>{{ $t('Package') }}</span>
           <select v-model="pkg"><option v-for="p in choices" :key="p.id" :value="p.id">{{ p.name }}</option></select>
         </label>
+        <div v-if="a.role === 'user' && features.length" class="field">
+          <span>{{ $t('Features') }}</span>
+          <FeaturePicker v-model="off" :features="features" :locked="a.off_above" />
+          <small>{{ $t('Greyed out: not in its package or above. Untick to take a feature away from this account only.') }}</small>
+        </div>
         <label class="field"><span>{{ $t('New password') }}</span><input v-model="password" type="password" autocomplete="new-password" minlength="10" :placeholder="$t('Leave empty to keep')" />
           <small>{{ $t('Setting a password signs the account out everywhere.') }}</small></label>
         <div><button class="btn primary">{{ $t('Save') }}</button></div>

@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, onMounted } from 'vue'
+import { brand, applyBrand } from '../brand'
 import { useRouter } from 'vue-router'
 import Logo from '../components/Logo.vue'
 import Icon from '../components/Icon.vue'
 import { isDark, toggleTheme } from '../theme'
-import { post, loadSession } from '../api'
+import { get, post, loadSession } from '../api'
+// The server's branding (set by the admin) on the sign-in page.
+onMounted(() => get('/brand/public').then(applyBrand).catch(() => {}))
 import { languages, lang, setLanguage, type Lang } from '../i18n'
 
 const router = useRouter()
@@ -40,19 +43,19 @@ async function submit() {
 <template>
   <div class="login">
     <section class="login-brand" aria-hidden="true">
-      <div class="brand"><span class="mark"><Logo :size="32" /></span>{{ $t('litePanel') }}</div>
+      <div class="brand"><span class="mark"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="32" /></span>{{ brand.name || $t('litePanel') }}</div>
       <div>
         <h1>{{ $t('Your server, light and fast.') }}</h1>
         <p>{{ $t('Accounts, websites, mail and DNS from one small panel. Everything else is an addon.') }}</p>
       </div>
-      <div class="small" style="color: #a6c8ff">litePanel</div>
+      <div class="small" style="color: var(--side-muted)">{{ brand.name ? $t('Powered by litePanel') : 'litePanel' }}</div>
     </section>
     <div class="login-side">
       <form class="login-card form" @submit.prevent="submit">
-        <div class="brand"><Logo />{{ $t('litePanel') }}</div>
+        <div class="brand"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else />{{ brand.name || $t('litePanel') }}</div>
         <div>
           <h2>{{ $t('Sign in') }}</h2>
-          <p class="muted" style="margin: 0">{{ $t('Use your litePanel account.') }}</p>
+          <p class="muted" style="margin: 0">{{ $t('Use your account.') }}</p>
         </div>
         <template v-if="!needCode">
           <label class="field"><span>{{ $t('Username') }}</span><input v-model="username" autocomplete="username" autofocus required /></label>

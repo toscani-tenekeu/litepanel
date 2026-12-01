@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import FeaturePicker from '../components/FeaturePicker.vue'
 import { session, get, post, attempt, loadSession, date, confirmAction } from '../api'
 
 const router = useRouter()
@@ -14,10 +15,14 @@ const q = ref('')
 const show = ref(false)
 const created = ref<{ username: string; password: string; warning?: string } | null>(null)
 const busy = ref(false)
-const form = ref({ username: '', email: '', password: '', role: 'user', package_id: null as number | null })
+const form = ref({ username: '', email: '', password: '', role: 'user', package_id: null as number | null, off: [] as string[] })
+const features = ref<any[]>([])
+// Off for the new account whatever is ticked: its package's, and the creator's own.
+const locked = computed(() => [...(packages.value.find((p) => p.id === form.value.package_id)?.off || []), ...(session.features_off || [])])
+const canLoginAs = computed(() => session.user?.role !== 'reseller' || session.policies?.reseller_login_as !== false)
 
 async function load() {
-  ;[list.value, packages.value] = await Promise.all([get('/accounts'), get('/packages')])
+  ;[list.value, packages.value, features.value] = await Promise.all([get('/accounts'), get('/packages'), get('/packages/features').catch(() => [])])
 }
 onMounted(load)
 
@@ -27,7 +32,7 @@ const rows = computed(() =>
 const choices = computed(() => packages.value.filter((p) => p.kind === form.value.role && (isAdmin.value ? p.owner_id == null : true)))
 
 function open() {
-  form.value = { username: '', email: '', password: '', role: 'user', package_id: null }
+  form.value = { username: '', email: '', password: '', role: 'user', package_id: null, off: [] }
   show.value = true
 }
 
@@ -85,7 +90,7 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
             <td><span class="badge" :class="a.status === 'active' ? 'ok' : 'warn'">{{ $t(a.status) }}</span></td>
             <td class="muted small">{{ date(a.created_at) }}</td>
             <td class="actions">
-              <button v-if="a.id !== session.user?.id" class="btn sm" @click="loginAs(a)" :title="$t('Log in as this account')"><Icon name="login" :size="15" />{{ $t('Log in as') }}</button>
+              <button v-if="a.id !== session.user?.id && canLoginAs" class="btn sm" @click="loginAs(a)" :title="$t('Log in as this account')"><Icon name="login" :size="15" />{{ $t('Log in as') }}</button>
             </td>
           </tr>
         </tbody>
@@ -115,6 +120,11 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
         </select>
         <small v-if="!choices.length">{{ $t('No {0} package yet.', [$t(form.role)]) }} <router-link to="/packages">{{ $t('Create one first.') }}</router-link></small>
       </label>
+      <div v-if="form.role === 'user' && form.package_id && features.length" class="field">
+        <span>{{ $t('Features') }}</span>
+        <FeaturePicker v-model="form.off" :features="features" :locked="locked" />
+        <small>{{ $t('Untick what this account should not get. What its package or your own account lacks cannot be given.') }}</small>
+      </div>
     </form>
     <template #foot>
       <button class="btn" @click="show = false">{{ $t('Cancel') }}</button>

@@ -146,6 +146,8 @@ const MIGRATIONS: &[&str] = &[
     ",
     // 3: features a package turns off (addon ids and "terminal"), comma separated.
     "ALTER TABLE packages ADD COLUMN off TEXT NOT NULL DEFAULT ''",
+    // 4: features turned off for one account, on top of its package.
+    "ALTER TABLE users ADD COLUMN off TEXT NOT NULL DEFAULT ''",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once
