@@ -117,6 +117,7 @@ async function remove(row: any) {
                 <b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
               </td>
               <td class="actions">
+                <router-link v-if="page.addon === 'vps'" class="btn sm primary" :to="`/terminal?target=vps:${r.id}`"><Icon name="terminal" :size="15" />{{ $t('Console') }}</router-link>
                 <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger }" @click="runAction(r, a)">{{ $t(a.label) }}</button>
                 <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove(r)"><Icon name="trash" :size="15" /></button>
               </td>

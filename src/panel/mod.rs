@@ -11,6 +11,7 @@ pub mod files;
 pub mod redirect;
 pub mod system;
 pub mod tasks;
+pub mod terminal;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::{header, request::Parts, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -330,6 +331,7 @@ pub fn router(app: App) -> Router {
         .route("/api/files/rename", post(files::rename))
         .route("/api/files/delete", post(files::delete))
         .route("/api/files/chmod", post(files::chmod))
+        .route("/api/terminal", get(terminal::ws))
         .route("/api/files/copy", post(files::copy))
         .route("/api/files/move", post(files::move_to))
         .route("/api/files/compress", post(files::compress))

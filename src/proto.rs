@@ -31,6 +31,9 @@ pub enum Req {
         trial: bool,
     },
     FirewallConfirm,
+    /// Opens a terminal; the connection then carries the session (see agent::terminal).
+    /// kind: "user" (the account's shell), "vps" (inside its container), "root" (admin).
+    TermOpen { kind: String, user: String, vps: String, cols: u16, rows: u16 },
     FirewallRevert,
     UpdatesCheck,
     UpdatesApply { packages: Vec<String> },

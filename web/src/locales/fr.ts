@@ -686,5 +686,21 @@ export default {
  "Already blocked": "Déjà bloqué",
  "{0} includes your own address ({1}). You would lock yourself out.": "{0} contient votre propre adresse ({1}). Vous vous bloqueriez dehors.",
  "There are no new firewall rules waiting. They may have been undone already; apply them again.": "Aucune nouvelle règle n'est en attente. Elles ont peut-être déjà été annulées ; appliquez-les de nouveau.",
- "Nothing to keep": "Rien à garder"
+ "Nothing to keep": "Rien à garder",
+ "Terminal": "Terminal",
+ "Session ended.": "Session terminée.",
+ "A root shell on this server. Everything you type runs as root.": "Un shell root sur ce serveur. Tout ce que vous tapez s'exécute en root.",
+ "A shell in your account, as your own user, with your limits.": "Un shell dans votre compte, avec votre propre utilisateur et vos limites.",
+ "A root shell inside your server.": "Un shell root dans votre serveur.",
+ "This account": "Ce compte",
+ "Server {0}": "Serveur {0}",
+ "Connected": "Connecté",
+ "Connecting…": "Connexion…",
+ "Disconnected": "Déconnecté",
+ "Reconnect": "Reconnecter",
+ "Open the terminal from the panel": "Ouvrez le terminal depuis le panneau",
+ "The web terminal is turned off on this server": "Le terminal web est désactivé sur ce serveur",
+ "This server is not yours": "Ce serveur n'est pas à vous",
+ "The terminal could not start": "Le terminal n'a pas pu démarrer",
+ "Console": "Console"
 } as Record<string, string>

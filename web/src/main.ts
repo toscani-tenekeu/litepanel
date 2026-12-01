@@ -24,6 +24,7 @@ const routes = [
   { path: '/tasks', component: () => import('./views/Tasks.vue'), meta: { roles: ['admin'] } },
   { path: '/settings', component: () => import('./views/Settings.vue'), meta: { roles: ['admin'] } },
   { path: '/audit', component: () => import('./views/Audit.vue') },
+  { path: '/terminal', component: () => import('./views/Terminal.vue') },
   { path: '/security', component: () => import('./views/Security.vue') },
   { path: '/:rest(.*)', redirect: '/' },
 ]

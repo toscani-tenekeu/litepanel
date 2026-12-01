@@ -509,3 +509,9 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .chip:hover { border-color: var(--brand); color: var(--brand); }
 .chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 .note.trial { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; position: sticky; top: calc(var(--head) + var(--banner) + 0.5rem); z-index: 20; }
+
+/* web terminal */
+.term-card { padding: 0.75rem; }
+.term { height: calc(100vh - var(--head) - var(--banner) - 13rem); min-height: 20rem; }
+.term .xterm { height: 100%; padding: 0.25rem; }
+.term .xterm-viewport { border-radius: var(--r); }

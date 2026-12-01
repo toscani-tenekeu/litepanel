@@ -13,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
 
 /// The Linux account behind the signed-in hosting account.
-fn owner(auth: &Auth) -> Result<String, ApiError> {
+pub(crate) fn owner(auth: &Auth) -> Result<String, ApiError> {
     if auth.user.role != "user" || !auth.user.system_user {
         return Err(ApiError(StatusCode::FORBIDDEN, "Files are managed from a hosting account. Use \"Log in as\" to open one.".into()));
     }

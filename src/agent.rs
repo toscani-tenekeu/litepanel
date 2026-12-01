@@ -59,6 +59,14 @@ pub async fn serve() -> Result<(), String> {
             if reader.read_line(&mut line).await.is_err() {
                 return;
             }
+            // A terminal keeps the connection open for the session.
+            if let Ok(Req::TermOpen { kind, user, vps, cols, rows }) = serde_json::from_str::<Req>(&line) {
+                let reader = reader.into_inner().into_inner();
+                if let Err(e) = crate::term::serve(&kind, &user, &vps, cols, rows, reader, w).await {
+                    eprintln!("terminal: {e}");
+                }
+                return;
+            }
             let resp = match serde_json::from_str::<Req>(&line) {
                 Ok(req) => handle(req).await,
                 Err(_) => Resp::err("Unknown operation"),
@@ -174,6 +182,7 @@ async fn handle(req: Req) -> Resp {
         Req::FirewallStatus => firewall_status().await,
         Req::FirewallApply { enabled, tcp, udp, blocked, trial } => firewall_apply(enabled, tcp, udp, blocked, trial).await,
         Req::FirewallConfirm => firewall_confirm().await,
+        Req::TermOpen { .. } => Err("A terminal needs its own connection".into()),
         Req::FirewallRevert => firewall_revert().await,
         Req::UpdatesCheck => updates_check().await,
         Req::UpdatesApply { packages } => updates_apply(packages).await,
@@ -272,7 +281,7 @@ fn system_info() -> Result<Value, String> {
 
 // ---------- Linux accounts ----------
 
-async fn managed(name: &str) -> Result<(), String> {
+pub(crate) async fn managed(name: &str) -> Result<(), String> {
     if !util::valid_username(name) {
         return Err("Invalid username".into());
     }

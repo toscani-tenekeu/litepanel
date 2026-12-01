@@ -75,7 +75,7 @@ const nav = computed(() => {
     const groups: [string, { to: string; label: string; icon: string }[]][] = [
       ['Websites', [
         { to: '/domains', label: 'Domains', icon: 'globe' },
-        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }] : []),
+        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }, { to: '/terminal', label: 'Terminal', icon: 'terminal' }] : []),
         ...of('Web'),
       ]],
       ['Email', of('Mail')],
@@ -94,6 +94,7 @@ const nav = computed(() => {
       ...session.pages.filter((p: any) => p.scope === 'admin').map((p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle' })),
       { to: '/firewall', label: 'Firewall', icon: 'shield' },
       { to: '/updates', label: 'Updates', icon: 'download' },
+      { to: '/terminal', label: 'Terminal', icon: 'terminal' },
       { to: '/tasks', label: 'Tasks', icon: 'list' },
       { to: '/settings', label: 'Settings', icon: 'sliders' },
     ] })
