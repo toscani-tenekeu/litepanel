@@ -129,6 +129,21 @@ pub async fn tools_for(auth: &Auth) -> Vec<String> {
     out
 }
 
+/// A panel feature whose addon must be installed ("firewall", "terminal"...).
+pub async fn need_panel(auth: &Auth, feature: &str) -> Result<(), ApiError> {
+    let want = format!("panel:{feature}");
+    if tools_for(auth).await.iter().any(|t| *t == want) {
+        Ok(())
+    } else {
+        Err(ApiError(StatusCode::FORBIDDEN, format!("This needs the {} addon (Addons → Catalog)", match feature {
+            "updates" => "System updates",
+            "services" => "Services",
+            "firewall" => "Firewall",
+            _ => "Web terminal",
+        })))
+    }
+}
+
 /// The tool an archive needs, by its name.
 fn archive_tool(name: &str) -> Option<&'static str> {
     let n = name.to_lowercase();
@@ -497,7 +512,7 @@ pub async fn pages(State(app): State<App>, auth: Auth) -> Res {
 pub async fn package_features(auth: Auth) -> Res {
     auth.require_manager()?;
     let v = proto::quick(Req::AddonResources).await.map_err(agent_err)?;
-    let mut out = vec![json!({ "id": "files", "name": "File manager" }), json!({ "id": "terminal", "name": "Web terminal" })];
+    let mut out = vec![json!({ "id": "files", "name": "File manager" })];
     for p in v.as_array().cloned().unwrap_or_default() {
         if p["scope"].as_str().unwrap_or("user") != "user" {
             continue;

@@ -232,7 +232,8 @@ pub async fn logout(State(app): State<App>, auth: Auth) -> Result<Response, ApiE
 }
 
 pub async fn me(State(app): State<App>, auth: Auth) -> Res {
-    let file_tools = if auth.user.system_user { super::files::tools_for(&auth).await } else { Vec::new() };
+    // File manager tools and panel features (terminal, firewall...) this account has.
+    let file_tools = super::files::tools_for(&auth).await;
     let conn = app.db.get();
     let package = match auth.user.package_id {
         Some(p) => accounts::package_json(&conn, p)?,

@@ -187,6 +187,7 @@ pub async fn overview(State(app): State<App>, auth: Auth) -> Res {
 // ---------- services ----------
 
 pub async fn services(auth: Auth) -> Res {
+    super::files::need_panel(&auth, "services").await?;
     auth.require_admin()?;
     Ok(Json(proto::quick(Req::ServiceList).await.map_err(agent_err)?))
 }
@@ -198,12 +199,14 @@ pub struct LogsQuery {
 }
 
 pub async fn service_logs(auth: Auth, Path(unit): Path<String>, Query(q): Query<LogsQuery>) -> Res {
+    super::files::need_panel(&auth, "services").await?;
     auth.require_admin()?;
     let v = proto::quick(Req::ServiceLogs { unit, lines: q.lines.unwrap_or(200) }).await.map_err(agent_err)?;
     Ok(Json(json!({ "log": v })))
 }
 
 pub async fn service_action(State(app): State<App>, auth: Auth, Path((unit, action)): Path<(String, String)>) -> Res {
+    super::files::need_panel(&auth, "services").await?;
     auth.require_admin()?;
     proto::call(&Req::ServiceAction { unit: unit.clone(), action: action.clone() }, Duration::from_secs(120)).await.map_err(agent_err)?;
     auth.audit(&app.db, &format!("service_{action}"), &unit);
@@ -227,6 +230,7 @@ fn fw_rules(conn: &rusqlite::Connection) -> Result<(Vec<u16>, Vec<u16>, Vec<(Str
 }
 
 pub async fn firewall(State(app): State<App>, auth: Auth) -> Res {
+    super::files::need_panel(&auth, "firewall").await?;
     auth.require_admin()?;
     let status = proto::quick(Req::FirewallStatus).await.map_err(agent_err)?;
     let conn = app.db.get();
@@ -296,6 +300,7 @@ fn ip_in(ip: &str, net: &str) -> bool {
 
 /// Tries new rules for a minute: the browser confirms (they are kept) or they undo themselves.
 pub async fn firewall_save(auth: Auth, client: Client, Json(b): Json<FirewallBody>) -> Res {
+    super::files::need_panel(&auth, "firewall").await?;
     auth.require_admin()?;
     if b.tcp.iter().chain(b.udp.iter()).any(|p| *p == 0) {
         return Err(bad("Port 0 is not valid"));
@@ -324,6 +329,7 @@ pub async fn firewall_save(auth: Auth, client: Client, Json(b): Json<FirewallBod
 
 /// Keeps the rules being tried.
 pub async fn firewall_confirm(State(app): State<App>, auth: Auth) -> Res {
+    super::files::need_panel(&auth, "firewall").await?;
     auth.require_admin()?;
     proto::quick(Req::FirewallConfirm).await.map_err(agent_err)?;
     let Some(b) = FW_PENDING.lock().unwrap().take() else { return Err(bad("Nothing to keep")) };
@@ -348,6 +354,7 @@ pub async fn firewall_confirm(State(app): State<App>, auth: Auth) -> Res {
 
 /// Undoes the rules being tried, now.
 pub async fn firewall_revert(auth: Auth) -> Res {
+    super::files::need_panel(&auth, "firewall").await?;
     auth.require_admin()?;
     FW_PENDING.lock().unwrap().take();
     proto::quick(Req::FirewallRevert).await.map_err(agent_err)?;
@@ -373,6 +380,7 @@ mod tests {
 // ---------- updates ----------
 
 pub async fn updates(State(app): State<App>, auth: Auth) -> Res {
+    super::files::need_panel(&auth, "updates").await?;
     auth.require_admin()?;
     let conn = app.db.get();
     let last = db::setting(&conn, "updates_last").and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
@@ -387,6 +395,7 @@ async fn check_job(db: Db) -> Result<String, String> {
 }
 
 pub async fn updates_check(State(app): State<App>, auth: Auth) -> Res {
+    super::files::need_panel(&auth, "updates").await?;
     auth.require_admin()?;
     let id = tasks::spawn(&app.db, "updates", "Check for updates", &auth.user.username, check_job(app.db.clone()))?;
     Ok(Json(json!({ "task": id })))
@@ -418,6 +427,7 @@ pub async fn confirm_password(app: &App, auth: &Auth, pw: &str) -> Result<(), Ap
 }
 
 pub async fn updates_apply(State(app): State<App>, auth: Auth, Json(b): Json<ApplyBody>) -> Res {
+    super::files::need_panel(&auth, "updates").await?;
     auth.require_admin()?;
     if b.packages.is_empty() {
         return Err(bad("Select at least one update"));

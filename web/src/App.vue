@@ -24,6 +24,8 @@ async function loadDomains() {
 }
 watch(() => session.user?.id, loadDomains, { immediate: true })
 const currentDomain = computed(() => (route.path.startsWith('/domains/') ? decodeURIComponent(route.path.slice(9)) : ''))
+// Panel features and tools from installed addons this account may use.
+const has = (t: string) => !!session.file_tools?.includes(t)
 const domMenu = ref(false)
 function closeDomMenu(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest('.menu-wrap')) domMenu.value = false
@@ -93,7 +95,7 @@ const nav = computed(() => {
     const groups: [string, { to: string; label: string; icon: string }[]][] = [
       ['Websites', [
         { to: '/domains', label: 'Domains', icon: 'globe' },
-        ...(session.user?.system_user ? [...(session.features_off?.includes('files') ? [] : [{ to: '/files', label: 'Files', icon: 'folder' }]), ...(session.features_off?.includes('terminal') ? [] : [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }])] : []),
+        ...(session.user?.system_user ? [...(session.features_off?.includes('files') ? [] : [{ to: '/files', label: 'Files', icon: 'folder' }]), ...(has('panel:terminal') ? [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }] : [])] : []),
         ...of('Web'),
       ]],
       ['Email', of('Mail')],
@@ -107,12 +109,12 @@ const nav = computed(() => {
   }
   if (r === 'admin') {
     g.push({ title: 'Server', items: [
-      { to: '/services', label: 'Services', icon: 'services' },
+      ...(has('panel:services') ? [{ to: '/services', label: 'Services', icon: 'services' }] : []),
       { to: '/addons', label: 'Addons', icon: 'puzzle' },
       ...session.pages.filter((p: any) => p.scope === 'admin').map((p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle' })),
-      { to: '/firewall', label: 'Firewall', icon: 'shield' },
+      ...(has('panel:firewall') ? [{ to: '/firewall', label: 'Firewall', icon: 'shield' }] : []),
       { to: '/updates', label: 'Updates', icon: 'download' },
-      { to: '/terminal', label: 'Terminal', icon: 'terminal' },
+      ...(has('panel:terminal') ? [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }] : []),
       { to: '/tasks', label: 'Tasks', icon: 'list' },
       { to: '/settings', label: 'Settings', icon: 'sliders' },
     ] })

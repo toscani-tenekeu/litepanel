@@ -258,12 +258,18 @@ fn safe_rel(p: &str) -> bool {
 /// Checks a manifest against this system and the files in `dir`.
 /// File manager tools an addon can turn on.
 pub const FILE_TOOLS: &[&str] = &["zip", "tar", "7z", "rar", "disk", "media", "code"];
+/// Panel features that live in the core but only work when their addon is installed.
+pub const PANEL_FEATURES: &[&str] = &["terminal", "firewall", "updates", "services"];
 
 pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
     for p in &m.provides {
-        match p.strip_prefix("files:") {
-            Some(t) if FILE_TOOLS.contains(&t) => {}
-            _ => return Err(format!("Unknown tool in provides: {p}")),
+        let ok = match (p.strip_prefix("files:"), p.strip_prefix("panel:")) {
+            (Some(t), _) => FILE_TOOLS.contains(&t),
+            (_, Some(f)) => PANEL_FEATURES.contains(&f),
+            _ => false,
+        };
+        if !ok {
+            return Err(format!("Unknown tool in provides: {p}"));
         }
     }
     for (lang, table) in &m.translations {
@@ -1259,8 +1265,11 @@ pub fn file_tools() -> Result<Value, String> {
             continue;
         }
         for p in &m.provides {
+            // File tools by name ("zip"), panel features with their prefix ("panel:firewall").
             if let Some(t) = p.strip_prefix("files:") {
                 out.push(json!({ "addon": m.id, "tool": t }));
+            } else if p.starts_with("panel:") {
+                out.push(json!({ "addon": m.id, "tool": p }));
             }
         }
     }

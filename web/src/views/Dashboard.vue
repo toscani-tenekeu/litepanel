@@ -79,7 +79,7 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
         </div>
         <div class="row" style="margin-top: 16px">
           <router-link class="btn" to="/accounts">{{ $t('Manage accounts') }}</router-link>
-          <router-link class="btn" to="/services">{{ $t('Services') }}</router-link>
+          <router-link v-if="session.file_tools?.includes('panel:services')" class="btn" to="/services">{{ $t('Services') }}</router-link>
         </div>
       </div>
     </div>

@@ -17,7 +17,6 @@ license: AGPL-3.0
 depends:
   - curl
   - tar
-  - nftables
   - quota
 contents:
   - src: ./rel/litepanel-x86_64-linux
