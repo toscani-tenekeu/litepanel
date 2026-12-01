@@ -546,3 +546,10 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .login .mark .brand-logo { height: 32px; }
 .brand-preview { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 1rem; border-radius: var(--radius, 12px); background: var(--side); color: var(--side-text); font-weight: 600; }
 .check-help { display: block; margin: 2px 0 0 26px; }
+/* running tasks and long requests */
+.running-chip { display: inline-flex; align-items: center; gap: 8px; height: 2rem; padding: 0 0.75rem; margin-right: 0.5rem; border-radius: 99px;
+  background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--text); font-size: 0.8125rem; font-weight: 600; }
+.running-chip:hover { text-decoration: none; background: color-mix(in srgb, var(--brand) 20%, transparent); }
+.running-chip .spin, .working-bar .spin { width: 12px; height: 12px; }
+.working-bar { position: fixed; right: 1rem; bottom: 1rem; z-index: 60; display: flex; align-items: center; gap: 10px; padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-radius: 99px; background: var(--layer); box-shadow: var(--shadow); font-size: 0.875rem; animation: rise var(--slow) cubic-bezier(0, 0, 0.3, 1) both; }

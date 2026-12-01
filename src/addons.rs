@@ -491,6 +491,7 @@ pub async fn run_script(m: &Manifest, rel: &str, settings: &Map<String, Value>, 
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
+        .process_group(0)
         .kill_on_drop(true);
     for (k, v) in settings {
         let val = match v {
@@ -509,12 +510,15 @@ pub async fn run_script(m: &Manifest, rel: &str, settings: &Map<String, Value>, 
         Ok(c) => c,
         Err(e) => return Run { ok: false, output: e.to_string() },
     };
+    // Stopped or timed out: the script and everything it started go too.
+    let mut group = crate::util::KillGroup::new(child.id());
     if let Some(mut si) = child.stdin.take() {
         let body = serde_json::to_vec(stdin).unwrap_or_default();
         let _ = si.write_all(&body).await;
     }
     match tokio::time::timeout(timeout, child.wait_with_output()).await {
         Ok(Ok(o)) => {
+            group.disarm();
             let mut s = String::from_utf8_lossy(&o.stdout).into_owned();
             let e = String::from_utf8_lossy(&o.stderr);
             if !e.trim().is_empty() {
@@ -623,6 +627,7 @@ async fn fetch(url: &str, out: &Path, max_bytes: u64) -> Result<(), String> {
         .args(["-fsSL", "--proto", "=https", "--max-time", "120", "--max-filesize", &max, "-o"])
         .arg(out)
         .arg(url)
+        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| format!("curl: {e}"))?;
@@ -930,6 +935,7 @@ pub async fn install_from_registry(id: &str, registry: &str) -> Result<Value, St
         .arg(&file)
         .args(["--no-same-owner", "--no-same-permissions", "-C"])
         .arg(&staged)
+        .kill_on_drop(true)
         .output()
         .await
         .map_err(|e| e.to_string())?;

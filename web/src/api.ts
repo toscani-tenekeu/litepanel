@@ -1,4 +1,5 @@
 import { applyBrand } from './brand'
+import { track, untrack, watchTasks } from './tasks'
 import { reactive } from 'vue'
 import { t, tLines, locale, learn } from './i18n'
 
@@ -46,12 +47,22 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch('/api' + path, {
-    method,
-    headers: { 'X-LP': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    credentials: 'same-origin',
-  })
+  const ctl = track(method, path)
+  let res: Response
+  try {
+    res = await fetch('/api' + path, {
+      method,
+      headers: { 'X-LP': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+      signal: ctl?.signal,
+    })
+  } catch (e: any) {
+    if (e?.name === 'AbortError') throw new ApiError(499, t('Stopped.'))
+    throw new ApiError(0, t('The panel could not be reached'))
+  } finally {
+    untrack(ctl)
+  }
   let data: any = null
   try {
     data = await res.json()
@@ -77,6 +88,7 @@ export async function loadSession() {
     const me = await get('/me')
     Object.assign(session, me, { loaded: true })
     applyBrand(me.brand)
+    watchTasks(me.user.role === 'admin')
     const pages = me.user.role !== 'reseller' ? await get('/pages').catch(() => []) : []
     learn(pages)
     session.pages = pages

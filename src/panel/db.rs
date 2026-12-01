@@ -148,6 +148,22 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE packages ADD COLUMN off TEXT NOT NULL DEFAULT ''",
     // 4: features turned off for one account, on top of its package.
     "ALTER TABLE users ADD COLUMN off TEXT NOT NULL DEFAULT ''",
+    // 5: tasks can be stopped ("cancelled").
+    "
+    CREATE TABLE tasks_new (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('queued','running','done','failed','cancelled')),
+        log TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        finished_at INTEGER
+    );
+    INSERT INTO tasks_new SELECT id, kind, title, status, log, created_by, created_at, finished_at FROM tasks;
+    DROP TABLE tasks;
+    ALTER TABLE tasks_new RENAME TO tasks
+    ",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once

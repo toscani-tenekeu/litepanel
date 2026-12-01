@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
 import { brand } from './brand'
+import { tasks, work, stopAll } from './tasks'
 import Modal from './components/Modal.vue'
 import { session, get, post, toasts, ask, attempt, loadSession, net } from './api'
 import { isDark, toggleTheme, autoSidebar, toggleSidebar } from './theme'
@@ -165,6 +166,9 @@ function answer(v: boolean) {
       <button class="head-btn" @click="toggleTheme" :title="$t(isDark ? 'Light mode' : 'Dark mode')" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')">
         <Icon :name="isDark ? 'sun' : 'moon'" :size="20" />
       </button>
+      <router-link v-if="tasks.running.length" to="/tasks" class="running-chip" :title="tasks.running.map((t) => t.title).join('\n')">
+        <span class="spin" />{{ $t('{0} running', [tasks.running.length]) }}
+      </router-link>
       <div class="menu-wrap">
         <button class="avatar" :aria-expanded="menu" :aria-label="$t('Account')" @click="menu = !menu">{{ initials }}</button>
         <div v-if="menu" class="menu" role="menu">
@@ -180,6 +184,10 @@ function answer(v: boolean) {
       </div>
     </header>
     <div v-if="open" class="scrim" @click="open = false" />
+    <div v-if="work.slow" class="working-bar" role="status">
+      <span class="spin" />{{ $t('Working…') }}
+      <button class="btn sm danger" @click="stopAll"><Icon name="stop" :size="14" />{{ $t('Stop') }}</button>
+    </div>
     <aside class="side" :class="{ open }">
       <nav class="nav">
         <template v-for="grp in nav" :key="grp.title">

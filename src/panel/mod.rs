@@ -359,6 +359,8 @@ pub fn router(app: App) -> Router {
         .route("/api/pages/{addon}/{res}/{id}/{action}", post(files::page_action))
         .route("/api/tasks", get(tasks::list))
         .route("/api/tasks/{id}", get(tasks::get_one))
+        .route("/api/tasks/{id}/cancel", post(tasks::cancel))
+        .route("/api/tasks/running", get(tasks::running))
         .route("/api/audit", get(system::audit))
         .fallback(static_files)
         .with_state(app)

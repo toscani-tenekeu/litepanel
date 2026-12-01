@@ -68,6 +68,26 @@ pub async fn serve() -> Result<(), String> {
                 return;
             }
             let resp = match serde_json::from_str::<Req>(&line) {
+                // A long job someone started stops when they stop it (the panel hangs up):
+                // dropping the job kills the commands it runs.
+                Ok(req) if cancellable(&req) => {
+                    let gone = async {
+                        let mut b = [0u8; 64];
+                        loop {
+                            match reader.read(&mut b).await {
+                                Ok(0) | Err(_) => break,
+                                Ok(_) => continue,
+                            }
+                        }
+                    };
+                    tokio::select! {
+                        r = handle(req) => r,
+                        _ = gone => {
+                            eprintln!("operation stopped by the panel");
+                            return;
+                        }
+                    }
+                }
                 Ok(req) => handle(req).await,
                 Err(_) => Resp::err("Unknown operation"),
             };
@@ -76,6 +96,28 @@ pub async fn serve() -> Result<(), String> {
             let _ = w.write_all(&out).await;
         });
     }
+}
+
+/// Jobs a person starts and may stop. Hooks, account creation, the firewall and
+/// litePanel's own update always run to the end.
+fn cancellable(req: &Req) -> bool {
+    matches!(
+        req,
+        Req::UpdatesCheck
+            | Req::UpdatesApply { .. }
+            | Req::AddonInstall { .. }
+            | Req::AddonUninstall { .. }
+            | Req::AddonEnable { .. }
+            | Req::AddonConfigure { .. }
+            | Req::AddonAction { .. }
+            | Req::AddonCatalog
+            | Req::FsOp { .. }
+            | Req::FsDownload { .. }
+            | Req::AddonResList { .. }
+            | Req::AddonResCreate { .. }
+            | Req::AddonResDelete { .. }
+            | Req::AddonResAction { .. }
+    )
 }
 
 fn lookup_user(name: &str) -> Option<u32> {
@@ -93,14 +135,20 @@ fn lookup_group(name: &str) -> Option<u32> {
 /// Runs a program with arguments (no shell) and returns stdout.
 async fn run(prog: &str, args: &[&str]) -> Result<String, String> {
     let started = std::time::Instant::now();
-    let out = Command::new(prog)
+    let child = Command::new(prog)
         .args(args)
         .env("LC_ALL", "C")
         .env("DEBIAN_FRONTEND", "noninteractive")
         .stdin(std::process::Stdio::null())
-        .output()
-        .await
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn()
         .map_err(|e| format!("{prog}: {e}"))?;
+    let mut group = util::KillGroup::new(child.id());
+    let out = child.wait_with_output().await.map_err(|e| format!("{prog}: {e}"))?;
+    group.disarm();
     let took = started.elapsed();
     if took.as_secs() >= 5 {
         eprintln!("slow command: {prog} {} took {:.1}s", args.join(" "), took.as_secs_f32());
@@ -116,14 +164,24 @@ async fn run(prog: &str, args: &[&str]) -> Result<String, String> {
 
 /// Like `run` but returns (exit code, stdout+stderr) without failing.
 async fn run_code(prog: &str, args: &[&str]) -> (i32, String) {
-    match Command::new(prog)
+    let child = Command::new(prog)
         .args(args)
         .env("LC_ALL", "C")
         .env("DEBIAN_FRONTEND", "noninteractive")
         .stdin(std::process::Stdio::null())
-        .output()
-        .await
-    {
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn();
+    let child = match child {
+        Ok(c) => c,
+        Err(e) => return (-1, e.to_string()),
+    };
+    let mut group = util::KillGroup::new(child.id());
+    let res = child.wait_with_output().await;
+    group.disarm();
+    match res {
         Ok(o) => {
             let mut s = String::from_utf8_lossy(&o.stdout).into_owned();
             s.push_str(&String::from_utf8_lossy(&o.stderr));
@@ -428,6 +486,7 @@ async fn as_user(name: &str, req: &Value, stdout: std::process::Stdio) -> Result
         .stdin(std::process::Stdio::piped())
         .stdout(stdout)
         .stderr(std::process::Stdio::piped())
+        .process_group(0)
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("setpriv: {e}"))?;
@@ -444,12 +503,15 @@ async fn fs_op(name: &str, req: Value) -> Result<Value, String> {
         return Err("Use download".into());
     }
     let child = as_user(name, &req, std::process::Stdio::piped()).await?;
+    // Stopped half-way: cp, zip or tar under the helper stop too.
+    let mut group = util::KillGroup::new(child.id());
     // Copying, archiving and searching big folders can take a while.
     let long = matches!(req["op"].as_str(), Some("copy" | "compress" | "extract" | "search"));
     let out = tokio::time::timeout(std::time::Duration::from_secs(if long { 900 } else { 120 }), child.wait_with_output())
         .await
         .map_err(|_| "The file operation took too long".to_string())?
         .map_err(|e| e.to_string())?;
+    group.disarm();
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| {
         let err = String::from_utf8_lossy(&out.stderr);
         if err.trim().is_empty() { "The file helper failed".to_string() } else { last_lines(err.trim(), 3) }
@@ -531,7 +593,11 @@ async fn fs_download(name: &str, path: &str) -> Result<Value, String> {
             return Err(e);
         }
     };
+    let mut group = util::KillGroup::new(child.id());
     let out = tokio::time::timeout(std::time::Duration::from_secs(1800), child.wait_with_output()).await;
+    if matches!(out, Ok(Ok(_))) {
+        group.disarm();
+    }
     match out {
         Ok(Ok(o)) if o.status.success() => {
             let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
