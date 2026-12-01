@@ -512,10 +512,17 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .note.trial { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; position: sticky; top: calc(var(--head) + var(--banner) + 0.5rem); z-index: 20; }
 
 /* web terminal */
-.term-card { padding: 0.75rem; }
-.term { height: calc(100vh - var(--head) - var(--banner) - 13rem); min-height: 20rem; }
-.term .xterm { height: 100%; padding: 0.25rem; }
-.term .xterm-viewport { border-radius: var(--r); }
+/* terminal: one soft frame, no card around it */
+.term-frame { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--term-bg, #fff); }
+.term { height: calc(100vh - var(--head) - var(--banner) - 12rem); min-height: 20rem; padding: 0.625rem 0.25rem 0.25rem 0.75rem; }
+.term .xterm { height: 100%; }
+.term .xterm-viewport { background: transparent !important; }
+.term-title { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.term-title h1 { margin: 0; }
+.term-status { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--muted); }
+.term-status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.term-status.open::before { background: #24a148; box-shadow: 0 0 0 3px color-mix(in srgb, #24a148 22%, transparent); }
+.term-status.connecting::before { background: #f1c21b; }
 
 .domain-hub h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 0.75rem; }
 .domain-hub .card > p { margin: 0 0 1rem; }
@@ -656,3 +663,6 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .viewer-nav:hover { background: rgba(255, 255, 255, 0.22); }
 .viewer-nav.prev { left: 1rem; } .viewer-nav.next { right: 1rem; }
 .archive-list { max-height: 55vh; overflow: auto; }
+.kv td { padding: 0.5rem 0.75rem 0.5rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.kv td:first-child { width: 9rem; }
+.tips { margin: 0 0 1rem; padding-left: 1.25rem; line-height: 1.7; }

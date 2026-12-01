@@ -127,6 +127,28 @@ pub async fn addon(args: &[String]) -> Result<(), String> {
             println!("Installed {} {}{}", v["id"].as_str().unwrap_or(""), v["version"].as_str().unwrap_or(""), if v["upgrade"] == true { " (upgrade)" } else { "" });
             Ok(())
         }
+        Some("install") => {
+            // From the official catalog (or --registry <name>), optionally with settings
+            // saved from another server (--settings <file.json>).
+            root()?;
+            let id = args.get(1).ok_or("usage: litepanel addon install <id> [--registry <name>] [--settings <file.json>]")?;
+            let opt = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
+            let reg = opt("--registry").unwrap_or_else(|| "official".into());
+            let v = crate::addons::install_from_registry(id, &reg).await?;
+            if let Some(log) = v["log"].as_str().filter(|l| !l.is_empty()) {
+                println!("{log}");
+            }
+            println!("Installed {} {}", v["id"].as_str().unwrap_or(id), v["version"].as_str().unwrap_or(""));
+            if let Some(f) = opt("--settings") {
+                let text = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?;
+                let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&text).map_err(|e| format!("{f}: {e}"))?;
+                if !map.is_empty() {
+                    crate::addons::configure(id, map).await?;
+                    println!("Settings of {id} restored");
+                }
+            }
+            Ok(())
+        }
         Some("keygen") => {
             use ring::signature::{Ed25519KeyPair, KeyPair};
             use std::os::unix::fs::OpenOptionsExt;
@@ -362,4 +384,61 @@ pub fn domains() -> Result<(), String> {
         println!("{}", r.join(" "));
     }
     Ok(())
+}
+
+/// Backup building blocks, used by the backup addons (run as root).
+pub async fn backup(args: &[String]) -> Result<(), String> {
+    use crate::panel::transfer;
+    if unsafe { libc::geteuid() } != 0 {
+        return Err("run this as root".into());
+    }
+    let read = |p: &str| -> Result<serde_json::Value, String> {
+        let text = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
+        serde_json::from_str(&text).map_err(|e| format!("{p}: {e}"))
+    };
+    let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    match args.first().map(String::as_str) {
+        Some("export-account") => {
+            let u = args.get(1).ok_or("usage: litepanel backup export-account <username>")?;
+            let db = open()?;
+            let v = transfer::export_account(&db.get(), u)?;
+            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            Ok(())
+        }
+        Some("import-account") => {
+            let f = args.get(1).ok_or("usage: litepanel backup import-account <file.json> [--parent <reseller>]")?;
+            let v = read(f)?;
+            let db = open()?;
+            let log = transfer::import_account(&db, &v, opt("--parent").as_deref()).await?;
+            println!("{log}");
+            Ok(())
+        }
+        Some("hooks") => {
+            let ev = args.get(1).ok_or("usage: litepanel backup hooks <event> <json>")?;
+            let data: serde_json::Value = serde_json::from_str(args.get(2).map(String::as_str).unwrap_or("{}")).map_err(|e| e.to_string())?;
+            let out = transfer::hooks(ev, data).await?;
+            if !out.is_empty() {
+                println!("{out}");
+            }
+            Ok(())
+        }
+        Some("accounts") => {
+            let db = open()?;
+            println!("{}", transfer::list_accounts(&db.get(), opt("--reseller").as_deref())?);
+            Ok(())
+        }
+        Some("export-settings") => {
+            let db = open()?;
+            println!("{}", serde_json::to_string_pretty(&transfer::export_settings(&db.get())?).unwrap_or_default());
+            Ok(())
+        }
+        Some("import-settings") => {
+            let f = args.get(1).ok_or("usage: litepanel backup import-settings <file.json>")?;
+            let v = read(f)?;
+            let db = open()?;
+            println!("{} settings restored", transfer::import_settings(&db.get(), &v)?);
+            Ok(())
+        }
+        _ => Err("usage: litepanel backup export-account|import-account|hooks|accounts|export-settings|import-settings ...".into()),
+    }
 }

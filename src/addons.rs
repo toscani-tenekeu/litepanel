@@ -30,6 +30,10 @@ pub const EVENTS: &[&str] = &[
     "domain.removed",
     "server.hostname_changed",
     "server.certificate_changed",
+    // An account's backup: each addon saves (export) or puts back (import) its own
+    // part in LP_EVENT_DIR. LP_EVENT_PARTS lists the parts asked for.
+    "backup.export",
+    "backup.import",
 ];
 
 // ---------- manifest ----------
@@ -1124,7 +1128,9 @@ pub async fn hooks(event: &str, data: Value) -> Result<Value, String> {
         let Some(script) = m.hooks.get(event) else { continue };
         let body = json!({ "event": event, "data": data, "settings": st.settings });
         let env_ref: Vec<(&str, String)> = env.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-        let r = run_script(&m, script, &st.settings, &env_ref, &body, Duration::from_secs(180)).await;
+        // Backups of big accounts take time; other events are quick.
+        let limit = if event.starts_with("backup.") { 4 * 3600 } else { 180 };
+        let r = run_script(&m, script, &st.settings, &env_ref, &body, Duration::from_secs(limit)).await;
         results.push(json!({ "addon": m.id, "name": m.name, "ok": r.ok, "output": r.output }));
     }
     Ok(Value::Array(results))

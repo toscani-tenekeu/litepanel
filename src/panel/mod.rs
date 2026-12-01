@@ -13,6 +13,7 @@ pub mod redirect;
 pub mod system;
 pub mod tasks;
 pub mod terminal;
+pub mod transfer;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::{header, request::Parts, HeaderMap, HeaderValue, Method, StatusCode, Uri};

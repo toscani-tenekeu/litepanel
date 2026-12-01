@@ -148,7 +148,7 @@ pub fn load_package(conn: &Connection, id: i64) -> rusqlite::Result<Option<Packa
     conn.query_row(&format!("SELECT {PKG_COLS} FROM packages WHERE id = ?1"), [id], pkg_row).optional()
 }
 
-fn pkg_json(p: &Package) -> Value {
+pub(crate) fn pkg_json(p: &Package) -> Value {
     let mut v = json!({ "id": p.id, "owner_id": p.owner_id, "kind": p.kind, "name": p.name, "off": p.off });
     for (k, n) in p.l.fields() {
         v[k] = json!(n);

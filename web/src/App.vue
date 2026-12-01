@@ -118,8 +118,9 @@ const nav = computed(() => {
     ] })
   }
   g.push({ title: 'Account', items: [
-    ...(r === 'admin' || r === 'reseller' ? [{ to: '/branding', label: 'Branding', icon: 'sliders' }] : []),
+    { to: '/account', label: 'My account', icon: 'user' },
     { to: '/security', label: 'Security', icon: 'lock' },
+    ...(r === 'admin' || r === 'reseller' ? [{ to: '/branding', label: 'Branding', icon: 'sliders' }] : []),
     { to: '/audit', label: 'Activity', icon: 'history' },
   ] })
   return g
@@ -176,6 +177,7 @@ function answer(v: boolean) {
             <b>{{ session.user.username }}</b>
             <div class="muted small">{{ $t(session.user.role) }} · {{ session.hostname }}</div>
           </div>
+          <router-link to="/account"><Icon name="user" />{{ $t('My account') }}</router-link>
           <router-link to="/security"><Icon name="lock" />{{ $t('Security') }}</router-link>
           <router-link to="/audit"><Icon name="history" />{{ $t('Activity') }}</router-link>
           <a v-if="brand.help_url" :href="brand.help_url" target="_blank" rel="noopener"><Icon name="arrow" />{{ $t('Help') }}</a>
