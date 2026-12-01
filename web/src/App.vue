@@ -149,12 +149,6 @@ function answer(v: boolean) {
           </router-link>
         </template>
       </nav>
-      <div class="side-foot">
-        <button class="pin" @click="toggleSidebar" :aria-pressed="!autoSidebar">
-          <span>{{ $t(autoSidebar ? 'Keep sidebar open' : 'Use automatic sidebar') }}</span>
-          <Icon :name="autoSidebar ? 'pin' : 'unpin'" :size="16" />
-        </button>
-      </div>
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">

@@ -216,7 +216,7 @@ pre { background: var(--layer-2); border: 1px solid var(--border); border-radius
 
 /* ---- small screens ----------------------------------------------------------- */
 @media (max-width: 1055px) {
-  .side, .shell.auto .side { width: var(--side-w); transform: translateX(-100%); border-top-right-radius: 0; }
+  .side, .shell.auto .side { width: var(--side-w); transform: translateX(-100%); }
   .side.open, .shell.auto .side.open { transform: none; box-shadow: var(--shadow); }
   .shell.auto .side .nav .group, .shell.auto .side .nav a span { opacity: 1 !important; }
   .side .pin { display: none; }
