@@ -740,3 +740,7 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .pkg-limits span { display: block; color: var(--muted); font-size: 0.75rem; }
 .pkg-features { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
 .pkg-feature { display: inline-flex; align-items: center; gap: 5px; height: 1.5rem; padding: 0 0.5rem; border-radius: 99px; background: var(--bg); font-size: 0.75rem; }
+/* a button whose action is running: a spinner takes the icon's place */
+button.is-busy { cursor: progress; pointer-events: none; opacity: 0.85; }
+button.is-busy > svg { display: none; }
+button.is-busy > .busy-spin { width: 14px; height: 14px; flex-shrink: 0; }
