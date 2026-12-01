@@ -1,0 +1,57 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { kindOf, KINDS } from './kinds'
+
+// A file or folder icon: a page with a folded corner and a coloured band with the
+// extension, or a folder (with a globe on website folders).
+const props = defineProps<{ name: string; dir?: boolean; size?: number; site?: boolean; link?: boolean; open?: boolean }>()
+const kind = computed(() => (props.dir ? 'folder' : kindOf(props.name)))
+const color = computed(() => KINDS[kind.value]?.color || '#8d8d8d')
+const ext = computed(() => {
+  if (props.dir) return ''
+  const m = props.name.toLowerCase().match(/\.([a-z0-9]{1,5})$/)
+  return m ? m[1].toUpperCase() : ''
+})
+const s = computed(() => props.size || 40)
+</script>
+
+<template>
+  <svg class="ficon" :width="s" :height="s" viewBox="0 0 48 48" aria-hidden="true">
+    <template v-if="dir">
+      <path d="M4 12.5A3.5 3.5 0 0 1 7.5 9h11.2a3.5 3.5 0 0 1 2.6 1.15L24 13h16.5a3.5 3.5 0 0 1 3.5 3.5V19H4z" fill="#d99a1e" />
+      <path v-if="!open" d="M4 17.5A3.5 3.5 0 0 1 7.5 14h33a3.5 3.5 0 0 1 3.5 3.5v20a3.5 3.5 0 0 1-3.5 3.5h-33A3.5 3.5 0 0 1 4 37.5z" fill="#f6b93b" />
+      <path v-else d="M8.2 19.4A3.5 3.5 0 0 1 11.6 17H43a2.5 2.5 0 0 1 2.4 3.2l-4.6 17.4A3.5 3.5 0 0 1 37.4 40H6.8A2.5 2.5 0 0 1 4.4 36.8z" fill="#f6b93b" />
+      <path d="M4 22h40" stroke="#fff" stroke-opacity=".28" stroke-width="1.2" />
+      <g v-if="site" transform="translate(16 21)">
+        <circle cx="8" cy="8" r="7" fill="#fff" fill-opacity=".92" />
+        <path d="M1 8h14M8 1c2.3 2.2 2.3 11.8 0 14M8 1c-2.3 2.2-2.3 11.8 0 14" stroke="#b47a0c" stroke-width="1.3" fill="none" />
+      </g>
+    </template>
+    <template v-else>
+      <path d="M11 4h18l10 10v28a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="var(--file-page, #fff)" stroke="var(--file-edge, #c6c6c6)" stroke-width="1.2" />
+      <path d="M29 4v8a2 2 0 0 0 2 2h8" fill="var(--file-fold, #e8e8e8)" stroke="var(--file-edge, #c6c6c6)" stroke-width="1.2" stroke-linejoin="round" />
+      <rect x="5" y="27" width="28" height="12" rx="2.5" :fill="color" />
+      <text v-if="ext && s >= 30" x="19" y="35.8" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" font-family="IBM Plex Sans, system-ui, sans-serif" letter-spacing=".2">{{ ext.slice(0, 4) }}</text>
+      <g :fill="color" fill-opacity=".85">
+        <rect v-if="kind === 'text' || kind === 'code' || kind === 'doc' || kind === 'other'" x="14" y="15" width="14" height="2" rx="1" />
+        <rect v-if="kind === 'text' || kind === 'code' || kind === 'doc' || kind === 'other'" x="14" y="20" width="18" height="2" rx="1" />
+        <path v-if="kind === 'image'" d="M14 24l5-6 4 4 3-3 6 5z" />
+        <circle v-if="kind === 'image'" cx="27" cy="15.5" r="2" />
+        <path v-if="kind === 'video'" d="M19 13.5v10l8.5-5z" />
+        <path v-if="kind === 'audio'" d="M26 12v9.5a2.5 2.5 0 1 1-1.6-2.3V15l-5 1.2v7.3a2.5 2.5 0 1 1-1.6-2.3V13.8z" />
+        <path v-if="kind === 'archive'" d="M21 6h3v2h-3zm3 2h3v2h-3zm-3 2h3v2h-3zm3 2h3v2h-3zm-3 2h3v2h-3zm0 3h6v5h-6z" />
+        <circle v-if="kind === 'disk'" cx="23" cy="18" r="7" fill-opacity=".25" />
+        <circle v-if="kind === 'disk'" cx="23" cy="18" r="2.2" />
+        <path v-if="kind === 'sheet'" d="M14 13h18v11H14zm1.5 1.5v3h6v-3zm7.5 0v3h7.5v-3zm-7.5 4.5v3.5h6V19zm7.5 0v3.5h7.5V19z" />
+        <path v-if="kind === 'slides'" d="M14 13h18v11H14zm3 3v5h12v-5z" />
+        <path v-if="kind === 'pdf'" d="M15 14h14v2H15zm0 4h10v2H15zm0 4h12v2H15z" />
+        <path v-if="kind === 'font'" d="M17 24l5-12h2l5 12h-2.4l-1.2-3h-4.8l-1.2 3zm4.2-5h3.6L23 14.4z" />
+        <path v-if="kind === 'exe'" d="M16 13h14v11H16zm2 2v2h10v-2z" />
+      </g>
+    </template>
+    <g v-if="link" transform="translate(30 30)">
+      <circle cx="7" cy="7" r="7" fill="var(--layer, #fff)" />
+      <path d="M4 10l6-6M6 4h4v4" stroke="var(--text, #161616)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </svg>
+</template>
