@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
@@ -7,7 +7,7 @@ import FileIcon from '../components/files/FileIcon.vue'
 import ContextMenu, { type MenuItem } from '../components/files/ContextMenu.vue'
 import { KINDS, kindOf, isText, isArchive, archiveTool, isMedia } from '../components/files/kinds'
 // Tools from addons, loaded only when used.
-const CodeEditor = defineAsyncComponent(() => import('../components/files/CodeEditor.vue'))
+const CodeEditor = defineAsyncComponent({ loader: () => import('../components/files/CodeEditor.vue'), loadingComponent: { render: () => h('div', { class: 'empty' }, [h('span', { class: 'spin' })]) }, delay: 0 })
 const MediaViewer = defineAsyncComponent(() => import('../components/files/MediaViewer.vue'))
 const ArchiveBrowser = defineAsyncComponent(() => import('../components/files/ArchiveBrowser.vue'))
 import { session, get, post, put, attempt, confirmAction, toast, bytes, date } from '../api'
@@ -194,11 +194,15 @@ function open(it: any) {
 function showMedia(it: any) {
   viewing.value = { names: shown.value.filter((i) => !i.dir && isMedia(i.name)).map((i) => i.name), start: it.name }
 }
+// The editor opens at once with a spinner, then fills in when the file has arrived.
 async function edit(it: any) {
+  const path = join(it.name)
+  editing.value = { path, content: '', saving: false, loading: true } as any
   try {
-    const r = await get(`/files/read?path=${encodeURIComponent(join(it.name))}`)
-    editing.value = { path: join(it.name), content: r.content, saving: false }
+    const r = await get(`/files/read?path=${encodeURIComponent(path)}`)
+    if (editing.value?.path === path) editing.value = { path, content: r.content, saving: false }
   } catch (e: any) {
+    editing.value = null
     toast(e.message, 'error')
   }
 }
@@ -767,8 +771,9 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
   </Modal>
 
   <Modal v-if="editing" :title="editing.path" wide @close="editing = null">
-    <CodeEditor v-if="has('code')" v-model="editing.content" :name="editing.path" @save="save" />
-    <textarea v-else v-model="editing.content" class="editor" spellcheck="false" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
+    <div v-if="(editing as any).loading" class="empty"><span class="spin" /></div>
+    <CodeEditor v-else-if="has('code')" v-model="editing.content" :name="editing.path" @save="save" />
+    <textarea v-else v-model="editing.content" class="editor" wrap="soft" spellcheck="false" @keydown.ctrl.s.prevent="save" @keydown.meta.s.prevent="save" />
     <template #foot>
       <span class="muted small grow">{{ $t('Ctrl+S saves') }}</span>
       <button class="btn" @click="editing = null">{{ $t('Close') }}</button>

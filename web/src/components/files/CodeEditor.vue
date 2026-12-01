@@ -85,6 +85,8 @@ onMounted(async () => {
     state: EditorState.create({
       doc: props.modelValue,
       extensions: [
+        // Long lines wrap: minified or one-line files stay readable.
+        EditorView.lineWrapping,
         lineNumbers(),
         highlightActiveLineGutter(),
         highlightSpecialChars(),
