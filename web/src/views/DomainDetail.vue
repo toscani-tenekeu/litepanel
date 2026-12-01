@@ -2,6 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
+import FeatureIcon from '../components/FeatureIcon.vue'
+import { lookFor } from '../look'
 import { session, get, post, attempt, toast, date, confirmAction } from '../api'
 
 // One domain and everything about it, like DirectAdmin's domain view: its status at a
@@ -40,7 +42,8 @@ async function load() {
     has('mail', 'mailboxes') ? quiet(get('/pages/mail/mailboxes')) : null,
     has('apps', 'apps') ? quiet(get('/pages/apps/apps')) : null,
     has('git', 'repos') ? quiet(get('/pages/git/repos')) : null,
-    has('runtimes', 'apps') ? quiet(get('/pages/runtimes/apps')) : null,
+    // Node.js and Python apps (one page each; older versions had one page for both).
+    Promise.all(['node', 'python', 'apps'].map((k) => (has('runtimes', k) ? quiet(get(`/pages/runtimes/${k}`)) : null))).then((l) => l.flatMap((x) => x || [])),
     has('php', 'versions') ? quiet(get('/pages/php/versions')) : null,
     has('stats', 'visitors') ? quiet(get('/pages/stats/visitors')) : null,
   ])
@@ -89,21 +92,23 @@ const sslTone = computed(() => (ssl.value?.status === 'Active' ? 'ok' : ssl.valu
 // Every tool that applies to a domain, when the account has it.
 const tools = computed(() =>
   [
-    session.user?.system_user && !session.features_off?.includes('files') && { to: `/files?path=${encodeURIComponent(`sites/${name.value}/public`)}`, icon: 'folder', label: 'Website files' },
-    has('php', 'versions') && { to: '/p/php/versions', icon: 'sliders', label: 'PHP version' },
-    has('ssl', 'certs') && { to: '/p/ssl/certs', icon: 'lock', label: 'SSL certificate' },
-    has('nginx', 'redirects') && { to: '/p/nginx/redirects', icon: 'arrow', label: 'Redirects' },
-    has('nginx', 'protected') && { to: '/p/nginx/protected', icon: 'key', label: 'Protected folders' },
-    has('nginx', 'errorpages') && { to: '/p/nginx/errorpages', icon: 'file', label: 'Error pages' },
-    has('mail', 'mailboxes') && { to: '/p/mail/mailboxes', icon: 'mail', label: 'Email accounts' },
-    has('mail', 'forwarders') && { to: '/p/mail/forwarders', icon: 'arrow', label: 'Forwarders' },
-    has('dns', 'dns') && { to: '/p/dns/dns', icon: 'dns', label: 'DNS records' },
-    has('apps', 'apps') && { to: '/p/apps/apps', icon: 'apps', label: 'Apps' },
-    has('git', 'repos') && { to: '/p/git/repos', icon: 'download', label: 'Git deploy' },
-    has('runtimes', 'apps') && { to: '/p/runtimes/apps', icon: 'terminal', label: 'Node.js & Python' },
-    has('stats', 'visitors') && { to: '/p/stats/visitors', icon: 'dashboard', label: 'Visitors' },
-    has('backups', 'backups') && { to: '/p/backups/backups', icon: 'archive', label: 'Backups' },
-  ].filter(Boolean) as { to: string; icon: string; label: string }[],
+    session.user?.system_user && !session.features_off?.includes('files') && { to: `/files?path=${encodeURIComponent(`sites/${name.value}/public`)}`, key: '/files', label: 'Website files' },
+    has('php', 'versions') && { to: '/p/php/versions', key: 'php/versions', label: 'PHP version' },
+    has('ssl', 'certs') && { to: '/p/ssl/certs', key: 'ssl/certs', label: 'SSL certificate' },
+    has('nginx', 'redirects') && { to: '/p/nginx/redirects', key: 'nginx/redirects', label: 'Redirects' },
+    has('nginx', 'protected') && { to: '/p/nginx/protected', key: 'nginx/protected', label: 'Protected folders' },
+    has('nginx', 'errorpages') && { to: '/p/nginx/errorpages', key: 'nginx/errorpages', label: 'Error pages' },
+    has('mail', 'mailboxes') && { to: '/p/mail/mailboxes', key: 'mail/mailboxes', label: 'Email accounts' },
+    has('mail', 'forwarders') && { to: '/p/mail/forwarders', key: 'mail/forwarders', label: 'Forwarders' },
+    has('dns', 'dns') && { to: '/p/dns/dns', key: 'dns/dns', label: 'DNS records' },
+    has('apps', 'apps') && { to: '/p/apps/apps', key: 'apps/apps', label: 'Apps' },
+    has('git', 'repos') && { to: '/p/git/repos', key: 'git/repos', label: 'Git deploy' },
+    has('runtimes', 'node') && { to: '/p/runtimes/node', key: 'runtimes/node', label: 'Node.js' },
+    has('runtimes', 'python') && { to: '/p/runtimes/python', key: 'runtimes/python', label: 'Python' },
+    has('runtimes', 'apps') && { to: '/p/runtimes/apps', key: 'runtimes/apps', label: 'Node.js & Python' },
+    has('stats', 'visitors') && { to: '/p/stats/visitors', key: 'stats/visitors', label: 'Visitors' },
+    has('backups', 'backups') && { to: '/p/backups/backups', key: 'backups/backups', label: 'Backups' },
+  ].filter(Boolean) as { to: string; key: string; label: string }[],
 )
 </script>
 
@@ -111,7 +116,7 @@ const tools = computed(() =>
   <div class="dh">
     <div class="dh-top">
       <div class="dh-id">
-        <div class="dh-mark"><Icon name="globe" :size="26" /></div>
+        <div class="dh-mark"><Icon name="globe" :size="40" /></div>
         <div>
           <div class="muted small"><router-link to="/domains">{{ $t('Domains') }}</router-link> /</div>
           <h1>{{ name }}</h1>
@@ -158,7 +163,7 @@ const tools = computed(() =>
       <!-- tools -->
       <div class="dh-tools">
         <router-link v-for="t in tools" :key="t.to" :to="t.to" class="dh-tool">
-          <span class="dh-tool-icon"><Icon :name="t.icon" :size="20" /></span>
+          <FeatureIcon :look="lookFor(t.key)" :size="30" />
           <span>{{ $t(t.label) }}</span>
         </router-link>
       </div>
@@ -181,7 +186,7 @@ const tools = computed(() =>
           </template>
           <template v-else-if="run">
             <p><b>{{ run.runtime }}</b> · {{ run.folder }} · <span class="badge" :class="run.status === 'Running' ? 'ok' : 'warn'">{{ $t(run.status) }}</span></p>
-            <router-link class="btn sm" to="/p/runtimes/apps">{{ $t('Manage the app') }}</router-link>
+            <router-link class="btn sm" :to="has('runtimes', 'apps') ? '/p/runtimes/apps' : String(run.runtime).startsWith('Python') ? '/p/runtimes/python' : '/p/runtimes/node'">{{ $t('Manage the app') }}</router-link>
           </template>
           <template v-else-if="git">
             <p><b>Git</b> · {{ git.url }} ({{ git.branch }})<br><span class="muted small">{{ git.commit }}</span></p>

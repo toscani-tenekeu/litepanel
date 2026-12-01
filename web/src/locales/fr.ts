@@ -920,4 +920,7 @@ export default {
   '{0} account(s)': '{0} compte(s)',
   'Visitors (30 days)': 'Visiteurs (30 jours)',
   '{0} today': "{0} aujourd'hui",
+  'by {0}': 'par {0}',
+  'Node.js': 'Node.js',
+  'Python': 'Python',
 } as Record<string, string>

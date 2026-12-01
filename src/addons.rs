@@ -115,6 +115,9 @@ pub struct Field {
 pub struct Column {
     pub key: String,
     pub label: String,
+    /// Show the product logo named by this column's value (an app's name, a runtime).
+    #[serde(default)]
+    pub logo: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -156,6 +159,9 @@ pub struct Resource {
     pub columns: Vec<Column>,
     #[serde(default)]
     pub fields: Vec<Field>,
+    /// A product logo for this page in menus ("mariadb", "nodedotjs"...), shown instead of the icon.
+    #[serde(default)]
+    pub logo: Option<String>,
     #[serde(default)]
     pub row_actions: Vec<RowAction>,
 }
@@ -165,6 +171,11 @@ pub struct Manifest {
     pub id: String,
     pub name: String,
     pub version: String,
+    /// The product's logo (a name the panel knows, like "nginx") and who makes it.
+    #[serde(default)]
+    pub logo: Option<String>,
+    #[serde(default)]
+    pub publisher: Option<String>,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
@@ -1051,7 +1062,7 @@ pub async fn list() -> Result<Value, String> {
         }
         out.push(json!({
             "id": m.id, "name": m.name, "version": m.version, "description": m.description,
-            "author": m.author, "homepage": m.homepage, "category": m.category,
+            "author": m.author, "homepage": m.homepage, "category": m.category, "logo": m.logo, "publisher": m.publisher,
             "permissions": m.permissions, "settings_schema": m.settings,
             "actions": m.actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger })).collect::<Vec<_>>(),
             "hooks": m.hooks.keys().collect::<Vec<_>>(), "requires": m.requires,
@@ -1247,7 +1258,7 @@ pub fn resources() -> Result<Value, String> {
         for r in &m.resources {
             out.push(json!({
                 "addon": m.id, "addon_name": m.name, "category": m.category, "translations": m.translations, "id": r.id, "scope": r.scope, "label": r.label, "description": r.description,
-                "icon": r.icon, "columns": r.columns, "fields": r.fields, "create_label": r.create_label, "create_confirm": r.create_confirm,
+                "icon": r.icon, "logo": r.logo, "columns": r.columns, "fields": r.fields, "create_label": r.create_label, "create_confirm": r.create_confirm,
                 "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm,
                 "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields })).collect::<Vec<_>>(),
             }));

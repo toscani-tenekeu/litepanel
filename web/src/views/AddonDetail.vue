@@ -3,6 +3,7 @@ import { t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
+import FeatureIcon from '../components/FeatureIcon.vue'
 import Modal from '../components/Modal.vue'
 import { get, post, put, attempt, confirmAction, toast, waitTask, date } from '../api'
 import { learn } from '../i18n'
@@ -81,7 +82,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
   <template v-else>
     <div class="page-head">
       <div>
-        <div class="row"><span class="addon-mark"><Icon name="puzzle" :size="18" /></span><h1>{{ $t(a.name) }}</h1>
+        <div class="row"><FeatureIcon :look="{ logo: a.logo, icon: 'puzzle', color: '#8250df' }" :size="32" /><h1>{{ $t(a.name) }}</h1>
           <span class="badge" :class="a.enabled ? 'ok' : ''">{{ a.enabled ? $t('On') : $t('Off') }}</span></div>
         <p>{{ $t(a.description) }}</p>
         <p class="small">{{ $t('Version {0}', [a.version]) }}<template v-if="a.author"> {{ $t('· by {0}', [a.author]) }}</template> {{ $t('· installed {0}', [date(a.installed_at)]) }}<template v-if="a.homepage"> · <a :href="a.homepage" target="_blank" rel="noopener">{{ $t('Website') }}</a></template></p>

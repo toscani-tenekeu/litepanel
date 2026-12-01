@@ -3,6 +3,10 @@ import { t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
+import FeatureIcon from '../components/FeatureIcon.vue'
+import BrandIcon from '../components/BrandIcon.vue'
+import { lookFor } from '../look'
+import { logoFor } from '../logos'
 import Modal from '../components/Modal.vue'
 import { session, get, post, del, attempt, confirmAction, loadSession } from '../api'
 
@@ -99,7 +103,10 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
   <div v-if="!page" class="card empty">{{ $t('This page is not available. The addon may have been turned off.') }}</div>
   <template v-else>
     <div class="page-head">
-      <div><h1>{{ $t(page.label) }}</h1><p>{{ $t(page.description) }}</p></div>
+      <div class="row" style="gap: 14px; flex-wrap: nowrap; align-items: flex-start">
+        <FeatureIcon :look="lookFor(`${page.addon}/${page.id}`, page.icon || 'puzzle', page.logo)" :size="34" style="margin-top: 4px" />
+        <div><h1>{{ $t(page.label) }}</h1><p>{{ $t(page.description) }}</p></div>
+      </div>
       <div class="row">
         <button class="btn ghost icon" :title="$t('Refresh')" @click="load"><Icon name="refresh" /></button>
         <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ $t(page.create_label || 'New') }}</button>
@@ -117,7 +124,8 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
           <tbody>
             <tr v-for="r in rows" :key="r.id">
               <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
-                <b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
+                <span v-if="c.logo && logoFor(String(r[c.key] || '').split(' ')[0])" class="row" style="gap: 8px; flex-wrap: nowrap"><BrandIcon :name="String(r[c.key]).split(' ')[0]" :size="18" /><b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] }}</template></span>
+                <b v-else-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
               </td>
               <td class="actions">
                 <router-link v-if="page.addon === 'vps'" class="btn sm primary" :to="`/terminal?target=vps:${r.id}`"><Icon name="terminal" :size="15" />{{ $t('Console') }}</router-link>
