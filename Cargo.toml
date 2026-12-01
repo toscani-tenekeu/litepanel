@@ -1,6 +1,6 @@
 [package]
 name = "litepanel"
-version = "0.20.2"
+version = "0.20.3"
 edition = "2024"
 description = "Fast, lightweight Linux web control panel"
 license = "AGPL-3.0-only"

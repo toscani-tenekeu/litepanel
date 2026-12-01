@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick, onMounted } from 'vue'
-import { brand, applyBrand } from '../brand'
+import { brand, brandLogo, applyBrand } from '../brand'
 import { useRouter } from 'vue-router'
 import Logo from '../components/Logo.vue'
 import Icon from '../components/Icon.vue'
@@ -43,7 +43,7 @@ async function submit() {
 <template>
   <div class="login">
     <section class="login-brand" aria-hidden="true">
-      <div class="brand"><span class="mark"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="32" /></span>{{ brand.name || $t('litePanel') }}</div>
+      <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo lg" /><template v-else><span class="mark"><Logo :size="32" /></span>{{ brand.name || $t('litePanel') }}</template></div>
       <div>
         <h1>{{ $t('Your server, light and fast.') }}</h1>
         <p>{{ $t('Accounts, websites, mail and DNS from one small panel. Everything else is an addon.') }}</p>
@@ -52,7 +52,7 @@ async function submit() {
     </section>
     <div class="login-side">
       <form class="login-card form" @submit.prevent="submit">
-        <div class="brand"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else />{{ brand.name || $t('litePanel') }}</div>
+        <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else><Logo />{{ brand.name || $t('litePanel') }}</template></div>
         <div>
           <h2>{{ $t('Sign in') }}</h2>
           <p class="muted" style="margin: 0">{{ $t('Use your account.') }}</p>

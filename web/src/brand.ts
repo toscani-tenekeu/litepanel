@@ -1,14 +1,36 @@
 // Branding: the name, logo, colour and help link an account sees (set by its admin or reseller).
-import { reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
+import { isDark } from './theme'
 
 export interface Brand {
   name: string
   logo: string
+  logo_dark: string
+  favicon: string
+  favicon_dark: string
   color: string
   help_url: string
 }
 
-export const brand = reactive<Brand>({ name: '', logo: '', color: '', help_url: '' })
+const EMPTY: Brand = { name: '', logo: '', logo_dark: '', favicon: '', favicon_dark: '', color: '', help_url: '' }
+export const brand = reactive<Brand>({ ...EMPTY })
+
+// The logo for the current theme: the dark one in dark mode when there is one.
+export const brandLogo = computed(() => (isDark.value && brand.logo_dark) || brand.logo)
+
+// The browser tab icon follows the theme too; without one, the panel's own stays.
+function applyFavicon() {
+  const url = (isDark.value && brand.favicon_dark) || brand.favicon
+  let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')
+  if (!link) {
+    link = document.createElement('link')
+    link.rel = 'icon'
+    document.head.appendChild(link)
+  }
+  if (link.dataset.default === undefined) link.dataset.default = link.getAttribute('href') || ''
+  link.href = url || link.dataset.default
+}
+watch(isDark, applyFavicon)
 
 const VARS = ['--on-brand', '--brand', '--brand-hover', '--brand-active', '--side', '--side-hover', '--side-active', '--side-text', '--side-muted', '--side-line']
 
@@ -23,7 +45,8 @@ export function isLight(hex: string) {
 }
 
 export function applyBrand(b: Partial<Brand> | null | undefined) {
-  Object.assign(brand, { name: '', logo: '', color: '', help_url: '' }, b || {})
+  Object.assign(brand, EMPTY, b || {})
+  applyFavicon()
   const root = document.documentElement.style
   for (const v of VARS) root.removeProperty(v)
   const c = brand.color

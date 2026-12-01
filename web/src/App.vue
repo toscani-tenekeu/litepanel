@@ -6,7 +6,7 @@ import Logo from './components/Logo.vue'
 import FeatureIcon from './components/FeatureIcon.vue'
 import { lookFor } from './look'
 import { useNav } from './nav'
-import { brand } from './brand'
+import { brand, brandLogo } from './brand'
 import { tasks, work, stopAll, stopTask } from './tasks'
 import Modal from './components/Modal.vue'
 import { session, get, post, toasts, ask, attempt, loadSession, net, confirmAction, toast } from './api'
@@ -137,10 +137,10 @@ function answer(v: boolean) {
       <button v-if="!immersive" class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
       <!-- The main views have no sidebar: their tiles are the menu. The brand leads home. -->
       <template v-else>
-        <router-link to="/" class="brand"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="26" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
+        <router-link to="/" class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else><Logo :size="26" /><span>{{ brand.name || $t('litePanel') }}</span></template></router-link>
         <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><Icon name="chevron" :size="14" class="crumb-sep" /><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
       </template>
-      <button class="head-search" :aria-label="$t('Search')" @click="searching = true">
+      <button class="head-search" data-no-busy :aria-label="$t('Search')" @click="searching = true">
         <Icon name="search" :size="16" /><span>{{ $t('Search…') }}</span><kbd>{{ mac ? '⌘' : 'Ctrl' }} K</kbd>
       </button>
       <div class="spacer" />
@@ -199,7 +199,7 @@ function answer(v: boolean) {
           </router-link>
         </template>
       </nav>
-      <router-link to="/" class="side-brand" :title="brand.name || 'litePanel'"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="24" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
+      <router-link to="/" class="side-brand" :title="brand.name || 'litePanel'"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else><Logo :size="24" /><span>{{ brand.name || $t('litePanel') }}</span></template></router-link>
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">
