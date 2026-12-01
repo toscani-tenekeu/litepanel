@@ -72,6 +72,17 @@ async function copy(text: string) {
 }
 
 async function runAction(row: any, a: any) {
+  // One-click sign-in: the tab opens now (browsers block it later), the address follows.
+  if (a.open) {
+    const w = window.open('about:blank', '_blank')
+    try {
+      const r: any = await post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: {} })
+      const url = String(r.message || '').trim()
+      if (w && /^https?:\/\//.test(url)) w.location.href = url
+      else { w?.close(); if (url) toast(url, 'error') }
+    } catch (e: any) { w?.close(); toast(e.message, 'error') }
+    return
+  }
   if (a.fields?.length) {
     form.value = { title: a.label, fields: a.fields, values: defaults(a.fields), submit: (v) => post(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}/${a.id}`, { inputs: v }) }
     return
@@ -143,7 +154,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
               </td>
               <td class="actions">
                 <router-link v-if="page.addon === 'vps'" class="btn sm primary" :to="`/terminal?target=vps:${r.id}`"><Icon name="terminal" :size="15" />{{ $t('Console') }}</router-link>
-                <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger }" @click="runAction(r, a)">{{ $t(a.label) }}</button>
+                <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger, icon: a.icon, ghost: a.icon }" :title="$t(a.label)" :aria-label="$t(a.label)" @click="runAction(r, a)"><Icon v-if="a.icon" :name="a.icon" :size="16" /><template v-else>{{ $t(a.label) }}</template></button>
                 <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove(r)"><Icon name="trash" :size="15" /></button>
               </td>
             </tr>

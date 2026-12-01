@@ -184,7 +184,7 @@ function answer(v: boolean) {
           </router-link>
         </template>
       </nav>
-      <router-link to="/" class="side-brand" :title="brand.name || 'litePanel'"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else plain :size="24" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
+      <router-link to="/" class="side-brand" :title="brand.name || 'litePanel'"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="24" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">

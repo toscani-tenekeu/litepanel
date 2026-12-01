@@ -760,3 +760,19 @@ button.is-busy > .busy-spin { width: 14px; height: 14px; flex-shrink: 0; }
 .rail-id .rail-avatar.os { background: #fff; border: 1px solid var(--border); }
 .ext-link { display: inline-flex; align-items: center; gap: 6px; }
 .copy-btn { margin-left: 4px; vertical-align: middle; }
+/* the sidebar is see-through: only icons, labels and the current page's mark */
+.side { background: var(--bg); color: var(--text); color-scheme: normal; border-right: 1px solid var(--border); border-top-right-radius: 0; }
+.nav .group { color: var(--muted); }
+.nav a { color: var(--text); font-weight: 500; }
+.nav a:hover { background: var(--layer-hover); }
+.nav a.router-link-exact-active, .nav a.active { background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--brand); font-weight: 600; }
+.nav a.router-link-exact-active::before, .nav a.active::before { background: var(--brand); }
+.nav .divider { background: var(--border); }
+.side-foot { border-top-color: var(--border); }
+.side-brand, .side-brand span { color: var(--text) !important; }
+.side-brand:hover { background: var(--layer-hover); }
+.pin { color: var(--muted); }
+.pin:hover { background: var(--layer-hover); color: var(--text); }
+.nav-count { background: var(--brand); color: var(--on-brand, #fff); }
+.side * { scrollbar-color: var(--border) transparent; }
+.shell.auto .side:hover { background: var(--bg); }
