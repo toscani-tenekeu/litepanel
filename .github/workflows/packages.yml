@@ -29,8 +29,8 @@ jobs:
         run: |
           set -euo pipefail
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
-          gh release download "$TAG" -p litepanel-x86_64-linux -p litepanel-x86_64-linux.sha256 -p install.sh
-          sha256sum -c litepanel-x86_64-linux.sha256
+          gh release download "$TAG" -D rel -p litepanel-x86_64-linux -p litepanel-x86_64-linux.sha256 -p install.sh
+          (cd rel && sha256sum -c litepanel-x86_64-linux.sha256)
           export LP_PKG_VERSION="${TAG#v}"
           mkdir -p out
           "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p deb -t out/

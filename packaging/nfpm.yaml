@@ -22,10 +22,10 @@ depends:
   - unzip
   - quota
 contents:
-  - src: ./litepanel-x86_64-linux
+  - src: ./rel/litepanel-x86_64-linux
     dst: /usr/lib/litepanel/litepanel
     file_info: { mode: 0755 }
-  - src: ./install.sh
+  - src: ./rel/install.sh
     dst: /usr/share/litepanel/install.sh
     file_info: { mode: 0644 }
   - src: ./uninstall.sh
