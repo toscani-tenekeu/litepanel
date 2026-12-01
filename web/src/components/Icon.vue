@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Small stroke icons, drawn on a 24px grid.
-const props = defineProps<{ name: string; size?: number }>()
+// color: a coloured icon (outline in the colour, main shape tinted), like the feature icons of
+// classic control panels. Without it, a plain line icon in the text colour.
+const props = defineProps<{ name: string; size?: number; color?: string }>()
 const paths: Record<string, string> = {
   dashboard: 'M4.5 17a8 8 0 1 1 15 0M12 13l3.5-3.5M12 13h.01M7 17h10',
   users: 'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.2a3.5 3.5 0 0 1 0 6.6',
@@ -53,11 +55,41 @@ const paths: Record<string, string> = {
   paste: 'M9 4h6v3H9zM7 5H5v16h14V5h-2M9 13h6M9 17h4',
   unarchive: 'M3 4h18v4H3zM5 8v12h14V8M12 11v6M9.5 14.5L12 17l2.5-2.5',
 }
+// The main closed shape of each icon, tinted when the icon is coloured.
+const bodies: Record<string, string> = {
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
+  mail: 'M3 6h18v12H3z',
+  lock: 'M6 11h12v9H6z',
+  shield: 'M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z',
+  file: 'M6 3h8l4 4v14H6z',
+  archive: 'M3 4h18v4H3zM5 8h14v12H5z',
+  server: 'M4 4h16v6H4zM4 14h16v6H4z',
+  dns: 'M4 5h16v5H4zM4 14h16v5H4z',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  terminal: 'M4 5h16v14H4z',
+  apps: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  package: 'M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z',
+  database: 'M12 3c4.4 0 8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3V6c0-1.7 3.6-3 8-3z',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  users: 'M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+  dashboard: 'M4.5 17a8 8 0 1 1 15 0z',
+  key: 'M10.5 13.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  history: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  sliders: 'M3 4h18v16H3z',
+  list: 'M3 4h18v16H3z',
+  services: 'M3 4h18v16H3z',
+  download: 'M5 17h14v4H5z',
+  arrow: 'M4 6h16v12H4z',
+  puzzle: 'M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z',
+}
+
 </script>
 
 <template>
   <svg :width="props.size ?? 18" :height="props.size ?? 18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path :d="paths[props.name] || paths.puzzle" />
+    <path v-if="props.color && bodies[props.name]" :d="bodies[props.name]" :fill="props.color" fill-opacity="0.16" stroke="none" />
+    <path :d="paths[props.name] || paths.puzzle" :stroke="props.color || 'currentColor'" />
   </svg>
 </template>

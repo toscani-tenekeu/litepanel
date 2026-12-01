@@ -3,6 +3,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
+import FeatureIcon from './components/FeatureIcon.vue'
+import { lookFor } from './look'
 import { brand } from './brand'
 import { tasks, work, stopAll } from './tasks'
 import Modal from './components/Modal.vue'
@@ -77,7 +79,7 @@ watch(menu, (v) => (v ? document.addEventListener('click', closeMenu) : document
 const role = computed(() => session.user?.role)
 const nav = computed(() => {
   const r = role.value
-  const g: { title: string; items: { to: string; label: string; icon: string }[] }[] = [
+  const g: { title: string; items: { to: string; label: string; icon: string; key?: string; logo?: string }[] }[] = [
     { title: '', items: [{ to: '/', label: 'Dashboard', icon: 'dashboard' }] },
   ]
   if (r === 'admin' || r === 'reseller') {
@@ -88,11 +90,11 @@ const nav = computed(() => {
     ] })
   } else {
     // An account's pages, grouped by what they are about (the addon's category).
-    const page = (p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle' })
+    const page = (p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle', key: `${p.addon}/${p.id}`, logo: p.logo })
     const userPages = session.pages.filter((p: any) => p.scope !== 'admin')
     const of = (...cats: string[]) => userPages.filter((p: any) => cats.includes(p.category)).map(page)
     const known = ['Web', 'Mail', 'Databases', 'Files', 'Security', 'Containers', 'Monitoring']
-    const groups: [string, { to: string; label: string; icon: string }[]][] = [
+    const groups: [string, { to: string; label: string; icon: string; key?: string; logo?: string }[]][] = [
       ['Websites', [
         { to: '/domains', label: 'Domains', icon: 'globe' },
         ...(session.user?.system_user ? [...(session.features_off?.includes('files') ? [] : [{ to: '/files', label: 'Files', icon: 'folder' }]), ...(has('panel:terminal') ? [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }] : [])] : []),
@@ -111,7 +113,7 @@ const nav = computed(() => {
     g.push({ title: 'Server', items: [
       ...(has('panel:services') ? [{ to: '/services', label: 'Services', icon: 'services' }] : []),
       { to: '/addons', label: 'Addons', icon: 'puzzle' },
-      ...session.pages.filter((p: any) => p.scope === 'admin').map((p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle' })),
+      ...session.pages.filter((p: any) => p.scope === 'admin').map((p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle', key: `${p.addon}/${p.id}`, logo: p.logo })),
       ...(has('panel:firewall') ? [{ to: '/firewall', label: 'Firewall', icon: 'shield' }] : []),
       { to: '/updates', label: 'Updates', icon: 'download' },
       ...(has('panel:terminal') ? [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }] : []),
@@ -198,7 +200,7 @@ function answer(v: boolean) {
           <div v-if="grp.title" class="group">{{ $t(grp.title) }}</div>
           <router-link v-for="i in grp.items" :key="i.to" :to="i.to" :title="$t(i.label)"
             :class="{ active: i.to !== '/' && route.path.startsWith(i.to) }">
-            <Icon :name="i.icon" :size="16" /><span>{{ $t(i.label) }}</span>
+            <FeatureIcon :look="lookFor((i as any).key || i.to, i.icon, (i as any).logo)" :size="14" tile /><span>{{ $t(i.label) }}</span>
           </router-link>
         </template>
       </nav>

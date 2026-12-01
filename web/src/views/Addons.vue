@@ -3,8 +3,17 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import FeatureIcon from '../components/FeatureIcon.vue'
 import { get, post, del, attempt, toast, waitTask, newer, confirmAction } from '../api'
 import { learn, t } from '../i18n'
+
+// An addon's mark: its product logo, else a coloured icon for its kind.
+const KIND: Record<string, [string, string]> = {
+  Web: ['globe', '#1d8cd8'], Mail: ['mail', '#e8751a'], Databases: ['database', '#0f9d9a'], Files: ['folder', '#d69e00'],
+  Backups: ['archive', '#1d8cd8'], Security: ['shield', '#d73a49'], Monitoring: ['dashboard', '#1d8cd8'], Containers: ['server', '#6e7781'],
+  Server: ['server', '#1f9d55'], Billing: ['package', '#8250df'],
+}
+const markOf = (a: any) => ({ logo: a.logo, icon: KIND[a.category]?.[0] || 'puzzle', color: KIND[a.category]?.[1] || '#8250df' })
 
 const router = useRouter()
 const tab = ref<'installed' | 'catalog' | 'catalogs'>('installed')
@@ -123,7 +132,7 @@ function size(n: number) {
     <div v-else class="grid g2">
       <div v-for="a in installed" :key="a.id" class="card addon" style="cursor: pointer" @click="router.push(`/addons/${a.id}`)">
         <div class="spread">
-          <div class="row"><span class="addon-mark"><Icon name="puzzle" :size="18" /></span><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.category"> · {{ $t(a.category) }}</template></div></div></div>
+          <div class="row"><FeatureIcon :look="markOf(a)" :size="28" /><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.publisher"> · {{ $t('by {0}', [a.publisher]) }}</template><template v-else-if="a.category"> · {{ $t(a.category) }}</template></div></div></div>
           <span class="badge" :class="a.enabled ? 'ok' : ''">{{ a.enabled ? $t('On') : $t('Off') }}</span>
         </div>
         <p class="muted" style="margin: 12px 0 0">{{ $t(a.description) }}</p>
@@ -145,7 +154,7 @@ function size(n: number) {
     <div v-else class="grid g2">
       <div v-for="a in catalog" :key="a.registry + '/' + a.id" class="card addon">
         <div class="spread">
-          <div class="row"><span class="addon-mark"><Icon name="puzzle" :size="18" /></span><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.category"> · {{ $t(a.category) }}</template> · {{ size(a.size) }}</div></div></div>
+          <div class="row"><FeatureIcon :look="markOf(a)" :size="28" /><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.publisher"> · {{ $t('by {0}', [a.publisher]) }}</template><template v-else-if="a.category"> · {{ $t(a.category) }}</template> · {{ size(a.size) }}</div></div></div>
           <span v-if="byId[a.id] && !sameSource(a)" class="badge">{{ $t('Installed from another source') }}</span>
           <template v-else-if="byId[a.id]">
             <button v-if="newer(a.version, byId[a.id].version)" class="btn sm primary" :disabled="!!busy" @click="confirm = a"><span v-if="busy === a.id" class="spin" />{{ $t('Update to {0}', [a.version]) }}</button>

@@ -215,7 +215,7 @@ async fn build_registry(dir: &std::path::Path, keyfile: &str) -> Result<(), Stri
         entries.push(serde_json::json!({
             "translations": translations,
             "id": m.id, "name": m.name, "version": m.version, "description": m.description,
-            "author": m.author, "homepage": m.homepage, "category": m.category, "core": m.core,
+            "author": m.author, "homepage": m.homepage, "category": m.category, "core": m.core, "logo": m.logo, "publisher": m.publisher,
             "families": m.families, "permissions": m.permissions,
             "requires": m.requires, "url": format!("dist/{name}"), "sha256": crate::util::hex(&Sha256::digest(&bytes)), "size": bytes.len(),
         }));
