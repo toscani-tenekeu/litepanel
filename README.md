@@ -43,16 +43,17 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`).
 
 | | |
 |---|---|
-| **Accounts** | Admin, resellers and users; packages with limits and the features each one includes; suspend; log in as; reseller branding and name servers |
-| **Websites** | Domains, subdomains and aliases; a page per domain; free SSL that renews itself; redirects, protected folders, error pages; PHP version per website; one-click apps (WordPress, Joomla, Nextcloud…); Node.js and Python apps with their version; Git deploy; visitor statistics |
-| **Email** | Mailboxes, forwarders, catch-all, autoresponders, spam filter, DKIM/SPF/DMARC, webmail |
-| **Databases** | MariaDB with phpMyAdmin, PostgreSQL, MongoDB, Redis, SQLite |
-| **Files** | File manager like a desktop explorer (right-click, keyboard, 3 layouts) with archive, media preview and code editor addons; FTP and SFTP, cron jobs, web terminal |
+| **Accounts** | Admin, resellers and users; packages with limits and the features each one includes; limits for disk, domains and VPS count with reseller ceilings; suspend; log in as; reseller branding with light and dark logos and favicons, name servers |
+| **Websites** | Domains, subdomains and aliases; a page per domain; free SSL that renews itself; redirects, protected folders, error pages; PHP version per website; one-click apps (WordPress, Joomla, Nextcloud…); Node.js, Python and Ruby apps with their version; remove a domain with or without its site files and email; Git deploy; visitor statistics |
+| **Email** | Mailboxes, forwarders, catch-all, autoresponders, spam filter, DKIM/SPF/DMARC, one-click sign-in to webmail |
+| **Databases** | MariaDB with one-click sign-in to phpMyAdmin, PostgreSQL, MongoDB, Redis, SQLite |
+| **Files** | File manager like a desktop explorer (right-click, keyboard, 3 layouts) with archive, media preview and code editor addons; FTP and SFTP, cron jobs, web terminal (dark by default, copy, safe paste, full screen) |
 | **Backups** | Each account picks what to back up (files, databases, email, DNS) and when; restore everything or one folder, database or mailbox; restore a deleted account, a reseller with its accounts or the whole panel; copies to SFTP or S3 |
 | **Server** | Live stats, services, safe firewall (changes undo themselves unless kept), graded updates, DNS server, Fail2ban, malware scan, alerts |
 | **VPS** | Linux containers (Ubuntu, Debian, AlmaLinux) with root access and a console, Docker stacks |
 | **Safety** | 2FA, API tokens, activity log; risky actions ask first; dangerous updates blocked |
 | **Billing** | WHMCS module |
+| **Interface** | A home page per role with an info panel and a tile for every tool; search anywhere with Ctrl+K; running tasks in the menu with Stop; calm status dots |
 | **Languages** | English, French |
 
 <table>
@@ -63,6 +64,10 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`).
 <tr>
 <td><img src="docs/screenshots/files-dark.png" alt="File manager"></td>
 <td><img src="docs/screenshots/firewall.png" alt="Firewall"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/terminal.png" alt="Terminal"></td>
+<td><img src="docs/screenshots/nodejs.png" alt="Node.js apps"></td>
 </tr>
 </table>
 
