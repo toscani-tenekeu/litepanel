@@ -7,7 +7,12 @@ set -euo pipefail
 purge=0
 [ "${1:-}" = "--purge" ] && purge=1
 
-systemctl disable --now litepanel.service litepanel-agent.service litepanel-firewall.service litepanel-quota.service 2>/dev/null || true
+# One by one: systemctl gives up on all of them when one is missing (the firewall
+# unit only exists with the Firewall addon).
+for u in litepanel.service litepanel-agent.service litepanel-firewall.service litepanel-quota.service; do
+  systemctl disable --now "$u" 2>/dev/null || true
+done
+nft list table inet litepanel >/dev/null 2>&1 && nft delete table inet litepanel || true
 nft delete table inet litepanel 2>/dev/null || true
 
 if [ "$purge" = 1 ] && getent group litepanel-users >/dev/null; then
