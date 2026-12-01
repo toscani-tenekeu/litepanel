@@ -1,0 +1,35 @@
+# .deb and .rpm for each release (built by .github/workflows/packages.yml).
+name: litepanel
+arch: amd64
+platform: linux
+version: ${LP_PKG_VERSION}
+section: admin
+priority: optional
+maintainer: litePanel <noreply@github.com>
+description: |
+  Fast, lightweight web control panel for Linux servers.
+  Installing this package sets litePanel up exactly like install.sh.
+vendor: litePanel
+homepage: https://github.com/toscani-tenekeu/litepanel
+license: AGPL-3.0
+# Everything install.sh would otherwise install, since apt and dnf are busy
+# while this package installs.
+depends:
+  - curl
+  - tar
+  - nftables
+  - zip
+  - unzip
+  - quota
+contents:
+  - src: ./litepanel-x86_64-linux
+    dst: /usr/lib/litepanel/litepanel
+    file_info: { mode: 0755 }
+  - src: ./install.sh
+    dst: /usr/share/litepanel/install.sh
+    file_info: { mode: 0644 }
+  - src: ./uninstall.sh
+    dst: /usr/share/litepanel/uninstall.sh
+    file_info: { mode: 0644 }
+scripts:
+  postinstall: ./packaging/postinstall.sh

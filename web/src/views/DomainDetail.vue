@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
-import { session, get, post, attempt, toast, date } from '../api'
+import { session, get, post, attempt, toast, date, confirmAction } from '../api'
 
 // One domain and everything about it (like DirectAdmin's domain view): its website and
 // folder, certificate, DNS records, email accounts and what runs on it.
@@ -57,6 +57,7 @@ async function load() {
 onMounted(load)
 
 async function getCert() {
+  if (!(await confirmAction(ssl.value?.status === 'Active' ? 'Renew certificate' : 'Get a certificate', `Ask Let's Encrypt for a certificate for ${name.value}? It must point to this server. Let's Encrypt limits how often a name can be renewed, so do it only when needed: it also renews by itself.`, ssl.value?.status === 'Active' ? 'Renew' : 'Get it'))) return
   busy.value = true
   try {
     const r = await post(`/pages/ssl/certs/${encodeURIComponent(name.value)}/issue`, { inputs: {} })
@@ -68,6 +69,7 @@ async function getCert() {
   load()
 }
 async function pull() {
+  if (!(await confirmAction('Pull now', `Update ${name.value} from its Git repository? Files you changed by hand in that folder are replaced by the repository's.`, 'Pull'))) return
   if (await attempt(() => post(`/pages/git/repos/${encodeURIComponent(name.value)}/pull`, { inputs: {} }), 'Updated')) load()
 }
 </script>

@@ -3,20 +3,33 @@ import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import { session, get, post, put, del, attempt, confirmAction, toast, mb, limit } from '../api'
+import { lang } from '../i18n'
 
 const isAdmin = computed(() => session.user?.role === 'admin')
 const list = ref<any[]>([])
 const edit = ref<any>(null)
 const busy = ref(false)
 
-const blank = () => ({ id: 0, name: '', kind: 'user', disk_mb: 1024, bandwidth_mb: 10240, domains: 1, subdomains: 5, aliases: 5, inodes: 0, cpu_pct: 100, ram_mb: 1024, max_users: 0 })
+const blank = () => ({ id: 0, name: '', kind: 'user', disk_mb: 1024, bandwidth_mb: 10240, domains: 1, subdomains: 5, aliases: 5, inodes: 0, cpu_pct: 100, ram_mb: 1024, max_users: 0, off: ['vps', 'docker'] })
 const fields = [
   ['disk_mb', 'Disk (MB)'], ['bandwidth_mb', 'Bandwidth per month (MB)'], ['domains', 'Domains'], ['subdomains', 'Subdomains'],
   ['aliases', 'Domain aliases'], ['inodes', 'Files (inodes)'], ['cpu_pct', 'CPU (% of one core)'], ['ram_mb', 'Memory (MB)'],
 ] as const
 
+const features = ref<any[]>([])
 async function load() {
   list.value = await get('/packages')
+  features.value = await get('/packages/features').catch(() => [])
+}
+// Features a reseller's own package leaves out stay out of the packages it sells.
+const ownOff = computed<string[]>(() => (session.user?.role === 'reseller' ? session.package?.off || [] : []))
+function toggle(id: string, on: boolean) {
+  const off = new Set<string>(edit.value.off || [])
+  on ? off.delete(id) : off.add(id)
+  edit.value.off = [...off]
+}
+function openEdit(p: any) {
+  edit.value = { ...p, off: [...(p.off || [])] }
 }
 onMounted(load)
 
@@ -60,7 +73,7 @@ async function remove(p: any) {
             <td>{{ p.users }}<span v-if="p.kind === 'reseller'" class="muted small"> {{ $t('· up to {0} each', [limit(p.max_users)]) }}</span></td>
             <td v-if="isAdmin">{{ p.owner || $t('admin') }}</td>
             <td class="actions">
-              <button class="btn sm icon ghost" :title="$t('Edit')" @click="edit = { ...p }"><Icon name="edit" :size="16" /></button>
+              <button class="btn sm icon ghost" :title="$t('Edit')" @click="openEdit(p)"><Icon name="edit" :size="16" /></button>
               <button class="btn sm icon ghost danger" :title="$t('Delete')" @click="remove(p)"><Icon name="trash" :size="16" /></button>
             </td>
           </tr>
@@ -80,6 +93,16 @@ async function remove(p: any) {
       <div class="form cols">
         <label v-for="[k, label] in fields" :key="k" class="field"><span>{{ $t(label) }}</span><input v-model.number="edit[k]" type="number" min="0" /></label>
         <label v-if="edit.kind === 'reseller'" class="field"><span>{{ $t('Max accounts') }}</span><input v-model.number="edit.max_users" type="number" min="0" /></label>
+      </div>
+      <div v-if="features.length" class="field">
+        <span>{{ $t('Features') }}</span>
+        <div class="checks">
+          <label v-for="f in features" :key="f.id" class="check" :title="ownOff.includes(f.id) ? $t('Not in your own package') : ''">
+            <input type="checkbox" :checked="!edit.off?.includes(f.id)" :disabled="ownOff.includes(f.id)" @change="toggle(f.id, ($event.target as HTMLInputElement).checked)" />
+            {{ f.translations?.[lang]?.[f.name] || $t(f.name) }}
+          </label>
+        </div>
+        <small>{{ $t('Accounts on this package see only what is ticked. VPS and Docker use real server resources, so give them only to packages meant for it.') }}</small>
       </div>
     </form>
     <template #foot>

@@ -22,10 +22,11 @@ async function loadDomains() {
 }
 watch(() => session.user?.id, loadDomains, { immediate: true })
 const currentDomain = computed(() => (route.path.startsWith('/domains/') ? decodeURIComponent(route.path.slice(9)) : ''))
-function pickDomain(e: Event) {
-  const v = (e.target as HTMLSelectElement).value
-  if (v) router.push(`/domains/${v}`)
+const domMenu = ref(false)
+function closeDomMenu(e: MouseEvent) {
+  if (!(e.target as HTMLElement).closest('.menu-wrap')) domMenu.value = false
 }
+watch(domMenu, (v) => (v ? document.addEventListener('click', closeDomMenu) : document.removeEventListener('click', closeDomMenu)))
 
 // A new page shows a skeleton until its first data has arrived (only if that takes a moment),
 // then its blocks rise in. A thin bar at the top shows any request in progress.
@@ -62,7 +63,7 @@ function toggleMenu() {
   if (matchMedia('(max-width: 1055px)').matches) open.value = !open.value
   else toggleSidebar()
 }
-watch(() => route.fullPath, () => { open.value = false; menu.value = false })
+watch(() => route.fullPath, () => { open.value = false; menu.value = false; domMenu.value = false })
 const initials = computed(() => (session.user?.username || '?').slice(0, 2).toUpperCase())
 function closeMenu(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest('.menu-wrap')) menu.value = false
@@ -90,7 +91,7 @@ const nav = computed(() => {
     const groups: [string, { to: string; label: string; icon: string }[]][] = [
       ['Websites', [
         { to: '/domains', label: 'Domains', icon: 'globe' },
-        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }, { to: '/terminal', label: 'Terminal', icon: 'terminal' }] : []),
+        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }, ...(session.features_off?.includes('terminal') ? [] : [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }])] : []),
         ...of('Web'),
       ]],
       ['Email', of('Mail')],
@@ -150,12 +151,15 @@ function answer(v: boolean) {
     <div class="loadbar" :class="{ on: busy }" />
     <header class="head">
       <button class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
-      <router-link to="/" class="brand"><Logo :size="26" /><span>{{ $t('litePanel') }}</span></router-link>
       <div class="spacer" />
-      <select v-if="domains.length" class="domain-pick" :value="currentDomain" :aria-label="$t('Domain')" @change="pickDomain">
-        <option value="">{{ $t('Pick a domain…') }}</option>
-        <option v-for="d in domains" :key="d" :value="d">{{ d }}</option>
-      </select>
+      <div v-if="session.user?.role === 'user' && domains.length" class="menu-wrap">
+        <button class="domain-btn" :aria-expanded="domMenu" @click="domMenu = !domMenu">
+          <Icon name="globe" :size="16" /><span>{{ currentDomain || $t('Domains') }}</span><Icon name="chevron" :size="14" class="chev" />
+        </button>
+        <div v-if="domMenu" class="menu domain-menu" role="menu">
+          <router-link v-for="d in domains" :key="d" :to="`/domains/${d}`" :class="{ on: d === currentDomain }"><Icon name="globe" :size="15" />{{ d }}</router-link>
+        </div>
+      </div>
       <button class="head-btn" @click="toggleTheme" :title="$t(isDark ? 'Light mode' : 'Dark mode')" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')">
         <Icon :name="isDark ? 'sun' : 'moon'" :size="20" />
       </button>
@@ -183,6 +187,7 @@ function answer(v: boolean) {
           </router-link>
         </template>
       </nav>
+      <router-link to="/" class="side-brand" :title="$t('litePanel')"><Logo plain :size="24" /><span>{{ $t('litePanel') }}</span></router-link>
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">

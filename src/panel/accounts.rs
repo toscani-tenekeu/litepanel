@@ -67,10 +67,45 @@ pub struct Package {
     pub kind: String,
     pub name: String,
     pub l: Limits,
+    /// Features this package turns off: addon ids and "terminal".
+    pub off: Vec<String>,
+}
+
+/// "vps, docker" -> ["vps", "docker"]: trimmed, valid ids only, no repeats.
+pub fn parse_off(s: &str) -> Vec<String> {
+    let mut v: Vec<String> = s
+        .split(',')
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty() && x.len() <= 40 && x.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_'))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Features turned off for an account by its package (and, for its reseller's package, those too).
+pub fn features_off(conn: &Connection, user_id: i64) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut id = Some(user_id);
+    for _ in 0..3 {
+        let Some(u) = id else { break };
+        let row: Option<(Option<i64>, Option<i64>)> =
+            conn.query_row("SELECT package_id, parent_id FROM users WHERE id = ?1", [u], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten();
+        let Some((pkg, parent)) = row else { break };
+        if let Some(p) = pkg {
+            if let Ok(Some(off)) = conn.query_row("SELECT off FROM packages WHERE id = ?1", [p], |r| r.get::<_, String>(0)).optional() {
+                out.extend(parse_off(&off));
+            }
+        }
+        id = parent;
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 const PKG_COLS: &str =
-    "id, owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users";
+    "id, owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, off";
 
 fn pkg_row(r: &rusqlite::Row) -> rusqlite::Result<Package> {
     Ok(Package {
@@ -89,6 +124,7 @@ fn pkg_row(r: &rusqlite::Row) -> rusqlite::Result<Package> {
             ram_mb: r.get(11)?,
             max_users: r.get(12)?,
         },
+        off: parse_off(&r.get::<_, String>(13)?),
     })
 }
 
@@ -97,7 +133,7 @@ pub fn load_package(conn: &Connection, id: i64) -> rusqlite::Result<Option<Packa
 }
 
 fn pkg_json(p: &Package) -> Value {
-    let mut v = json!({ "id": p.id, "owner_id": p.owner_id, "kind": p.kind, "name": p.name });
+    let mut v = json!({ "id": p.id, "owner_id": p.owner_id, "kind": p.kind, "name": p.name, "off": p.off });
     for (k, n) in p.l.fields() {
         v[k] = json!(n);
     }
@@ -150,6 +186,8 @@ pub struct PackageBody {
     kind: String,
     #[serde(flatten)]
     limits: Limits,
+    #[serde(default)]
+    off: Vec<String>,
 }
 
 fn user_kind() -> String {
@@ -184,6 +222,10 @@ fn check_package(conn: &Connection, auth: &Auth, b: &PackageBody) -> Result<(), 
                 return Err(bad(format!("{} cannot be above your own limit ({mine})", label(k))));
             }
         }
+        let given = parse_off(&b.off.join(","));
+        if let Some(f) = own.off.iter().find(|f| !given.contains(f)) {
+            return Err(bad(format!("Your own package does not include {f}, so this one cannot either")));
+        }
     }
     Ok(())
 }
@@ -195,9 +237,9 @@ pub async fn create_package(State(app): State<App>, auth: Auth, Json(b): Json<Pa
     let l = &b.limits;
     let max_users = if b.kind == "reseller" { l.max_users } else { 0 };
     conn.execute(
-        "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-        params![pkg_owner(&auth), b.kind, b.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, max_users, now()],
+        "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at, off)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+        params![pkg_owner(&auth), b.kind, b.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, max_users, now(), parse_off(&b.off.join(",")).join(",")],
     )
     .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
     let id = conn.last_insert_rowid();
@@ -218,8 +260,8 @@ pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i
         check_package(&conn, &auth, &b2)?;
         let l = &b2.limits;
         conn.execute(
-            "UPDATE packages SET name=?1, disk_mb=?2, bandwidth_mb=?3, domains=?4, subdomains=?5, aliases=?6, inodes=?7, cpu_pct=?8, ram_mb=?9, max_users=?10 WHERE id=?11",
-            params![b2.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, if p.kind == "reseller" { l.max_users } else { 0 }, id],
+            "UPDATE packages SET name=?1, disk_mb=?2, bandwidth_mb=?3, domains=?4, subdomains=?5, aliases=?6, inodes=?7, cpu_pct=?8, ram_mb=?9, max_users=?10, off=?12 WHERE id=?11",
+            params![b2.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, if p.kind == "reseller" { l.max_users } else { 0 }, id, parse_off(&b2.off.join(",")).join(",")],
         )
         .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
         let mut st = conn.prepare("SELECT username, system_user FROM users WHERE package_id = ?1")?;

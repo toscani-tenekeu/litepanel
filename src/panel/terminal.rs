@@ -47,6 +47,13 @@ pub async fn ws(State(app): State<App>, auth: Auth, headers: HeaderMap, Query(q)
     if kind != "root" && db::setting(&app.db.get(), "terminal_users").as_deref() == Some("0") {
         return Err(ApiError(StatusCode::FORBIDDEN, "The web terminal is turned off on this server".into()));
     }
+    if kind != "root" {
+        let off = crate::panel::accounts::features_off(&app.db.get(), auth.user.id);
+        let need = if kind == "vps" { "vps" } else { "terminal" };
+        if off.iter().any(|f| f == need) {
+            return Err(ApiError(StatusCode::FORBIDDEN, "Your package does not include this".into()));
+        }
+    }
     auth.audit(&app.db, "terminal_open", &q.target);
     let (c, r) = (q.cols, q.rows);
     Ok(up.max_message_size(1 << 20).on_upgrade(move |socket| bridge(socket, kind, user, vps, c, r)))

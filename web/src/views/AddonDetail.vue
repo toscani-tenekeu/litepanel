@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
@@ -51,7 +52,7 @@ async function save() {
 }
 
 async function run(act: any) {
-  if (act.confirm && !(await confirmAction(act.label, act.confirm, act.label))) return
+  if (!READONLY.test(act.id) && !(await confirmAction(act.label, act.confirm || t('Run "{0}"? It changes this server.', [t(act.label)]), act.label))) return
   busy.value = act.id
   let r: any
   const okd = await attempt(async () => (r = await post(`/addons/${id}/actions/${act.id}`)))
@@ -71,6 +72,8 @@ async function remove() {
     router.push('/addons')
   } else out.value = { title: 'Removal failed', text: t.log, ok: false }
 }
+// Actions that only show something run without asking; every other one asks first.
+const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
 </script>
 
 <template>
