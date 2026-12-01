@@ -168,6 +168,7 @@ function answer(v: boolean) {
       </div>
       <router-link to="/tasks" class="small" @click="taskPanel = false">{{ $t('All tasks') }}</router-link>
     </div>
+    <div v-if="net.orphan && !work.slow" class="working-bar" role="status"><span class="spin" />{{ $t('Working…') }}</div>
     <div v-if="work.slow" class="working-bar" role="status">
       <span class="spin" />{{ $t('Working…') }}
       <button class="btn sm danger" @click="stopAll"><Icon name="stop" :size="14" />{{ $t('Stop') }}</button>

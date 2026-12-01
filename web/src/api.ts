@@ -36,7 +36,7 @@ export class ApiError extends Error {
 }
 
 /** Requests in flight, for the loading bar and page skeletons. */
-export const net = reactive({ pending: 0 })
+export const net = reactive({ pending: 0, orphan: 0 })
 
 // The button that started an action shows a spinner until its requests end, everywhere,
 // without each page wiring it: a click (or form submit) on a button marks it as the
@@ -55,8 +55,10 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', (e) => mark((e.target as HTMLElement).closest?.('button')), true)
   document.addEventListener('submit', (e) => mark(((e as SubmitEvent).submitter as HTMLButtonElement) || (e.target as HTMLFormElement).querySelector('button:not([type=button])')), true)
 }
-function claim(): HTMLButtonElement | null {
-  if (!origin || performance.now() - origin.at > 600 || !origin.el.isConnected) return null
+function claim(): HTMLButtonElement | 'orphan' | null {
+  if (!origin || performance.now() - origin.at > 600) return null
+  // A menu item that closed its menu: show the work in a floating pill instead.
+  if (!origin.el.isConnected || origin.el.closest('[role=menu]')) { net.orphan++; return 'orphan' }
   const el = origin.el
   const n = busyCount.get(el) || 0
   busyCount.set(el, n + 1)
@@ -72,8 +74,9 @@ function claim(): HTMLButtonElement | null {
   }
   return el
 }
-function release(el: HTMLButtonElement | null) {
+function release(el: HTMLButtonElement | 'orphan' | null) {
   if (!el) return
+  if (el === 'orphan') { net.orphan--; return }
   const n = (busyCount.get(el) || 1) - 1
   busyCount.set(el, n)
   if (n) return
