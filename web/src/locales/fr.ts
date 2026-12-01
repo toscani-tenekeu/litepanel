@@ -959,4 +959,5 @@ export default {
   'Reseller packages': 'Forfaits revendeurs',
   'Accounts on them': 'Comptes qui les utilisent',
   'No features': 'Aucune fonction',
+  'Could not copy': 'Copie impossible',
 } as Record<string, string>

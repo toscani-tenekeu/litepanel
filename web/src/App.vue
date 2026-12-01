@@ -126,7 +126,7 @@ function answer(v: boolean) {
       <!-- The main views have no sidebar: their tiles are the menu. The brand leads home. -->
       <template v-else>
         <router-link to="/" class="brand"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else :size="26" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
-        <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><span class="crumb-sep">/</span><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
+        <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><Icon name="chevron" :size="14" class="crumb-sep" /><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
       </template>
       <div class="spacer" />
       <button v-if="immersive && tasks.running.length" class="head-btn head-tasks" :title="$t('See and stop running tasks')" @click="taskPanel = !taskPanel">
