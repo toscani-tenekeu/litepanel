@@ -31,7 +31,7 @@
   --tag-yellow: #fcf4d6; --tag-yellow-fg: #8e6a00;
   --tag-blue: #d0e2ff;  --tag-blue-fg: #002d9c;
   --overlay: rgba(22, 22, 22, 0.5);
-  --shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  --shadow: none;
 
   /* The sidebar is the same blue in light and dark mode. */
   --side: #0f62fe;
@@ -64,7 +64,7 @@
     --tag-gray: #393939; --tag-gray-fg: #f4f4f4; --tag-green: #044317; --tag-green-fg: #a7f0ba;
     --tag-red: #750e13; --tag-red-fg: #ffd7d9; --tag-yellow: #483700; --tag-yellow-fg: #fcf4d6;
     --tag-blue: #002d9c; --tag-blue-fg: #d0e2ff;
-    --overlay: rgba(0, 0, 0, 0.65); --shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    --overlay: rgba(0, 0, 0, 0.65); --shadow: none;
     color-scheme: dark;
   }
 }
@@ -76,7 +76,7 @@
   --tag-gray: #393939; --tag-gray-fg: #f4f4f4; --tag-green: #044317; --tag-green-fg: #a7f0ba;
   --tag-red: #750e13; --tag-red-fg: #ffd7d9; --tag-yellow: #483700; --tag-yellow-fg: #fcf4d6;
   --tag-blue: #002d9c; --tag-blue-fg: #d0e2ff;
-  --overlay: rgba(0, 0, 0, 0.65); --shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  --overlay: rgba(0, 0, 0, 0.65); --shadow: none;
   color-scheme: dark;
 }
 
@@ -361,7 +361,7 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 .tabs.thumb::before {
   content: ''; position: absolute; z-index: -1; top: 2px; bottom: 2px; left: 0;
   width: var(--thumb-w, 0); transform: translateX(var(--thumb-x, 0));
-  border-radius: 99px; background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  border-radius: 99px; background: var(--bg); border: 1px solid var(--border);
   transition: transform 220ms ease-out, width 220ms ease-out;
 }
 
@@ -573,7 +573,7 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .fx-path .crumb:hover { background: var(--layer-hover); }
 .seg { display: inline-flex; padding: 2px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
 .seg button { display: grid; place-items: center; width: 2rem; height: 1.75rem; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
-.seg button.on { background: var(--layer); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.seg button.on { background: var(--layer); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
 .fx-body { flex: 1; display: flex; min-height: 0; }
 .fx-side { width: 13rem; flex-shrink: 0; padding: 0.75rem 0.5rem; border-right: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
 .fx-side-title { padding: 0.75rem 0.625rem 0.375rem; font-size: 0.75rem; color: var(--muted); }
@@ -808,3 +808,39 @@ kbd { display: inline-flex; align-items: center; gap: 2px; height: 1.375rem; pad
 .form .check > span { display: grid; gap: 2px; }
 .form .check small { color: var(--muted); font-size: 0.8125rem; }
 .error-text { color: var(--danger, #da1e28); font-size: 0.875rem; }
+/* status badges: a coloured dot and plain text, no bright pill */
+.badge.ok, .badge.warn, .badge.bad { gap: 6px; padding: 0 2px; background: transparent; color: var(--text); font-weight: 500; }
+.badge.ok::before, .badge.warn::before, .badge.bad::before { content: ''; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.badge.ok::before { background: #24a148; }
+.badge.warn::before { background: #f1c21b; }
+.badge.bad::before { background: #da1e28; }
+.badge.ok .spin, .badge.warn .spin { display: none; }
+/* a link whose page is still loading */
+a.nav-wait { position: relative; cursor: progress; }
+a.nav-wait::after { content: ''; position: absolute; top: 8px; right: 8px; width: 12px; height: 12px; border: 2px solid var(--brand);
+  border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
+.nav a.nav-wait::after { top: 50%; margin-top: -6px; }
+/* calmer: no drifting gradients, glows, scaling or rising blocks */
+.side { border-right: 0; }
+.side-brand, .side-foot { border-top: 0 !important; }
+.login-brand { background: var(--brand); animation: none; }
+.login-brand::after { display: none; }
+.btn:active:not(:disabled) { transform: none; }
+@keyframes rise { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ctx-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slide-in { from { opacity: 0; } to { opacity: 1; } }
+/* fields: a thin border that turns brand blue on focus, no thick ring */
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 25%, transparent); }
+/* account menu: same look as the other menus (thin border, compact rows, quiet icons) */
+.menu { padding: 4px; border: 1px solid var(--border); border-radius: 12px; min-width: 14rem; }
+.menu .who { padding: 8px 10px 10px; margin-bottom: 4px; }
+.menu .who b { font-size: 0.9375rem; }
+.menu a, .menu button { padding: 7px 10px; border-radius: 8px; font-size: 0.875rem; }
+.menu a svg, .menu button svg { color: var(--muted); flex-shrink: 0; }
+.menu > button:last-child { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; color: var(--danger, #da1e28); }
+.menu > button:last-child svg { color: currentColor; }
+/* no drop shadows: floating layers are set apart by a thin border */
+.shell.auto .side:hover, .side.open, .shell.auto .side.open { box-shadow: none; border-right: 1px solid var(--border); }
+.modal, .toast, .working-bar, .task-panel, .menu, .ctx-menu, .sp { box-shadow: none; border: 1px solid var(--border); }
+.toast { border-color: transparent; }
