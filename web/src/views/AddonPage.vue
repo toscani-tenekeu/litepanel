@@ -60,6 +60,12 @@ async function openCreate() {
   form.value = { title: p.create_label || 'New', fields: p.fields, values: defaults(p.fields), submit: (v) => post(`/pages/${addon}/${res}`, { inputs: v }) }
 }
 
+// An action with "when = key=value" shows only on rows where that field has that value.
+const shows = (a: any, r: any) => {
+  if (!a.when) return true
+  const i = a.when.indexOf('=')
+  return i > 0 && String(r[a.when.slice(0, i)] ?? '') === a.when.slice(i + 1)
+}
 // Short state words get a coloured dot (running, stopped, failed...).
 const OK = /^(running|active|on|online|enabled|up|valid|ok|healthy|started)$/i
 const BAD = /^(failed|error|down|expired|invalid|unhealthy|crashed)$/i
@@ -160,7 +166,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
               </td>
               <td class="actions">
                 <router-link v-if="page.addon === 'vps'" class="btn sm primary" :to="`/terminal?target=vps:${r.id}`"><Icon name="terminal" :size="15" />{{ $t('Console') }}</router-link>
-                <button v-for="a in page.row_actions" :key="a.id" class="btn sm" :class="{ danger: a.danger, icon: a.icon, ghost: a.icon }" :title="$t(a.label)" :aria-label="$t(a.label)" @click="runAction(r, a)"><Icon v-if="a.icon" :name="a.icon" :size="16" /><template v-else>{{ $t(a.label) }}</template></button>
+                <button v-for="a in page.row_actions.filter((x: any) => shows(x, r))" :key="a.id" class="btn sm" :class="{ danger: a.danger, icon: a.icon, ghost: a.icon }" :title="$t(a.label)" :aria-label="$t(a.label)" @click="runAction(r, a)"><Icon v-if="a.icon" :name="a.icon" :size="16" /><template v-else>{{ $t(a.label) }}</template></button>
                 <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove(r)"><Icon name="trash" :size="15" /></button>
               </td>
             </tr>
