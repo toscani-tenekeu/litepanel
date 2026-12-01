@@ -60,7 +60,7 @@ async function remove(d: any) {
         <thead><tr><th>{{ $t('Name') }}</th><th>{{ $t('Type') }}</th><th>{{ $t('Points to') }}</th><th v-if="manager">{{ $t('Account') }}</th><th>{{ $t('Added') }}</th><th></th></tr></thead>
         <tbody>
           <tr v-for="d in rows" :key="d.id">
-            <td><b :style="{ paddingLeft: d.kind === 'domain' ? 0 : '14px' }">{{ d.name }}</b></td>
+            <td><router-link :to="`/domains/${d.name}`"><b :style="{ paddingLeft: d.kind === 'domain' ? 0 : '14px' }">{{ d.name }}</b></router-link></td>
             <td><span class="badge" :class="d.kind === 'domain' ? 'brand' : ''">{{ $t(d.kind) }}</span></td>
             <td class="muted">{{ d.parent || '-' }}</td>
             <td v-if="manager">{{ d.owner }}</td>

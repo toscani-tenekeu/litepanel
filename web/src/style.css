@@ -515,3 +515,8 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .term { height: calc(100vh - var(--head) - var(--banner) - 13rem); min-height: 20rem; }
 .term .xterm { height: 100%; padding: 0.25rem; }
 .term .xterm-viewport { border-radius: var(--r); }
+
+.domain-pick { width: auto; max-width: 16rem; height: 2.25rem; margin-right: 0.5rem; border-radius: 99px; }
+@media (max-width: 671px) { .domain-pick { max-width: 9rem; } }
+.domain-hub h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 0.75rem; }
+.domain-hub .card > p { margin: 0 0 1rem; }

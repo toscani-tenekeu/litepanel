@@ -4,13 +4,28 @@ import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
 import Modal from './components/Modal.vue'
-import { session, post, toasts, ask, attempt, loadSession, net } from './api'
+import { session, get, post, toasts, ask, attempt, loadSession, net } from './api'
 import { isDark, toggleTheme, autoSidebar, toggleSidebar } from './theme'
 
 const route = useRoute()
 const router = useRouter()
 const open = ref(false)
 const menu = ref(false)
+// Hosting accounts: a domain picker in the header, like DirectAdmin's.
+const domains = ref<string[]>([])
+async function loadDomains() {
+  if (session.user?.role !== 'user') return
+  try {
+    const d = await get('/domains')
+    domains.value = (Array.isArray(d) ? d : []).filter((x: any) => x.kind !== 'alias').map((x: any) => x.name).sort()
+  } catch {}
+}
+watch(() => session.user?.id, loadDomains, { immediate: true })
+const currentDomain = computed(() => (route.path.startsWith('/domains/') ? decodeURIComponent(route.path.slice(9)) : ''))
+function pickDomain(e: Event) {
+  const v = (e.target as HTMLSelectElement).value
+  if (v) router.push(`/domains/${v}`)
+}
 
 // A new page shows a skeleton until its first data has arrived (only if that takes a moment),
 // then its blocks rise in. A thin bar at the top shows any request in progress.
@@ -137,6 +152,10 @@ function answer(v: boolean) {
       <button class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
       <router-link to="/" class="brand"><Logo :size="26" /><span>{{ $t('litePanel') }}</span></router-link>
       <div class="spacer" />
+      <select v-if="domains.length" class="domain-pick" :value="currentDomain" :aria-label="$t('Domain')" @change="pickDomain">
+        <option value="">{{ $t('Pick a domain…') }}</option>
+        <option v-for="d in domains" :key="d" :value="d">{{ d }}</option>
+      </select>
       <button class="head-btn" @click="toggleTheme" :title="$t(isDark ? 'Light mode' : 'Dark mode')" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')">
         <Icon :name="isDark ? 'sun' : 'moon'" :size="20" />
       </button>
