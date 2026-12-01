@@ -971,4 +971,12 @@ export default {
   'to move': 'pour naviguer',
   'to open': 'pour ouvrir',
   'anywhere': 'partout',
+  'Remove {0}': 'Supprimer {0}',
+  'The domain stops answering: its site, certificate and DNS zone are removed.': 'Le domaine ne répond plus : son site, son certificat et sa zone DNS sont supprimés.',
+  'Its subdomains and aliases are removed too.': 'Ses sous-domaines et alias sont aussi supprimés.',
+  'Also delete the site files': 'Supprimer aussi les fichiers du site',
+  'Its folder in sites/. Unticked, the files stay in the home folder.': 'Son dossier dans sites/. Sans cocher, les fichiers restent dans le dossier personnel.',
+  'Also delete the email': 'Supprimer aussi les e-mails',
+  'Every mailbox of this domain and the messages in it. Unticked, the messages stay in ~/mail.': 'Toutes les boîtes de ce domaine et leurs messages. Sans cocher, les messages restent dans ~/mail.',
+  'This cannot be undone.': 'Cette action est irréversible.',
 } as Record<string, string>

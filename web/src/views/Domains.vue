@@ -66,10 +66,18 @@ async function create() {
   }
 }
 
-async function remove(d: any) {
-  const extra = d.kind === 'domain' ? ' Its subdomains and aliases are removed too.' : ''
-  if (!(await confirmAction('Remove domain', `Remove ${d.name}?${extra}`, 'Remove'))) return
-  if (await attempt(() => del(`/domains/${d.id}`), 'Domain removed')) load()
+// Removing asks what goes with it: the site's files and the mail stay unless ticked.
+const removing = ref<{ d: any; files: boolean; mail: boolean; busy: boolean } | null>(null)
+function remove(d: any) {
+  removing.value = { d, files: false, mail: false, busy: false }
+}
+async function confirmRemove() {
+  const r = removing.value
+  if (!r) return
+  r.busy = true
+  const q = `?files=${r.files ? 'true' : 'false'}&mail=${r.mail ? 'true' : 'false'}`
+  if (await attempt(() => del(`/domains/${r.d.id}${q}`), 'Domain removed')) { removing.value = null; load() }
+  else if (removing.value) removing.value.busy = false
 }
 </script>
 
@@ -121,6 +129,19 @@ async function remove(d: any) {
     </div>
     <div v-if="!rows.length" class="empty">{{ $t('No domains yet.') }}</div>
   </Overview>
+
+  <Modal v-if="removing" :title="$t('Remove {0}', [removing.d.name])" @close="removing = null">
+    <div class="form">
+      <p style="margin: 0">{{ $t('The domain stops answering: its site, certificate and DNS zone are removed.') }}<template v-if="removing.d.kind === 'domain'"> {{ $t('Its subdomains and aliases are removed too.') }}</template></p>
+      <label class="check"><input v-model="removing.files" type="checkbox" /><span><b>{{ $t('Also delete the site files') }}</b><small>{{ $t('Its folder in sites/. Unticked, the files stay in the home folder.') }}</small></span></label>
+      <label class="check"><input v-model="removing.mail" type="checkbox" /><span><b>{{ $t('Also delete the email') }}</b><small>{{ $t('Every mailbox of this domain and the messages in it. Unticked, the messages stay in ~/mail.') }}</small></span></label>
+      <p v-if="removing.files || removing.mail" class="error-text" style="margin: 0">{{ $t('This cannot be undone.') }}</p>
+    </div>
+    <template #foot>
+      <button class="btn" @click="removing = null">{{ $t('Cancel') }}</button>
+      <button class="btn danger solid" :disabled="removing.busy" @click="confirmRemove"><span v-if="removing.busy" class="spin" />{{ $t('Remove') }}</button>
+    </template>
+  </Modal>
 
   <Modal v-if="show" :title="$t('Add domain')" @close="show = false">
     <form id="dom" class="form" @submit.prevent="create">
