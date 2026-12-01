@@ -955,4 +955,8 @@ export default {
   'Every website name: open one to manage its site, certificate, email and DNS.': 'Tous vos noms de sites : ouvrez-en un pour gérer son site, son certificat, ses emails et son DNS.',
   'Names': 'Noms',
   'Not secure yet': 'Pas encore sécurisé',
+  'User packages': 'Forfaits utilisateurs',
+  'Reseller packages': 'Forfaits revendeurs',
+  'Accounts on them': 'Comptes qui les utilisent',
+  'No features': 'Aucune fonction',
 } as Record<string, string>
