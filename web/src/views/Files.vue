@@ -17,6 +17,25 @@ const naming = ref<{ mode: 'folder' | 'file' | 'rename'; value: string; from?: s
 const uploads = ref<{ name: string; pct: number; error?: string }[]>([])
 const fileInput = ref<HTMLInputElement>()
 const dragging = ref(false)
+// Copy / cut and paste: kept while moving between folders.
+const clip = ref<{ mode: 'copy' | 'move'; paths: string[]; from: string } | null>(null)
+const busy = ref('')
+const zipping = ref<{ names: string[]; name: string; format: string } | null>(null)
+const perms = ref<{ name: string; mode: string } | null>(null)
+const query = ref('')
+const results = ref<any[] | null>(null)
+const more = ref(false)
+// Shortcuts to each website's folder (public_html in other panels).
+const sites = ref<string[]>([])
+async function loadSites() {
+  try {
+    const d = await get('/domains')
+    sites.value = (Array.isArray(d) ? d : d.domains || []).filter((x: any) => x.kind !== 'alias').map((x: any) => x.name).sort()
+  } catch {}
+}
+onMounted(loadSites)
+const sitePath = (d: string) => `sites/${d}/public`
+const ARCHIVE = /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|gz)$/i
 
 const crumbs = computed(() => {
   const parts = path.value.split('/').filter(Boolean)
@@ -94,6 +113,92 @@ async function submitName() {
   }
 }
 
+function cut(mode: 'copy' | 'move', names: string[]) {
+  clip.value = { mode, paths: names.map(join), from: path.value }
+  picked.value = new Set()
+  toast(mode === 'copy' ? 'Copied. Open a folder and paste.' : 'Cut. Open a folder and paste.')
+}
+
+async function paste() {
+  const c = clip.value
+  if (!c) return
+  busy.value = c.mode === 'copy' ? 'Copying…' : 'Moving…'
+  const okd = await attempt(() => post(c.mode === 'copy' ? '/files/copy' : '/files/move', { paths: c.paths, dest: path.value }), c.mode === 'copy' ? 'Copied here' : 'Moved here')
+  busy.value = ''
+  if (okd) {
+    if (c.mode === 'move') clip.value = null
+    load()
+  }
+}
+
+function startZip(names: string[]) {
+  const base = names.length === 1 ? names[0].replace(/\.[^.]+$/, '') || names[0] : 'archive'
+  zipping.value = { names, name: base, format: 'zip' }
+}
+
+async function compress() {
+  const z = zipping.value
+  if (!z) return
+  const name = `${z.name.trim()}.${z.format}`
+  if (!z.name.trim() || name.includes('/')) return toast('Enter a name without /', 'error')
+  busy.value = 'Compressing…'
+  zipping.value = null
+  const okd = await attempt(() => post('/files/compress', { dir: path.value, names: z.names, name }), `${name} created`)
+  busy.value = ''
+  if (okd) load()
+}
+
+async function extract(it: any) {
+  busy.value = 'Extracting…'
+  try {
+    const r = await post('/files/extract', { path: join(it.name) })
+    toast(`Extracted to ${r.into}`)
+    load()
+  } catch (e: any) {
+    toast(e.message, 'error')
+  } finally {
+    busy.value = ''
+  }
+}
+
+// Permissions: 9 boxes (read, write, run for owner, group, others) and the number they make.
+const bits = [256, 128, 64, 32, 16, 8, 4, 2, 1]
+const permNum = computed(() => parseInt(perms.value?.mode || '0', 8) || 0)
+function flip(b: number) {
+  if (!perms.value) return
+  perms.value.mode = (permNum.value ^ b).toString(8).padStart(3, '0')
+}
+async function savePerms() {
+  const p = perms.value
+  if (!p || !/^[0-7]{3,4}$/.test(p.mode)) return toast('Use three digits from 0 to 7, like 644', 'error')
+  if (await attempt(() => post('/files/chmod', { path: join(p.name), mode: p.mode }), 'Permissions saved')) {
+    perms.value = null
+    load()
+  }
+}
+
+async function search() {
+  const q = query.value.trim()
+  if (!q) { results.value = null; return }
+  busy.value = 'Searching…'
+  try {
+    const r = await get(`/files/search?path=${encodeURIComponent(path.value)}&q=${encodeURIComponent(q)}`)
+    results.value = r.items
+    more.value = r.more
+  } catch (e: any) {
+    toast(e.message, 'error')
+  } finally {
+    busy.value = ''
+  }
+}
+function openResult(r: any) {
+  const dir = r.path.split('/').slice(0, -1).join('/')
+  results.value = null
+  query.value = ''
+  if (r.dir) return go(r.path)
+  go(dir)
+}
+
 function toggle(name: string) {
   const s = new Set(picked.value)
   s.has(name) ? s.delete(name) : s.add(name)
@@ -168,6 +273,13 @@ function onDrop(e: DragEvent) {
     </div>
   </div>
 
+  <div v-if="sites.length" class="site-links">
+    <span class="muted small">{{ $t('Website folders (public_html):') }}</span>
+    <button v-for="d in sites" :key="d" class="chip" :class="{ on: path === sitePath(d) || path.startsWith(sitePath(d) + '/') }" @click="go(sitePath(d))">
+      <Icon name="globe" :size="14" />{{ d }}
+    </button>
+  </div>
+
   <div class="card flush" :class="{ dropping: dragging }" @dragover.prevent="dragging = true" @dragleave.self="dragging = false" @drop.prevent="onDrop">
     <div class="card-head">
       <div class="row crumbs">
@@ -175,9 +287,27 @@ function onDrop(e: DragEvent) {
         <template v-for="c in crumbs" :key="c.path"><span class="muted">/</span><a href="#" @click.prevent="go(c.path)">{{ c.name }}</a></template>
       </div>
       <div class="row">
-        <button v-if="picked.size" class="btn sm danger" @click="remove([...picked])"><Icon name="trash" :size="15" />{{ $t('Delete {0}', [picked.size]) }}</button>
+        <form class="file-search" @submit.prevent="search">
+          <Icon name="search" :size="15" />
+          <input v-model="query" type="search" :placeholder="$t('Search in this folder')" @input="!query && (results = null)" />
+        </form>
         <button class="btn sm ghost icon" :title="$t('Refresh')" @click="load"><Icon name="refresh" :size="15" /></button>
       </div>
+    </div>
+    <div v-if="picked.size || clip || busy" class="file-bar">
+      <template v-if="picked.size">
+        <span class="small">{{ $t('{0} selected', [picked.size]) }}</span>
+        <button class="btn sm" @click="cut('copy', [...picked])"><Icon name="copy" :size="15" />{{ $t('Copy') }}</button>
+        <button class="btn sm" @click="cut('move', [...picked])"><Icon name="cut" :size="15" />{{ $t('Cut') }}</button>
+        <button class="btn sm" @click="startZip([...picked])"><Icon name="archive" :size="15" />{{ $t('Compress') }}</button>
+        <button class="btn sm danger" @click="remove([...picked])"><Icon name="trash" :size="15" />{{ $t('Delete') }}</button>
+      </template>
+      <template v-else-if="clip && !busy">
+        <span class="small">{{ $t(clip.mode === 'copy' ? '{0} item(s) to copy' : '{0} item(s) to move', [clip.paths.length]) }}</span>
+        <button class="btn sm primary" @click="paste"><Icon name="paste" :size="15" />{{ $t('Paste here') }}</button>
+        <button class="btn sm ghost" @click="clip = null">{{ $t('Cancel') }}</button>
+      </template>
+      <span v-if="busy" class="small row"><span class="spin" />{{ $t(busy) }}</span>
     </div>
     <div v-if="uploads.length" class="uploads">
       <div v-for="(u, i) in uploads" :key="i" class="row small" style="justify-content: space-between">
@@ -187,7 +317,22 @@ function onDrop(e: DragEvent) {
       </div>
     </div>
     <div v-if="error" class="note bad" style="margin: 14px 18px">{{ error }}</div>
-    <div class="table-wrap">
+    <div v-if="results" class="table-wrap">
+      <table>
+        <thead><tr><th>{{ $t('Found') }}</th><th>{{ $t('Size') }}</th><th>{{ $t('Modified') }}</th><th></th></tr></thead>
+        <tbody>
+          <tr v-for="r in results" :key="r.path">
+            <td><a href="#" class="row" style="gap: 8px; flex-wrap: nowrap" @click.prevent="openResult(r)"><Icon :name="r.dir ? 'folder' : 'file'" :size="16" /><span>{{ r.path }}</span></a></td>
+            <td class="muted small">{{ r.dir ? '' : bytes(r.size) }}</td>
+            <td class="muted small">{{ date(r.mtime) }}</td>
+            <td class="actions"><button class="btn sm ghost" @click="openResult(r)">{{ $t(r.dir ? 'Open' : 'Show in folder') }}</button></td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-if="!results.length" class="empty">{{ $t('Nothing found.') }}</div>
+      <div v-else-if="more" class="empty small">{{ $t('Showing the first results. Search inside a smaller folder to see more.') }}</div>
+    </div>
+    <div v-else class="table-wrap">
       <table>
         <thead>
           <tr>
@@ -212,8 +357,10 @@ function onDrop(e: DragEvent) {
             <td class="muted small">{{ date(it.mtime) }}</td>
             <td class="mono muted">{{ it.mode }}</td>
             <td class="actions">
+              <button v-if="!it.dir && ARCHIVE.test(it.name)" class="btn sm ghost icon" :title="$t('Extract')" @click="extract(it)"><Icon name="unarchive" :size="15" /></button>
               <button v-if="!it.dir" class="btn sm ghost icon" :title="$t('Download')" @click="download(it)"><Icon name="download" :size="15" /></button>
               <button class="btn sm ghost icon" :title="$t('Rename')" @click="naming = { mode: 'rename', value: it.name, from: it.name }"><Icon name="edit" :size="15" /></button>
+              <button class="btn sm ghost icon" :title="$t('Permissions')" @click="perms = { name: it.name, mode: it.mode.padStart(3, '0') }"><Icon name="key" :size="15" /></button>
               <button class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove([it.name])"><Icon name="trash" :size="15" /></button>
             </td>
           </tr>
@@ -229,6 +376,40 @@ function onDrop(e: DragEvent) {
     <template #foot>
       <button class="btn" @click="naming = null">{{ $t('Cancel') }}</button>
       <button class="btn primary" form="nm">{{ naming.mode === 'rename' ? $t('Rename') : $t('Create') }}</button>
+    </template>
+  </Modal>
+
+  <Modal v-if="zipping" :title="$t('Compress')" @close="zipping = null">
+    <form id="zp" class="form" @submit.prevent="compress">
+      <p class="muted" style="margin: 0">{{ $t('{0} item(s) into one archive, in this folder.', [zipping.names.length]) }}</p>
+      <label class="field"><span>{{ $t('Archive name') }}</span>
+        <div class="row" style="flex-wrap: nowrap"><input v-model="zipping.name" autofocus required maxlength="200" />
+          <select v-model="zipping.format" style="width: 8rem"><option value="zip">.zip</option><option value="tar.gz">.tar.gz</option></select></div>
+      </label>
+    </form>
+    <template #foot>
+      <button class="btn" @click="zipping = null">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="zp">{{ $t('Compress') }}</button>
+    </template>
+  </Modal>
+
+  <Modal v-if="perms" :title="$t('Permissions of {0}', [perms.name])" @close="perms = null">
+    <form id="pm" class="form" @submit.prevent="savePerms">
+      <table class="perm-grid">
+        <thead><tr><th></th><th>{{ $t('Read') }}</th><th>{{ $t('Write') }}</th><th>{{ $t('Run') }}</th></tr></thead>
+        <tbody>
+          <tr v-for="(who, w) in ['Owner', 'Group', 'Others']" :key="who">
+            <td>{{ $t(who) }}</td>
+            <td v-for="k in 3" :key="k"><input type="checkbox" :checked="(permNum & bits[w * 3 + k - 1]) !== 0" @change="flip(bits[w * 3 + k - 1])" /></td>
+          </tr>
+        </tbody>
+      </table>
+      <label class="field"><span>{{ $t('As a number') }}</span><input v-model="perms.mode" class="mono" maxlength="4" style="max-width: 8rem" />
+        <small>{{ $t('Usually 644 for files and 755 for folders.') }}</small></label>
+    </form>
+    <template #foot>
+      <button class="btn" @click="perms = null">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="pm">{{ $t('Save') }}</button>
     </template>
   </Modal>
 

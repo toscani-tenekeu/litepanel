@@ -11,8 +11,44 @@ const review = ref(false)
 const understood = ref(false)
 let timer = 0
 
-const safe = computed(() => (data.value?.packages || []).filter((p: any) => !p.risk))
-const risky = computed(() => (data.value?.packages || []).filter((p: any) => p.risk))
+const safe = computed(() => (data.value?.packages || []).filter((p: any) => !p.risk && p.level !== 'blocked'))
+const risky = computed(() => (data.value?.packages || []).filter((p: any) => p.risk && p.level !== 'blocked'))
+// Too dangerous to do from the panel: shown with the reason, never selectable.
+const blocked = computed(() => (data.value?.packages || []).filter((p: any) => p.level === 'blocked'))
+const password = ref('')
+
+// litePanel itself: latest version, update, rollback (two versions kept).
+const panel = ref<any>(null)
+const panelAsk = ref<{ mode: 'update' | 'rollback'; version: string } | null>(null)
+const panelPw = ref('')
+const switching = ref('')
+async function loadPanel() {
+  try { panel.value = await get('/panel/version') } catch { panel.value = { error: true } }
+}
+onMounted(loadPanel)
+async function switchPanel() {
+  const a = panelAsk.value
+  if (!a) return
+  try {
+    const r = await post(a.mode === 'update' ? '/panel/update' : '/panel/rollback', { version: a.version, password: panelPw.value })
+    panelAsk.value = null
+    panelPw.value = ''
+    switching.value = r.to
+    // The panel restarts; wait until it answers with the new version, then reload.
+    const until = Date.now() + 180000
+    const poll = async () => {
+      try {
+        const h = await fetch('/api/health').then((x) => x.json())
+        if (h.version === r.to) return location.reload()
+      } catch {}
+      if (Date.now() < until) setTimeout(poll, 2000)
+      else { switching.value = ''; toast('The panel did not come back with the new version. Check /var/log/litepanel-update.log on the server.', 'error') }
+    }
+    setTimeout(poll, 3000)
+  } catch (e: any) {
+    toast(e.message, 'error')
+  }
+}
 const pickedRisky = computed(() => risky.value.filter((p: any) => picked.value.has(p.name)))
 const running = computed(() => task.value?.status === 'running')
 
@@ -62,7 +98,8 @@ function install() {
 
 function installAnyway() {
   review.value = false
-  start('/updates/apply', { packages: [...picked.value], confirm_risky: true })
+  start('/updates/apply', { packages: [...picked.value], confirm_risky: true, password: password.value })
+  password.value = ''
 }
 
 async function reboot() {
@@ -88,6 +125,27 @@ async function reboot() {
       <ul style="margin: 8px 0 0; padding-left: 18px"><li v-for="c in data.repo_changes" :key="c" class="small">{{ c }}</li></ul>
     </div>
 
+    <div v-if="switching" class="note warn row"><span class="spin" />{{ $t('Switching litePanel to {0}. The panel restarts; this page reloads by itself.', [switching]) }}</div>
+    <div class="card spread">
+      <div>
+        <h2 style="margin: 0">{{ $t('litePanel {0}', [panel?.current || '…']) }}</h2>
+        <div class="muted small">
+          <template v-if="panel?.error">{{ $t('Could not check for a new version.') }}</template>
+          <template v-else-if="panel?.newer">{{ $t('Version {0} is available.', [panel.latest]) }} <a :href="`https://github.com/toscani-tenekeu/litepanel/releases/tag/v${panel.latest}`" target="_blank" rel="noopener">{{ $t('What changed') }}</a></template>
+          <template v-else-if="panel">{{ $t('This is the latest version.') }}</template>
+        </div>
+        <div v-if="panel?.major && panel?.newer" class="small" style="color: var(--warn)">{{ $t('This is a new major version. Read what changed before updating.') }}</div>
+      </div>
+      <div class="row">
+        <select v-if="panel?.rollback?.length" class="rollback-pick" @change="($event.target as HTMLSelectElement).value && (panelAsk = { mode: 'rollback', version: ($event.target as HTMLSelectElement).value }); ($event.target as HTMLSelectElement).value = ''">
+          <option value="">{{ $t('Roll back to…') }}</option>
+          <option v-for="v in panel.rollback" :key="v" :value="v">{{ v }}</option>
+        </select>
+        <button class="btn" @click="loadPanel"><Icon name="refresh" :size="15" />{{ $t('Check') }}</button>
+        <button class="btn primary" :disabled="!panel?.newer" @click="panelAsk = { mode: 'update', version: panel.latest }"><Icon name="download" :size="15" />{{ panel?.newer ? $t('Update to {0}', [panel.latest]) : $t('Up to date') }}</button>
+      </div>
+    </div>
+
     <div v-if="!data" class="card empty">{{ $t('Press Check now to look for updates.') }}</div>
     <div v-else-if="!data.packages.length" class="card empty">{{ $t('Everything is up to date. Checked {0}.', [ago(data.checked_at)]) }}</div>
     <template v-else>
@@ -102,6 +160,24 @@ async function reboot() {
               <tr v-for="p in risky" :key="p.name" style="cursor: pointer" @click="toggle(p.name)">
                 <td style="width: 36px"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
                 <td><b class="mono">{{ p.name }}</b><div class="small" style="color: var(--warn)">{{ $t(p.risk) }}</div></td>
+                <td class="muted mono small">{{ p.from || '' }}</td>
+                <td class="mono small">{{ p.version }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div v-if="blocked.length" class="card flush">
+        <div class="card-head">
+          <div><h2>{{ $t('Blocked ({0})', [blocked.length]) }}</h2><div class="muted small">{{ $t('Too risky to install from the panel. Each one says why and what to do instead.') }}</div></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <tbody>
+              <tr v-for="p in blocked" :key="p.name">
+                <td style="width: 36px"><Icon name="lock" :size="16" /></td>
+                <td><b class="mono">{{ p.name }}</b><div class="small" style="color: var(--bad)">{{ $t(p.blocked) }}</div></td>
                 <td class="muted mono small">{{ p.from || '' }}</td>
                 <td class="mono small">{{ p.version }}</td>
               </tr>
@@ -141,10 +217,22 @@ async function reboot() {
       </div>
       <p class="muted small" style="margin: 0">{{ $t('Make sure you have a backup or snapshot, and a way to reach the server if SSH stops working (for example your provider\'s console).') }}</p>
       <label class="check"><input type="checkbox" v-model="understood" />{{ $t('I understand the risk and want to continue') }}</label>
+      <label class="field"><span>{{ $t('Your password, to confirm') }}</span><input v-model="password" type="password" autocomplete="current-password" /></label>
     </div>
     <template #foot>
       <button class="btn" @click="review = false">{{ $t('Cancel') }}</button>
-      <button class="btn danger solid" :disabled="!understood" @click="installAnyway">{{ $t('Install anyway') }}</button>
+      <button class="btn danger solid" :disabled="!understood || !password" @click="installAnyway">{{ $t('Install anyway') }}</button>
+    </template>
+  </Modal>
+
+  <Modal v-if="panelAsk" :title="panelAsk.mode === 'update' ? $t('Update litePanel to {0}?', [panelAsk.version]) : $t('Roll back litePanel to {0}?', [panelAsk.version])" @close="panelAsk = null">
+    <form id="pw" class="form" @submit.prevent="switchPanel">
+      <p style="margin: 0">{{ panelAsk.mode === 'update' ? $t('The panel downloads the new version, checks it, keeps the current one for a rollback, and restarts (a few seconds). Accounts, sites and addons are not touched.') : $t('The panel goes back to {0} and restarts. The version running now is kept, so you can come back to it.', [panelAsk.version]) }}</p>
+      <label class="field"><span>{{ $t('Your password, to confirm') }}</span><input v-model="panelPw" type="password" autocomplete="current-password" autofocus required /></label>
+    </form>
+    <template #foot>
+      <button class="btn" @click="panelAsk = null">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="pw" :disabled="!panelPw">{{ panelAsk.mode === 'update' ? $t('Update') : $t('Roll back') }}</button>
     </template>
   </Modal>
 </template>

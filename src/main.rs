@@ -4,6 +4,8 @@ mod cli;
 mod fs;
 mod panel;
 mod proto;
+mod selfupdate;
+mod term;
 mod util;
 
 const HELP: &str = "litePanel - fast, lightweight Linux control panel

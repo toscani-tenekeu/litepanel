@@ -21,7 +21,23 @@ pub enum Req {
     ServiceAction { unit: String, action: String },
     ServiceLogs { unit: String, lines: u32 },
     FirewallStatus,
-    FirewallApply { enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String> },
+    FirewallApply {
+        enabled: bool,
+        tcp: Vec<u16>,
+        udp: Vec<u16>,
+        blocked: Vec<String>,
+        /// Live for a minute only: reverted unless FirewallConfirm comes first.
+        #[serde(default)]
+        trial: bool,
+    },
+    FirewallConfirm,
+    PanelVersions,
+    PanelUpdate { version: String },
+    PanelRollback { version: String },
+    /// Opens a terminal; the connection then carries the session (see agent::terminal).
+    /// kind: "user" (the account's shell), "vps" (inside its container), "root" (admin).
+    TermOpen { kind: String, user: String, vps: String, cols: u16, rows: u16 },
+    FirewallRevert,
     UpdatesCheck,
     UpdatesApply { packages: Vec<String> },
     SetHostname { name: String },

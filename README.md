@@ -89,12 +89,12 @@ x86_64 only for now.
 - Each user is a Linux account. CPU and memory limits are enforced with cgroups v2.
 - Suspend, unsuspend, delete, change package, and **log in as** any account you manage.
 - Domains, subdomains and aliases. An account cannot claim a name under someone else's domain.
-- **File manager:** browse, upload (drag and drop), download, edit, rename and delete. Every file operation runs as the account's own Linux user, so the kernel enforces access.
+- **File manager:** browse, upload (drag and drop), download, edit, rename, delete, copy, cut and paste, compress (.zip, .tar.gz), extract, change permissions, and search a folder and everything under it. One click opens each website's folder (`public_html`). Every file operation runs as the account's own Linux user, so the kernel enforces access.
 
 **Server**
 - **Live dashboard:** CPU, memory, disk, network and load, streamed to the browser.
 - **systemd services:** start, stop, restart, enable, and read their logs.
-- **nftables firewall:** open ports and block IPs or ranges. SSH and the panel port always stay open.
+- **nftables firewall:** shows every service listening on the server and whether it is reachable, suggests the ports to open, and warns before risky changes (you always decide). New rules are tried for a minute and undo themselves unless you keep them, so a mistake can't lock you out. SSH and the panel port always stay open; you can't block your own address.
 - **Safe updates:** risky updates (kernel, SSH, core system, databases, web server, PHP, containers) are held back until you confirm them.
 - **Panel settings:** hostname, panel port, and free HTTPS through Let's Encrypt with automatic renewal.
 - **Activity log:** a record of every action, including who used "log in as".
@@ -166,12 +166,12 @@ To write your own, see the [addon guide](https://github.com/toscani-tenekeu/lite
     <td><img src="docs/screenshots/accounts.png" alt="Accounts"><p align="center">Accounts at every level</p></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/firewall.png" alt="Firewall"><p align="center">nftables firewall</p></td>
+    <td><img src="docs/screenshots/firewall.png" alt="Firewall"><p align="center">Firewall: what runs, what is open</p></td>
     <td><img src="docs/screenshots/domains.png" alt="Domains"><p align="center">Domains, subdomains and aliases</p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/dns.png" alt="DNS records"><p align="center">DNS records, from the DNS addon</p></td>
-    <td><img src="docs/screenshots/apps.png" alt="Apps"><p align="center">One-click WordPress</p></td>
+    <td><img src="docs/screenshots/apps.png" alt="Apps"><p align="center">One-click apps</p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/mail.png" alt="Email accounts"><p align="center">Email accounts</p></td>
@@ -188,6 +188,10 @@ To write your own, see the [addon guide](https://github.com/toscani-tenekeu/lite
   <tr>
     <td><img src="docs/screenshots/updates.png" alt="Updates"><p align="center">Updates: risky ones wait for you</p></td>
     <td><img src="docs/screenshots/sftp.png" alt="SFTP"><p align="center">SFTP access</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/nodeapps.png" alt="Node.js and Python apps"><p align="center">Node.js and Python apps</p></td>
+    <td><img src="docs/screenshots/postgresql.png" alt="PostgreSQL"><p align="center">PostgreSQL databases</p></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/mobile.png" alt="Mobile" style="max-height: 420px"><p align="center">Works on phones too</p></td>

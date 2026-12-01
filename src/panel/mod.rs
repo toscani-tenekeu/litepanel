@@ -11,6 +11,7 @@ pub mod files;
 pub mod redirect;
 pub mod system;
 pub mod tasks;
+pub mod terminal;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::{header, request::Parts, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -305,6 +306,11 @@ pub fn router(app: App) -> Router {
         .route("/api/services/{unit}/logs", get(system::service_logs))
         .route("/api/services/{unit}/{action}", post(system::service_action))
         .route("/api/firewall", get(system::firewall).put(system::firewall_save))
+        .route("/api/firewall/confirm", post(system::firewall_confirm))
+        .route("/api/panel/version", get(system::panel_version))
+        .route("/api/panel/update", post(system::panel_update))
+        .route("/api/panel/rollback", post(system::panel_rollback))
+        .route("/api/firewall/revert", post(system::firewall_revert))
         .route("/api/updates", get(system::updates))
         .route("/api/updates/check", post(system::updates_check))
         .route("/api/updates/apply", post(system::updates_apply))
@@ -328,6 +334,12 @@ pub fn router(app: App) -> Router {
         .route("/api/files/rename", post(files::rename))
         .route("/api/files/delete", post(files::delete))
         .route("/api/files/chmod", post(files::chmod))
+        .route("/api/terminal", get(terminal::ws))
+        .route("/api/files/copy", post(files::copy))
+        .route("/api/files/move", post(files::move_to))
+        .route("/api/files/compress", post(files::compress))
+        .route("/api/files/extract", post(files::extract))
+        .route("/api/files/search", get(files::search))
         .route("/api/files/upload", post(files::upload))
         .route("/api/files/download", get(files::download))
         .route("/api/pages", get(files::pages))

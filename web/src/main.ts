@@ -14,6 +14,7 @@ const routes = [
   { path: '/accounts/:id', component: () => import('./views/AccountDetail.vue'), meta: { roles: ['admin', 'reseller'] } },
   { path: '/packages', component: () => import('./views/Packages.vue'), meta: { roles: ['admin', 'reseller'] } },
   { path: '/domains', component: () => import('./views/Domains.vue') },
+  { path: '/domains/:name', component: () => import('./views/DomainDetail.vue') },
   { path: '/services', component: () => import('./views/Services.vue'), meta: { roles: ['admin'] } },
   { path: '/firewall', component: () => import('./views/Firewall.vue'), meta: { roles: ['admin'] } },
   { path: '/updates', component: () => import('./views/Updates.vue'), meta: { roles: ['admin'] } },
@@ -24,6 +25,7 @@ const routes = [
   { path: '/tasks', component: () => import('./views/Tasks.vue'), meta: { roles: ['admin'] } },
   { path: '/settings', component: () => import('./views/Settings.vue'), meta: { roles: ['admin'] } },
   { path: '/audit', component: () => import('./views/Audit.vue') },
+  { path: '/terminal', component: () => import('./views/Terminal.vue') },
   { path: '/security', component: () => import('./views/Security.vue') },
   { path: '/:rest(.*)', redirect: '/' },
 ]

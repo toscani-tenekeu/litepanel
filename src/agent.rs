@@ -59,6 +59,14 @@ pub async fn serve() -> Result<(), String> {
             if reader.read_line(&mut line).await.is_err() {
                 return;
             }
+            // A terminal keeps the connection open for the session.
+            if let Ok(Req::TermOpen { kind, user, vps, cols, rows }) = serde_json::from_str::<Req>(&line) {
+                let reader = reader.into_inner().into_inner();
+                if let Err(e) = crate::term::serve(&kind, &user, &vps, cols, rows, reader, w).await {
+                    eprintln!("terminal: {e}");
+                }
+                return;
+            }
             let resp = match serde_json::from_str::<Req>(&line) {
                 Ok(req) => handle(req).await,
                 Err(_) => Resp::err("Unknown operation"),
@@ -172,7 +180,13 @@ async fn handle(req: Req) -> Resp {
         Req::ServiceAction { unit, action } => service_action(&unit, &action).await,
         Req::ServiceLogs { unit, lines } => service_logs(&unit, lines).await,
         Req::FirewallStatus => firewall_status().await,
-        Req::FirewallApply { enabled, tcp, udp, blocked } => firewall_apply(enabled, tcp, udp, blocked).await,
+        Req::FirewallApply { enabled, tcp, udp, blocked, trial } => firewall_apply(enabled, tcp, udp, blocked, trial).await,
+        Req::FirewallConfirm => firewall_confirm().await,
+        Req::PanelVersions => crate::selfupdate::versions().await,
+        Req::PanelUpdate { version } => crate::selfupdate::update(&version).await,
+        Req::PanelRollback { version } => crate::selfupdate::rollback(&version).await,
+        Req::TermOpen { .. } => Err("A terminal needs its own connection".into()),
+        Req::FirewallRevert => firewall_revert().await,
         Req::UpdatesCheck => updates_check().await,
         Req::UpdatesApply { packages } => updates_apply(packages).await,
         Req::SetHostname { name } => set_hostname(&name).await,
@@ -270,7 +284,7 @@ fn system_info() -> Result<Value, String> {
 
 // ---------- Linux accounts ----------
 
-async fn managed(name: &str) -> Result<(), String> {
+pub(crate) async fn managed(name: &str) -> Result<(), String> {
     if !util::valid_username(name) {
         return Err("Invalid username".into());
     }
@@ -430,7 +444,9 @@ async fn fs_op(name: &str, req: Value) -> Result<Value, String> {
         return Err("Use download".into());
     }
     let child = as_user(name, &req, std::process::Stdio::piped()).await?;
-    let out = tokio::time::timeout(std::time::Duration::from_secs(120), child.wait_with_output())
+    // Copying, archiving and searching big folders can take a while.
+    let long = matches!(req["op"].as_str(), Some("copy" | "compress" | "extract" | "search"));
+    let out = tokio::time::timeout(std::time::Duration::from_secs(if long { 900 } else { 120 }), child.wait_with_output())
         .await
         .map_err(|_| "The file operation took too long".to_string())?
         .map_err(|e| e.to_string())?;
@@ -629,10 +645,82 @@ async fn firewall_status() -> Result<Value, String> {
         "active": active,
         "other": other_firewall().await,
         "always_open": always,
+        "listening": listening().await,
     }))
 }
 
-async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String>) -> Result<Value, String> {
+/// Services reachable from outside: listening on every address or on this server's own
+/// (non-bridge) addresses. Loopback-only and container-bridge sockets are left out.
+async fn listening() -> Vec<Value> {
+    let mut own: Vec<String> = Vec::new();
+    if let Ok(out) = run("ip", &["-o", "addr", "show", "scope", "global"]).await {
+        for l in out.lines() {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() < 4 {
+                continue;
+            }
+            let ifc = f[1];
+            let bridge = ["docker", "br-", "veth", "virbr", "incusbr", "lxdbr", "cni", "flannel", "cali"].iter().any(|p| ifc.starts_with(p))
+                || std::path::Path::new(&format!("/sys/class/net/{ifc}/bridge")).exists();
+            if !bridge {
+                own.push(f[3].split('/').next().unwrap_or("").to_string());
+            }
+        }
+    }
+    let Ok(out) = run("ss", &["-H", "-lntup"]).await else { return Vec::new() };
+    let mut seen = std::collections::BTreeMap::new();
+    for l in out.lines() {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        if f.len() < 5 {
+            continue;
+        }
+        let proto = f[0];
+        let local = f[4];
+        let Some((host, port)) = local.rsplit_once(':') else { continue };
+        let Ok(port) = port.parse::<u16>() else { continue };
+        if host.contains('%') {
+            continue; // bound to one interface (a bridge or loopback)
+        }
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let public = matches!(host, "0.0.0.0" | "::" | "*") || own.iter().any(|o| o == host);
+        if !public || (proto == "udp" && port >= 32768) {
+            continue;
+        }
+        let process = l.split("((\"").nth(1).and_then(|x| x.split('"').next()).unwrap_or("").to_string();
+        seen.entry((proto.to_string(), port)).or_insert(process);
+    }
+    seen.into_iter().map(|((proto, port), process)| json!({ "proto": proto, "port": port, "process": process })).collect()
+}
+
+/// A ruleset being tried: (id, rules to go back to, new rules, firewall on).
+static FW_TRIAL: std::sync::Mutex<Option<(u64, String, String, bool)>> = std::sync::Mutex::new(None);
+const FW_TRIAL_SECS: u64 = 60;
+const FW_EMPTY: &str = "table inet litepanel\ndelete table inet litepanel\n";
+
+async fn fw_persist(rules: &str, enabled: bool) -> Result<(), String> {
+    std::fs::write(FW_FILE, rules).map_err(|e| e.to_string())?;
+    let _ = run("systemctl", &[if enabled { "enable" } else { "disable" }, "litepanel-firewall.service"]).await;
+    Ok(())
+}
+
+/// Keeps the rules being tried: saved for boot.
+async fn firewall_confirm() -> Result<Value, String> {
+    let t = FW_TRIAL.lock().unwrap().take();
+    let Some((_, _, rules, enabled)) = t else { return Err("There are no new firewall rules waiting. They may have been undone already; apply them again.".into()) };
+    fw_persist(&rules, enabled).await?;
+    Ok(json!({ "ok": true }))
+}
+
+/// Goes back to the rules from before the trial, now.
+async fn firewall_revert() -> Result<Value, String> {
+    let t = FW_TRIAL.lock().unwrap().take();
+    if let Some((_, prev, _, _)) = t {
+        nft_stdin(&["-f", "-"], &prev).await?;
+    }
+    Ok(json!({ "ok": true }))
+}
+
+async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String>, trial: bool) -> Result<Value, String> {
     if !exists("nft") {
         return Err("nftables is not installed".into());
     }
@@ -690,16 +778,43 @@ async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Ve
         rules.push_str("  }\n}\n");
     }
 
-    // Check first, then apply atomically, then save for boot.
+    // Check first, then apply atomically.
     nft_stdin(&["-c", "-f", "-"], &rules).await?;
-    nft_stdin(&["-f", "-"], &rules).await?;
-    std::fs::write(FW_FILE, &rules).map_err(|e| e.to_string())?;
-    if enabled {
-        let _ = run("systemctl", &["enable", "litepanel-firewall.service"]).await;
-    } else {
-        let _ = run("systemctl", &["disable", "litepanel-firewall.service"]).await;
+    if !trial {
+        nft_stdin(&["-f", "-"], &rules).await?;
+        fw_persist(&rules, enabled).await?;
+        return Ok(json!({ "tcp": tcp_ports, "udp": udp_ports }));
     }
-    Ok(json!({ "tcp": tcp_ports, "udp": udp_ports }))
+    // A trial: what is in force now (the saved rules, or none) comes back by itself after
+    // a minute unless the panel confirms, so a rule that cuts the admin off undoes itself.
+    // What is in force right now, to go back to.
+    let live = match run("nft", &["list", "table", "inet", "litepanel"]).await {
+        Ok(t) => format!("{FW_EMPTY}{t}"),
+        Err(_) => FW_EMPTY.to_string(),
+    };
+    let id = u64::from_le_bytes(util::random_bytes::<8>());
+    {
+        let mut t = FW_TRIAL.lock().unwrap();
+        // A trial replacing another keeps the rules from before the first one.
+        let prev = t.take().map(|x| x.1).unwrap_or(live);
+        *t = Some((id, prev, rules.clone(), enabled));
+    }
+    nft_stdin(&["-f", "-"], &rules).await?;
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(FW_TRIAL_SECS)).await;
+        let back = {
+            let mut t = FW_TRIAL.lock().unwrap();
+            match t.as_ref() {
+                Some((i, p, _, _)) if *i == id => { let p = p.clone(); *t = None; Some(p) }
+                _ => None,
+            }
+        };
+        if let Some(p) = back {
+            eprintln!("firewall: new rules were not confirmed in {FW_TRIAL_SECS}s; going back to the previous ones");
+            let _ = nft_stdin(&["-f", "-"], &p).await;
+        }
+    });
+    Ok(json!({ "tcp": tcp_ports, "udp": udp_ports, "trial": FW_TRIAL_SECS }))
 }
 
 async fn nft_stdin(args: &[&str], input: &str) -> Result<(), String> {
@@ -811,7 +926,60 @@ async fn updates_check() -> Result<Value, String> {
             }
         }
     }
+    assess(&mut list).await;
     Ok(json!({ "packages": list, "repo_changes": repo_changes, "reboot_required": reboot_required().await, "checked_at": util::now() }))
+}
+
+/// Free space on a mount point, in MB.
+fn free_mb(path: &str) -> u64 {
+    let c = std::ffi::CString::new(path).unwrap();
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return u64::MAX;
+    }
+    (st.f_bavail as u64).saturating_mul(st.f_frsize as u64) / (1024 * 1024)
+}
+
+/// The "major" part of a package version: "1:10.11.14-0ubuntu1" -> "10.11" for MariaDB/MySQL
+/// (their series), the first number for the others.
+fn series(name: &str, v: &str) -> String {
+    let v = v.split_once(':').map(|x| x.1).unwrap_or(v);
+    let nums: Vec<&str> = v.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).collect();
+    let two = name.starts_with("mariadb") || name.starts_with("mysql") || name.starts_with("percona");
+    if two { nums.iter().take(2).cloned().collect::<Vec<_>>().join(".") } else { nums.first().map(|x| x.to_string()).unwrap_or_default() }
+}
+
+/// Grades each update: "low", "risky" (needs the admin's password) or "blocked" (too
+/// dangerous to do from the panel; the reason says why and what to do instead).
+async fn assess(list: &mut [Value]) {
+    let tight = free_mb("/") < 1024 || free_mb("/boot") < 150;
+    for p in list.iter_mut() {
+        let name = p["name"].as_str().unwrap_or("").to_string();
+        let mut level = if p["risk"].is_null() { "low" } else { "risky" };
+        let mut why: Option<String> = None;
+        if let (Some(from), Some(to)) = (p["from"].as_str(), p["version"].as_str()) {
+            let data = ["mariadb", "mysql", "percona", "postgresql", "mongodb", "redis", "valkey"].iter().any(|d| name.starts_with(d));
+            if data && series(&name, from) != series(&name, to) && !series(&name, from).is_empty() {
+                level = "blocked";
+                why = Some(format!("A new major version ({} to {}) can change how its data is stored. Back up, then upgrade over SSH following its upgrade guide.", series(&name, from), series(&name, to)));
+            }
+        }
+        if level == "risky" && matches!(family(), Family::Debian) {
+            // What else would change: an update that removes packages is not one to click through.
+            let (_, out) = run_code("apt-get", &["-s", "-o", "Debug::NoLocking=1", "install", "--only-upgrade", &name]).await;
+            let removed: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("Remv ")).map(|l| l.split_whitespace().next().unwrap_or("")).collect();
+            if !removed.is_empty() {
+                level = "blocked";
+                why = Some(format!("It would remove {}. Upgrade over SSH where you can see and answer each step.", removed.join(", ")));
+            }
+        }
+        if tight && level != "low" {
+            level = "blocked";
+            why = Some("Less than 1 GB free on / (or 150 MB on /boot): an update could fail half-way. Free some space first.".into());
+        }
+        p["level"] = json!(level);
+        p["blocked"] = json!(why);
+    }
 }
 
 fn valid_package(name: &str) -> bool {
@@ -873,6 +1041,9 @@ mod tests {
         assert!(update_risk("vim.x86_64").is_none());
         assert!(valid_package("libstdc++6"));
         assert!(!valid_package("-o"));
+        assert_eq!(series("mariadb-server", "1:10.11.14-0ubuntu0.24.04.1"), "10.11");
+        assert_eq!(series("mariadb-server", "1:11.4.2-1"), "11.4");
+        assert_eq!(series("postgresql-16", "16.15-0ubuntu0.24.04.1"), "16");
     }
 }
 
