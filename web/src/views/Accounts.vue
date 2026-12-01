@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import Overview from '../components/layout/Overview.vue'
 import FeaturePicker from '../components/FeaturePicker.vue'
 import { session, get, post, attempt, loadSession, date, confirmAction } from '../api'
 
@@ -63,20 +64,24 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
 <template>
   <div class="page-head">
     <div><h1>{{ $t('Accounts') }}</h1><p>{{ isAdmin ? $t('Every admin, reseller and user on this server.') : $t('The accounts you manage.') }}</p></div>
-    <button class="btn primary" @click="open"><Icon name="plus" />{{ $t('New account') }}</button>
   </div>
 
-  <div v-if="isAdmin" v-thumb class="tabs">
-    <button v-for="t in ['all', 'user', 'reseller', 'admin']" :key="t" :class="{ on: tab === t }" @click="tab = t">
-      {{ $t(t === 'all' ? 'All' : t[0].toUpperCase() + t.slice(1) + 's') }}
-    </button>
-  </div>
+  <Overview>
+    <template #rail>
+      <div class="rail-sec">
+        <button class="btn primary" @click="open"><Icon name="plus" />{{ $t('New account') }}</button>
+        <input v-model="q" class="search" :placeholder="$t('Search accounts')" />
+      </div>
+      <div class="rail-sec">
+        <h3>{{ $t('Accounts') }}</h3>
+        <button v-for="t in (isAdmin ? ['all', 'user', 'reseller', 'admin'] : ['all'])" :key="t" class="rail-filter" :class="{ on: tab === t }" @click="tab = t">
+          <span>{{ $t(t === 'all' ? 'All' : t[0].toUpperCase() + t.slice(1) + 's') }}</span><span>{{ t === 'all' ? list.length : list.filter((a) => a.role === t).length }}</span>
+        </button>
+        <div class="rail-row"><span>{{ $t('Suspended') }}</span><span>{{ list.filter((a) => a.status === 'suspended').length }}</span></div>
+      </div>
+    </template>
 
   <div class="card flush">
-    <div class="card-head">
-      <input v-model="q" class="search" :placeholder="$t('Search accounts')" />
-      <span class="muted small">{{ $t('{0} accounts', [rows.length]) }}</span>
-    </div>
     <div class="table-wrap">
       <table>
         <thead><tr><th>{{ $t('Username') }}</th><th>{{ $t('Role') }}</th><th>{{ $t('Package') }}</th><th v-if="isAdmin">{{ $t('Reseller') }}</th><th>{{ $t('Domains') }}</th><th>{{ $t('Status') }}</th><th>{{ $t('Created') }}</th><th></th></tr></thead>
@@ -98,6 +103,8 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
       <div v-if="!rows.length" class="empty">{{ $t('No accounts yet.') }}</div>
     </div>
   </div>
+
+  </Overview>
 
   <Modal v-if="show" :title="$t('New account')" @close="show = false">
     <form id="newacc" class="form" @submit.prevent="create">

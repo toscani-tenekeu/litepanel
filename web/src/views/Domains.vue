@@ -2,6 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import Overview from '../components/layout/Overview.vue'
+import BrandIcon from '../components/BrandIcon.vue'
+import Meter from '../components/Meter.vue'
 import { session, get, post, del, attempt, confirmAction, date } from '../api'
 
 const manager = computed(() => session.user?.role !== 'user')
@@ -11,10 +14,33 @@ const q = ref('')
 const show = ref(false)
 const form = ref({ kind: 'domain', name: '', parent_id: null as number | null, user_id: null as number | null })
 
+// For an account: certificates and what runs on each domain, from the addons it has.
+const certs = ref<Record<string, string>>({})
+const runs = ref<Record<string, { logo: string; text: string }>>({})
+const ov = ref<any>(null)
+const hasPage = (addon: string, id: string) => session.pages.some((p: any) => p.addon === addon && p.id === id)
 async function load() {
   list.value = await get('/domains')
   if (manager.value) users.value = (await get('/accounts?role=user')).filter((u: any) => u.status === 'active')
+  else {
+    const quiet = (p: Promise<any>) => p.catch(() => [])
+    const [ssl, apps, node, py, o] = await Promise.all([
+      hasPage('ssl', 'certs') ? quiet(get('/pages/ssl/certs')) : [],
+      hasPage('apps', 'apps') ? quiet(get('/pages/apps/apps')) : [],
+      hasPage('runtimes', 'node') ? quiet(get('/pages/runtimes/node')) : [],
+      hasPage('runtimes', 'python') ? quiet(get('/pages/runtimes/python')) : [],
+      get('/overview').catch(() => null),
+    ])
+    certs.value = Object.fromEntries((ssl || []).map((c: any) => [c.domain, c.status]))
+    const r: Record<string, { logo: string; text: string }> = {}
+    for (const a of apps || []) r[a.id] = { logo: String(a.app || '').toLowerCase(), text: `${a.app} ${a.version || ''}`.trim() }
+    for (const a of [...(node || []), ...(py || [])]) r[a.domain] = { logo: String(a.runtime).startsWith('Python') ? 'python' : 'nodedotjs', text: a.runtime }
+    runs.value = r
+    ov.value = o
+  }
 }
+const count = (k: string) => list.value.filter((d) => d.kind === k).length
+const certCount = (st: string) => Object.values(certs.value).filter((x) => x === st).length
 onMounted(load)
 
 const rows = computed(() => list.value.filter((d) => !q.value || d.name.includes(q.value.toLowerCase()) || d.owner.includes(q.value.toLowerCase())))
@@ -46,32 +72,52 @@ async function remove(d: any) {
 
 <template>
   <div class="page-head">
-    <div><h1>{{ $t('Domains') }}</h1><p>{{ $t('Domains, subdomains and aliases. Install a web server addon to serve sites on them.') }}</p></div>
-    <button class="btn primary" @click="open"><Icon name="plus" />{{ $t('Add domain') }}</button>
+    <div><h1>{{ $t('Domains') }}</h1><p>{{ $t('Every website name: open one to manage its site, certificate, email and DNS.') }}</p></div>
   </div>
 
-  <div class="card flush">
-    <div class="card-head">
-      <input v-model="q" class="search" :placeholder="$t('Search domains')" />
-      <span class="muted small">{{ $t('{0} records', [rows.length]) }}</span>
+  <Overview>
+    <template #rail>
+      <div class="rail-sec">
+        <button class="btn primary" @click="open"><Icon name="plus" />{{ $t('Add domain') }}</button>
+        <input v-model="q" class="search" :placeholder="$t('Search domains')" />
+      </div>
+      <div class="rail-sec">
+        <h3>{{ $t('Names') }}</h3>
+        <template v-if="!manager && ov?.package">
+          <div class="rail-meter"><div class="spread"><span>{{ $t('Domains') }}</span><span>{{ count('domain') }} / {{ ov.package.domains || $t('Unlimited') }}</span></div><Meter :used="count('domain')" :total="ov.package.domains || 0" /></div>
+          <div class="rail-meter"><div class="spread"><span>{{ $t('Subdomains') }}</span><span>{{ count('subdomain') }} / {{ ov.package.subdomains || $t('Unlimited') }}</span></div><Meter :used="count('subdomain')" :total="ov.package.subdomains || 0" /></div>
+          <div class="rail-row"><span>{{ $t('Domain aliases') }}</span><span>{{ count('alias') }} / {{ ov.package.aliases || $t('Unlimited') }}</span></div>
+        </template>
+        <template v-else>
+          <div class="rail-row"><span>{{ $t('Domains') }}</span><span>{{ count('domain') }}</span></div>
+          <div class="rail-row"><span>{{ $t('Subdomains') }}</span><span>{{ count('subdomain') }}</span></div>
+          <div class="rail-row"><span>{{ $t('Domain aliases') }}</span><span>{{ count('alias') }}</span></div>
+        </template>
+      </div>
+      <div v-if="!manager && Object.keys(certs).length" class="rail-sec">
+        <h3>HTTPS</h3>
+        <div class="rail-row"><span><span class="dh-dot ok inline" /> {{ $t('Secure') }}</span><span>{{ certCount('Active') }}</span></div>
+        <div class="rail-row"><span><span class="dh-dot warn inline" /> {{ $t('Not secure yet') }}</span><span>{{ list.length - certCount('Active') }}</span></div>
+      </div>
+    </template>
+
+    <div class="dom-grid">
+      <router-link v-for="d in rows" :key="d.id" :to="`/domains/${d.name}`" class="dom-card">
+        <div class="spread" style="align-items: flex-start">
+          <div style="min-width: 0">
+            <div class="dom-name"><span v-if="!manager" class="dh-dot inline" :class="certs[d.name] === 'Active' ? 'ok' : 'warn'" :title="certs[d.name] === 'Active' ? 'HTTPS' : $t('Not secure yet')" />{{ d.name }}</div>
+            <div class="muted small">{{ $t(d.kind) }}<template v-if="d.parent"> · {{ $t('of {0}', [d.parent]) }}</template><template v-if="manager"> · {{ d.owner }}</template></div>
+          </div>
+          <button class="btn sm icon ghost danger" :title="$t('Remove')" @click.prevent.stop="remove(d)"><Icon name="trash" :size="15" /></button>
+        </div>
+        <div v-if="!manager" class="dom-runs">
+          <template v-if="runs[d.name]"><BrandIcon :name="runs[d.name].logo" :size="16" /><span>{{ runs[d.name].text }}</span></template>
+          <template v-else><Icon name="folder" :size="15" color="#d69e00" /><span class="muted">{{ $t('Your own files') }}</span></template>
+        </div>
+      </router-link>
     </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>{{ $t('Name') }}</th><th>{{ $t('Type') }}</th><th>{{ $t('Points to') }}</th><th v-if="manager">{{ $t('Account') }}</th><th>{{ $t('Added') }}</th><th></th></tr></thead>
-        <tbody>
-          <tr v-for="d in rows" :key="d.id">
-            <td><router-link :to="`/domains/${d.name}`"><b :style="{ paddingLeft: d.kind === 'domain' ? 0 : '14px' }">{{ d.name }}</b></router-link></td>
-            <td><span class="badge" :class="d.kind === 'domain' ? 'brand' : ''">{{ $t(d.kind) }}</span></td>
-            <td class="muted">{{ d.parent || '-' }}</td>
-            <td v-if="manager">{{ d.owner }}</td>
-            <td class="muted small">{{ date(d.created_at) }}</td>
-            <td class="actions"><button class="btn sm icon ghost danger" :title="$t('Remove')" @click="remove(d)"><Icon name="trash" :size="16" /></button></td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!rows.length" class="empty">{{ $t('No domains yet.') }}</div>
-    </div>
-  </div>
+    <div v-if="!rows.length" class="empty">{{ $t('No domains yet.') }}</div>
+  </Overview>
 
   <Modal v-if="show" :title="$t('Add domain')" @close="show = false">
     <form id="dom" class="form" @submit.prevent="create">

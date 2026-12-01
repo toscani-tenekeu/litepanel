@@ -2,6 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import Overview from '../components/layout/Overview.vue'
+import BrandIcon from '../components/BrandIcon.vue'
+import { logoFor } from '../logos'
 import FeaturePicker from '../components/FeaturePicker.vue'
 import { session, get, post, put, del, attempt, confirmAction, toast, mb, limit } from '../api'
 import { lang } from '../i18n'
@@ -18,6 +21,9 @@ const fields = [
 ] as const
 
 const features = ref<any[]>([])
+const kind = ref('all')
+const shown = computed(() => list.value.filter((p) => kind.value === 'all' || p.kind === kind.value))
+const allowed = (p: any) => features.value.filter((f) => !(p.off || []).includes(f.id))
 async function load() {
   list.value = await get('/packages')
   features.value = await get('/packages/features').catch(() => [])
@@ -54,36 +60,48 @@ async function remove(p: any) {
 <template>
   <div class="page-head">
     <div><h1>{{ $t('Packages') }}</h1><p>{{ canEdit ? $t('Limits you give to accounts. 0 means unlimited.') : $t('The server admin makes your packages. You choose one for each new account.') }}</p></div>
-    <button v-if="canEdit" class="btn primary" @click="edit = blank()"><Icon name="plus" />{{ $t('New package') }}</button>
   </div>
 
-  <div class="card flush">
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>{{ $t('Name') }}</th><th>{{ $t('Type') }}</th><th>{{ $t('Disk') }}</th><th>{{ $t('Bandwidth') }}</th><th>{{ $t('Domains') }}</th><th>{{ $t('CPU') }}</th><th>{{ $t('Memory') }}</th><th>{{ $t('Accounts') }}</th><th v-if="isAdmin">{{ $t('Owner') }}</th><th></th></tr></thead>
-        <tbody>
-          <tr v-for="p in list" :key="p.id">
-            <td><b>{{ p.name }}</b></td>
-            <td><span class="badge" :class="p.kind === 'reseller' ? 'brand' : ''">{{ $t(p.kind) }}</span></td>
-            <td>{{ mb(p.disk_mb) }}</td>
-            <td>{{ mb(p.bandwidth_mb) }}</td>
-            <td>{{ limit(p.domains) }}</td>
-            <td>{{ p.cpu_pct ? p.cpu_pct + '%' : $t('Unlimited') }}</td>
-            <td>{{ mb(p.ram_mb) }}</td>
-            <td>{{ p.users }}<span v-if="p.kind === 'reseller'" class="muted small"> {{ $t('· up to {0} each', [limit(p.max_users)]) }}</span></td>
-            <td v-if="isAdmin">{{ p.owner || $t('admin') }}</td>
-            <td class="actions">
-              <template v-if="canEdit">
-              <button class="btn sm icon ghost" :title="$t('Edit')" @click="openEdit(p)"><Icon name="edit" :size="16" /></button>
-              <button class="btn sm icon ghost danger" :title="$t('Delete')" @click="remove(p)"><Icon name="trash" :size="16" /></button>
-              </template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!list.length" class="empty">{{ $t('No packages yet. Create one before adding accounts.') }}</div>
+  <Overview>
+    <template #rail>
+      <div v-if="canEdit" class="rail-sec">
+        <button class="btn primary" @click="edit = blank()"><Icon name="plus" />{{ $t('New package') }}</button>
+      </div>
+      <div class="rail-sec">
+        <h3>{{ $t('Packages') }}</h3>
+        <button v-for="k in (isAdmin ? ['all', 'user', 'reseller'] : ['all'])" :key="k" class="rail-filter" :class="{ on: kind === k }" @click="kind = k">
+          <span>{{ $t(k === 'all' ? 'All' : k === 'user' ? 'User packages' : 'Reseller packages') }}</span><span>{{ k === 'all' ? list.length : list.filter((p) => p.kind === k).length }}</span>
+        </button>
+        <div class="rail-row"><span>{{ $t('Accounts on them') }}</span><span>{{ list.reduce((n, p) => n + (p.users || 0), 0) }}</span></div>
+      </div>
+    </template>
+
+    <div class="dom-grid">
+      <div v-for="p in shown" :key="p.id" class="dom-card pkg-card">
+        <div class="spread" style="align-items: flex-start">
+          <div><div class="dom-name">{{ p.name }}</div>
+            <div class="muted small">{{ $t(p.kind === 'reseller' ? 'Reseller package' : 'User package') }}<template v-if="isAdmin"> · {{ p.owner || $t('admin') }}</template> · {{ $t('{0} accounts', [p.users]) }}</div></div>
+          <div v-if="canEdit" class="row" style="gap: 2px; flex-wrap: nowrap">
+            <button class="btn sm icon ghost" :title="$t('Edit')" @click="openEdit(p)"><Icon name="edit" :size="15" /></button>
+            <button class="btn sm icon ghost danger" :title="$t('Delete')" @click="remove(p)"><Icon name="trash" :size="15" /></button>
+          </div>
+        </div>
+        <div class="pkg-limits">
+          <div><span>{{ $t('Disk') }}</span><b>{{ mb(p.disk_mb) }}</b></div>
+          <div><span>{{ $t('Bandwidth') }}</span><b>{{ mb(p.bandwidth_mb) }}</b></div>
+          <div><span>{{ $t('Domains') }}</span><b>{{ limit(p.domains) }}</b></div>
+          <div><span>{{ $t('CPU') }}</span><b>{{ p.cpu_pct ? p.cpu_pct + '%' : $t('Unlimited') }}</b></div>
+          <div><span>{{ $t('Memory') }}</span><b>{{ mb(p.ram_mb) }}</b></div>
+          <div v-if="p.kind === 'reseller'"><span>{{ $t('Max accounts') }}</span><b>{{ limit(p.max_users) }}</b></div>
+        </div>
+        <div v-if="features.length" class="pkg-features">
+          <span v-for="f in allowed(p)" :key="f.id" class="pkg-feature" :title="f.name"><BrandIcon v-if="logoFor(f.id)" :name="f.id" :size="13" />{{ $t(f.name) }}</span>
+          <span v-if="!allowed(p).length" class="muted small">{{ $t('No features') }}</span>
+        </div>
+      </div>
     </div>
-  </div>
+    <div v-if="!shown.length" class="empty">{{ $t('No packages yet. Create one before adding accounts.') }}</div>
+  </Overview>
 
   <Modal v-if="edit" :title="$t(edit.id ? 'Edit package' : 'New package')" @close="edit = null">
     <form id="pkg" class="form" @submit.prevent="save">

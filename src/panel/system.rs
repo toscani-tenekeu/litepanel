@@ -101,6 +101,19 @@ fn snapshot(prev: &Sample, cur: &Sample) -> Value {
     })
 }
 
+/// The server's main IPv4 address (the one used to reach the internet).
+async fn server_ip() -> Option<String> {
+    let o = tokio::process::Command::new("ip").args(["-4", "route", "get", "1.1.1.1"]).output().await.ok()?;
+    let t = String::from_utf8_lossy(&o.stdout);
+    let mut it = t.split_whitespace();
+    while let Some(w) = it.next() {
+        if w == "src" {
+            return it.next().map(str::to_string);
+        }
+    }
+    None
+}
+
 fn host_info() -> Value {
     let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
     let model = cpuinfo.lines().find(|l| l.starts_with("model name")).and_then(|l| l.split_once(':')).map(|x| x.1.trim().to_string());
@@ -140,6 +153,8 @@ pub async fn stream(auth: Auth) -> Result<Sse<impl futures_util::Stream<Item = R
 // ---------- overview (every level) ----------
 
 pub async fn overview(State(app): State<App>, auth: Auth) -> Res {
+    // Everything from the database first, so the lock is released before the agent calls.
+    let v = {
     let conn = app.db.get();
     let count = |sql: &str, arg: Option<i64>| -> Result<i64, ApiError> {
         Ok(match arg {
@@ -173,14 +188,29 @@ pub async fn overview(State(app): State<App>, auth: Auth) -> Res {
         }
         _ => {
             let id = Some(auth.user.id);
+            let ns: Vec<String> = {
+                let (a, b) = super::brand::nameservers_for(&conn, &auth.user);
+                [a, b].into_iter().filter(|x| !x.is_empty()).collect()
+            };
             json!({
                 "domains": count("SELECT COUNT(*) FROM domains WHERE user_id=?1 AND kind='domain'", id)?,
                 "subdomains": count("SELECT COUNT(*) FROM domains WHERE user_id=?1 AND kind='subdomain'", id)?,
                 "aliases": count("SELECT COUNT(*) FROM domains WHERE user_id=?1 AND kind='alias'", id)?,
                 "package": match auth.user.package_id { Some(p) => accounts::package_json(&conn, p)?, None => Value::Null },
+                "main_domain": conn.query_row("SELECT name FROM domains WHERE user_id=?1 AND kind='domain' ORDER BY id LIMIT 1", [auth.user.id], |r| r.get::<_, String>(0)).optional()?,
+                "nameservers": ns,
             })
         }
     };
+    v
+    };
+    let mut v = v;
+    // Where the server is, for every role; an account's disk use from its quota.
+    v["ip"] = json!(server_ip().await);
+    v["hostname"] = json!(std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim());
+    if auth.user.role == "user" && auth.user.system_user {
+        v["usage"] = proto::quick(Req::UserUsage { name: auth.user.username.clone() }).await.unwrap_or(Value::Null);
+    }
     Ok(Json(v))
 }
 

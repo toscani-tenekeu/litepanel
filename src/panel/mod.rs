@@ -408,6 +408,7 @@ pub async fn run() -> Result<(), String> {
     let addr: SocketAddr = format!("{bind}:{port}").parse().map_err(|_| "bad LP_BIND/LP_PORT".to_string())?;
 
     tasks::recover(&db);
+    tasks::watch_units(db.clone());
     {
         use std::os::unix::fs::PermissionsExt;
         let t = files::tmp_dir();
