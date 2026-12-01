@@ -182,6 +182,9 @@ async fn handle(req: Req) -> Resp {
         Req::FirewallStatus => firewall_status().await,
         Req::FirewallApply { enabled, tcp, udp, blocked, trial } => firewall_apply(enabled, tcp, udp, blocked, trial).await,
         Req::FirewallConfirm => firewall_confirm().await,
+        Req::PanelVersions => crate::selfupdate::versions().await,
+        Req::PanelUpdate { version } => crate::selfupdate::update(&version).await,
+        Req::PanelRollback { version } => crate::selfupdate::rollback(&version).await,
         Req::TermOpen { .. } => Err("A terminal needs its own connection".into()),
         Req::FirewallRevert => firewall_revert().await,
         Req::UpdatesCheck => updates_check().await,
@@ -923,7 +926,60 @@ async fn updates_check() -> Result<Value, String> {
             }
         }
     }
+    assess(&mut list).await;
     Ok(json!({ "packages": list, "repo_changes": repo_changes, "reboot_required": reboot_required().await, "checked_at": util::now() }))
+}
+
+/// Free space on a mount point, in MB.
+fn free_mb(path: &str) -> u64 {
+    let c = std::ffi::CString::new(path).unwrap();
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return u64::MAX;
+    }
+    (st.f_bavail as u64).saturating_mul(st.f_frsize as u64) / (1024 * 1024)
+}
+
+/// The "major" part of a package version: "1:10.11.14-0ubuntu1" -> "10.11" for MariaDB/MySQL
+/// (their series), the first number for the others.
+fn series(name: &str, v: &str) -> String {
+    let v = v.split_once(':').map(|x| x.1).unwrap_or(v);
+    let nums: Vec<&str> = v.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).collect();
+    let two = name.starts_with("mariadb") || name.starts_with("mysql") || name.starts_with("percona");
+    if two { nums.iter().take(2).cloned().collect::<Vec<_>>().join(".") } else { nums.first().map(|x| x.to_string()).unwrap_or_default() }
+}
+
+/// Grades each update: "low", "risky" (needs the admin's password) or "blocked" (too
+/// dangerous to do from the panel; the reason says why and what to do instead).
+async fn assess(list: &mut [Value]) {
+    let tight = free_mb("/") < 1024 || free_mb("/boot") < 150;
+    for p in list.iter_mut() {
+        let name = p["name"].as_str().unwrap_or("").to_string();
+        let mut level = if p["risk"].is_null() { "low" } else { "risky" };
+        let mut why: Option<String> = None;
+        if let (Some(from), Some(to)) = (p["from"].as_str(), p["version"].as_str()) {
+            let data = ["mariadb", "mysql", "percona", "postgresql", "mongodb", "redis", "valkey"].iter().any(|d| name.starts_with(d));
+            if data && series(&name, from) != series(&name, to) && !series(&name, from).is_empty() {
+                level = "blocked";
+                why = Some(format!("A new major version ({} to {}) can change how its data is stored. Back up, then upgrade over SSH following its upgrade guide.", series(&name, from), series(&name, to)));
+            }
+        }
+        if level == "risky" && matches!(family(), Family::Debian) {
+            // What else would change: an update that removes packages is not one to click through.
+            let (_, out) = run_code("apt-get", &["-s", "-o", "Debug::NoLocking=1", "install", "--only-upgrade", &name]).await;
+            let removed: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("Remv ")).map(|l| l.split_whitespace().next().unwrap_or("")).collect();
+            if !removed.is_empty() {
+                level = "blocked";
+                why = Some(format!("It would remove {}. Upgrade over SSH where you can see and answer each step.", removed.join(", ")));
+            }
+        }
+        if tight && level != "low" {
+            level = "blocked";
+            why = Some("Less than 1 GB free on / (or 150 MB on /boot): an update could fail half-way. Free some space first.".into());
+        }
+        p["level"] = json!(level);
+        p["blocked"] = json!(why);
+    }
 }
 
 fn valid_package(name: &str) -> bool {
@@ -985,6 +1041,9 @@ mod tests {
         assert!(update_risk("vim.x86_64").is_none());
         assert!(valid_package("libstdc++6"));
         assert!(!valid_package("-o"));
+        assert_eq!(series("mariadb-server", "1:10.11.14-0ubuntu0.24.04.1"), "10.11");
+        assert_eq!(series("mariadb-server", "1:11.4.2-1"), "11.4");
+        assert_eq!(series("postgresql-16", "16.15-0ubuntu0.24.04.1"), "16");
     }
 }
 

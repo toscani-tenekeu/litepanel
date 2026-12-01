@@ -4,6 +4,7 @@ mod cli;
 mod fs;
 mod panel;
 mod proto;
+mod selfupdate;
 mod term;
 mod util;
 

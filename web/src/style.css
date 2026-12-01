@@ -520,3 +520,4 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 @media (max-width: 671px) { .domain-pick { max-width: 9rem; } }
 .domain-hub h2 { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 0.75rem; }
 .domain-hub .card > p { margin: 0 0 1rem; }
+.rollback-pick { width: auto; }

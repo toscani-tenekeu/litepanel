@@ -397,6 +397,24 @@ pub struct ApplyBody {
     packages: Vec<String>,
     #[serde(default)]
     confirm_risky: bool,
+    /// The admin's own password, needed for risky updates (and panel updates).
+    #[serde(default)]
+    password: String,
+}
+
+/// Risky actions need the signed-in admin to type their password again.
+pub async fn confirm_password(app: &App, auth: &Auth, pw: &str) -> Result<(), ApiError> {
+    if pw.is_empty() {
+        return Err(bad("Enter your password to confirm"));
+    }
+    let hash: String = app.db.get().query_row("SELECT password_hash FROM users WHERE id = ?1", [auth.user.id], |r| r.get(0))?;
+    let pw = pw.to_string();
+    let ok = tokio::task::spawn_blocking(move || super::auth::verify_password(&pw, &hash)).await.unwrap_or(false);
+    if !ok {
+        auth.audit(&app.db, "password_confirm_failed", "");
+        return Err(ApiError(StatusCode::FORBIDDEN, "Wrong password".into()));
+    }
+    Ok(())
 }
 
 pub async fn updates_apply(State(app): State<App>, auth: Auth, Json(b): Json<ApplyBody>) -> Res {
@@ -410,12 +428,18 @@ pub async fn updates_apply(State(app): State<App>, auth: Auth, Json(b): Json<App
     let mut risky = Vec::new();
     for name in &b.packages {
         let p = known.iter().find(|p| p["name"].as_str() == Some(name.as_str())).ok_or_else(|| bad(format!("{name} is not in the last check. Check for updates again.")))?;
+        if p["level"] == json!("blocked") {
+            return Err(bad(format!("{name} can't be updated from the panel: {}", p["blocked"].as_str().unwrap_or("too risky"))));
+        }
         if !p["risk"].is_null() {
             risky.push(name.clone());
         }
     }
-    if !risky.is_empty() && !b.confirm_risky {
-        return Err(bad(format!("These updates need your confirmation: {}", risky.join(", "))));
+    if !risky.is_empty() {
+        if !b.confirm_risky {
+            return Err(bad(format!("These updates need your confirmation: {}", risky.join(", "))));
+        }
+        confirm_password(&app, &auth, &b.password).await?;
     }
     let db = app.db.clone();
     let n = b.packages.len();
@@ -429,6 +453,40 @@ pub async fn updates_apply(State(app): State<App>, auth: Auth, Json(b): Json<App
     let target = if risky.is_empty() { format!("{n} safe") } else { format!("{n}, including risky: {}", risky.join(" ")) };
     auth.audit(&app.db, "updates_apply", &target);
     Ok(Json(json!({ "task": id })))
+}
+
+// ---------- litePanel itself ----------
+
+pub async fn panel_version(auth: Auth) -> Res {
+    auth.require_admin()?;
+    Ok(Json(proto::call(&Req::PanelVersions, Duration::from_secs(40)).await.map_err(agent_err)?))
+}
+
+#[derive(Deserialize)]
+pub struct PanelSwitch {
+    #[serde(default)]
+    version: String,
+    password: String,
+}
+
+/// Updates litePanel to the latest release (password needed). The panel restarts.
+pub async fn panel_update(State(app): State<App>, auth: Auth, Json(b): Json<PanelSwitch>) -> Res {
+    auth.require_admin()?;
+    confirm_password(&app, &auth, &b.password).await?;
+    let v = proto::call(&Req::PanelVersions, Duration::from_secs(40)).await.map_err(agent_err)?;
+    let latest = v["latest"].as_str().ok_or_else(|| bad("Could not reach GitHub to find the latest version"))?.to_string();
+    let r = proto::call(&Req::PanelUpdate { version: latest.clone() }, Duration::from_secs(600)).await.map_err(agent_err)?;
+    auth.audit(&app.db, "panel_update", &format!("{} -> {latest}", VERSION));
+    Ok(Json(r))
+}
+
+/// Goes back to one of the two versions kept before (password needed). The panel restarts.
+pub async fn panel_rollback(State(app): State<App>, auth: Auth, Json(b): Json<PanelSwitch>) -> Res {
+    auth.require_admin()?;
+    confirm_password(&app, &auth, &b.password).await?;
+    let r = proto::call(&Req::PanelRollback { version: b.version.clone() }, Duration::from_secs(120)).await.map_err(agent_err)?;
+    auth.audit(&app.db, "panel_rollback", &format!("{} -> {}", VERSION, b.version));
+    Ok(Json(r))
 }
 
 pub async fn reboot(State(app): State<App>, auth: Auth) -> Res {
