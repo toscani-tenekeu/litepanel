@@ -131,7 +131,7 @@ async function copy(text: string) {
       <!-- admin -->
       <template v-else>
         <div class="rail-sec">
-          <div class="rail-id"><span v-if="osLogo" class="rail-avatar os" :title="ov.host?.os"><BrandIcon :name="osLogo" :size="26" on-light /></span><span v-else class="rail-avatar"><Icon name="server" :size="20" /></span><div><b>{{ ov.host?.hostname }}</b><span class="muted small">{{ ov.host?.os }}</span></div></div>
+          <div class="rail-id"><span v-if="osLogo" class="rail-avatar os" :title="ov.host?.os"><BrandIcon :name="osLogo" :size="40" /></span><span v-else class="rail-avatar"><Icon name="server" :size="20" /></span><div><b>{{ ov.host?.hostname }}</b><span class="muted small">{{ ov.host?.os }}</span></div></div>
           <div class="rail-row"><span>{{ $t('IP address') }}</span><span><a href="#" @click.prevent="copy(ov.ip)">{{ ov.ip || '-' }}</a></span></div>
           <div class="rail-row"><span>{{ $t('Kernel') }}</span><span>{{ ov.host?.kernel }}</span></div>
           <div class="rail-row"><span>{{ $t('Uptime') }}</span><span>{{ s ? duration(s.uptime) : '-' }}</span></div>
