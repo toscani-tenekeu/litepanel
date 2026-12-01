@@ -117,11 +117,16 @@ async fn server_ip() -> Option<String> {
 fn host_info() -> Value {
     let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
     let model = cpuinfo.lines().find(|l| l.starts_with("model name")).and_then(|l| l.split_once(':')).map(|x| x.1.trim().to_string());
-    let os = crate::util::read_env_file("/etc/os-release").into_iter().find(|(k, _)| k == "PRETTY_NAME").map(|x| x.1);
+    let rel = crate::util::read_env_file("/etc/os-release");
+    let field = |k: &str| rel.iter().find(|(n, _)| n == k).map(|x| x.1.clone());
+    let os = field("PRETTY_NAME");
+    // For the distribution's logo: "ubuntu", "debian", "almalinux", "rocky"...
+    let os_id = field("ID");
     json!({
         "hostname": std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim(),
         "kernel": std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim(),
         "os": os,
+        "os_id": os_id,
         "cpu_model": model,
         "cpus": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
     })

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
+import BrandIcon from '../components/BrandIcon.vue'
+import { logoFor } from '../logos'
 import Meter from '../components/Meter.vue'
 import Overview from '../components/layout/Overview.vue'
 import ToolGroups from '../components/layout/ToolGroups.vue'
@@ -38,6 +40,12 @@ const status = computed<Record<string, string>>(() => {
   if (role.value === 'admin') return { '/accounts': t('{0} accounts', [o.users + o.resellers + o.admins]), '/domains': t('{0} domains', [o.domains]), '/packages': t('{0} packages', [o.packages]) }
   if (role.value === 'reseller') return { '/accounts': t('{0} accounts', [o.users]), '/domains': t('{0} domains', [o.domains]), '/packages': t('{0} packages', [o.packages]) }
   return { '/domains': t('{0} domains', [o.domains + o.subdomains]) }
+})
+// The running distribution's logo (os-release ID; Rocky's ID is "rocky", RHEL's "rhel").
+const osLogo = computed(() => {
+  const id = String(ov.value?.host?.os_id || '').toLowerCase()
+  const name = ({ rocky: 'rockylinux', rhel: 'redhat', 'opensuse-leap': 'opensuse', 'opensuse-tumbleweed': 'opensuse', arch: 'archlinux' } as Record<string, string>)[id] || id
+  return name && logoFor(name) ? name : ''
 })
 const initials = computed(() => (session.user?.username || '?').slice(0, 2).toUpperCase())
 const lim = (n: number) => (n > 0 ? n : 0)
@@ -123,7 +131,7 @@ async function copy(text: string) {
       <!-- admin -->
       <template v-else>
         <div class="rail-sec">
-          <div class="rail-id"><span class="rail-avatar"><Icon name="server" :size="20" /></span><div><b>{{ ov.host?.hostname }}</b><span class="muted small">{{ ov.host?.os }}</span></div></div>
+          <div class="rail-id"><span v-if="osLogo" class="rail-avatar os" :title="ov.host?.os"><BrandIcon :name="osLogo" :size="26" on-light /></span><span v-else class="rail-avatar"><Icon name="server" :size="20" /></span><div><b>{{ ov.host?.hostname }}</b><span class="muted small">{{ ov.host?.os }}</span></div></div>
           <div class="rail-row"><span>{{ $t('IP address') }}</span><span><a href="#" @click.prevent="copy(ov.ip)">{{ ov.ip || '-' }}</a></span></div>
           <div class="rail-row"><span>{{ $t('Kernel') }}</span><span>{{ ov.host?.kernel }}</span></div>
           <div class="rail-row"><span>{{ $t('Uptime') }}</span><span>{{ s ? duration(s.uptime) : '-' }}</span></div>
