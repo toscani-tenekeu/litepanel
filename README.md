@@ -47,7 +47,8 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`).
 | **Websites** | Domains, subdomains and aliases; a page per domain; free SSL that renews itself; redirects, protected folders, error pages; PHP version per website; one-click apps (WordPress, Joomla, Nextcloud…); Node.js and Python apps with their version; Git deploy; visitor statistics |
 | **Email** | Mailboxes, forwarders, catch-all, autoresponders, spam filter, DKIM/SPF/DMARC, webmail |
 | **Databases** | MariaDB with phpMyAdmin, PostgreSQL, MongoDB, Redis, SQLite |
-| **Files** | File manager (copy, move, zip, extract, search, permissions), FTP and SFTP, backups, cron jobs, web terminal |
+| **Files** | File manager like a desktop explorer (right-click, keyboard, 3 layouts) with archive, media preview and code editor addons; FTP and SFTP, cron jobs, web terminal |
+| **Backups** | Each account picks what to back up (files, databases, email, DNS) and when; restore everything or one folder, database or mailbox; restore a deleted account, a reseller with its accounts or the whole panel; copies to SFTP or S3 |
 | **Server** | Live stats, services, safe firewall (changes undo themselves unless kept), graded updates, DNS server, Fail2ban, malware scan, alerts |
 | **VPS** | Linux containers (Ubuntu, Debian, AlmaLinux) with root access and a console, Docker stacks |
 | **Safety** | 2FA, API tokens, activity log; risky actions ask first; dangerous updates blocked |
@@ -57,11 +58,11 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`).
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/domain-dark.png" alt="A domain and everything on it"></td>
-<td width="50%"><img src="docs/screenshots/files.png" alt="File manager"></td>
+<td width="50%"><img src="docs/screenshots/webmail.png" alt="Webmail"></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/firewall-dark.png" alt="Firewall"></td>
-<td align="center"><img src="docs/screenshots/mobile.png" alt="On a phone" width="260"></td>
+<td><img src="docs/screenshots/files-dark.png" alt="File manager"></td>
+<td><img src="docs/screenshots/firewall.png" alt="Firewall"></td>
 </tr>
 </table>
 

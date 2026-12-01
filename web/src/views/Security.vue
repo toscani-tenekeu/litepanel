@@ -3,13 +3,11 @@ import { onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import { session, get, post, del, attempt, loadSession, confirmAction, date, ago } from '../api'
-import { languages, lang, setLanguage, type Lang } from '../i18n'
 
 const tab = ref('password')
 const cur = ref('')
 const pw = ref('')
 const pw2 = ref('')
-const email = ref(session.user?.email || '')
 const setup = ref<any>(null)
 const code = ref('')
 const offPw = ref('')
@@ -32,7 +30,6 @@ async function changePw() {
     loadLists()
   }
 }
-const saveEmail = async () => (await attempt(() => post('/me/email', { email: email.value }), 'Email saved')) && loadSession()
 
 const startTotp = () => attempt(async () => (setup.value = await post('/me/totp/setup')))
 async function enableTotp() {
@@ -70,21 +67,12 @@ async function deleteToken(t: any) {
 </script>
 
 <template>
-  <div class="page-head"><div><h1>{{ $t('Security') }}</h1><p>{{ $t('Sign-in settings for {0}.', [session.user?.username]) }}</p></div></div>
+  <div class="page-head"><div><h1>{{ $t('Security') }}</h1><p>{{ $t('Password, two-factor sign-in, where you are signed in, and API tokens for {0}.', [session.user?.username]) }}</p></div></div>
   <div v-thumb class="tabs">
-    <button v-for="[k, l] in [['password', 'Password'], ['2fa', 'Two-factor'], ['sessions', 'Sessions'], ['tokens', 'API tokens'], ['language', 'Language']]" :key="k" :class="{ on: tab === k }" @click="tab = k">{{ $t(l) }}</button>
+    <button v-for="[k, l] in [['password', 'Password'], ['2fa', 'Two-factor'], ['sessions', 'Sessions'], ['tokens', 'API tokens']]" :key="k" :class="{ on: tab === k }" @click="tab = k">{{ $t(l) }}</button>
   </div>
 
-  <div v-if="tab === 'language'" class="card form" style="max-width: 420px">
-    <label class="field"><span>{{ $t('Language') }}</span>
-      <select :value="lang" @change="setLanguage(($event.target as HTMLSelectElement).value as Lang)">
-        <option v-for="(name, code) in languages" :key="code" :value="code">{{ name }}</option>
-      </select>
-      <small>{{ $t('Saved in this browser. The page reloads in the new language.') }}</small>
-    </label>
-  </div>
-
-  <div v-else-if="tab === 'password'" class="grid g2">
+  <div v-if="tab === 'password'" class="grid g2" style="align-items: start">
     <form class="card form" @submit.prevent="changePw">
       <h2>{{ $t('Change password') }}</h2>
       <label class="field"><span>{{ $t('Current password') }}</span><input v-model="cur" type="password" autocomplete="current-password" required /></label>
@@ -92,11 +80,15 @@ async function deleteToken(t: any) {
       <label class="field"><span>{{ $t('New password again') }}</span><input v-model="pw2" type="password" autocomplete="new-password" minlength="10" required /></label>
       <div><button class="btn primary">{{ $t('Change password') }}</button></div>
     </form>
-    <form class="card form" @submit.prevent="saveEmail">
-      <h2>{{ $t('Email') }}</h2>
-      <label class="field"><span>{{ $t('Email address') }}</span><input v-model="email" type="email" /></label>
-      <div><button class="btn primary">{{ $t('Save') }}</button></div>
-    </form>
+    <div class="card">
+      <h2>{{ $t('A good password') }}</h2>
+      <ul class="muted tips">
+        <li>{{ $t('At least 10 characters; a short sentence is easy to remember and hard to guess.') }}</li>
+        <li>{{ $t('Not used on any other site.') }}</li>
+        <li>{{ $t('Turn on two-factor sign-in too: a stolen password is then not enough.') }}</li>
+      </ul>
+      <p class="muted small">{{ $t('Your email and language are on') }} <router-link to="/account">{{ $t('My account') }}</router-link>.</p>
+    </div>
   </div>
 
   <div v-else-if="tab === '2fa'" class="card" style="max-width: 640px">

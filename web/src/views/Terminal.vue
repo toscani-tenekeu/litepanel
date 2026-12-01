@@ -103,7 +103,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-head">
     <div>
-      <h1>{{ $t('Terminal') }}</h1>
+      <div class="term-title">
+        <h1>{{ $t('Terminal') }}</h1>
+        <span class="term-status" :class="status">{{ $t(status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Disconnected') }}</span>
+      </div>
       <p>{{ isAdmin ? $t('A root shell on this server. Everything you type runs as root.') : target === 'self' ? $t('A shell in your account, as your own user, with your limits.') : $t('A root shell inside your server.') }}</p>
     </div>
     <div class="row">
@@ -111,9 +114,8 @@ onBeforeUnmount(() => {
         <option value="self">{{ $t('This account') }}</option>
         <option v-for="s in servers" :key="s.id" :value="`vps:${s.id}`">{{ $t('Server {0}', [s.name]) }}</option>
       </select>
-      <span class="badge" :class="{ ok: status === 'open', warn: status === 'connecting' }">{{ $t(status === 'open' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Disconnected') }}</span>
       <button class="btn" @click="connect"><Icon name="refresh" />{{ $t('Reconnect') }}</button>
     </div>
   </div>
-  <div class="card term-card"><div ref="el" class="term" /></div>
+  <div class="term-frame" :style="{ '--term-bg': isDark ? '#161616' : '#ffffff' }"><div ref="el" class="term" /></div>
 </template>

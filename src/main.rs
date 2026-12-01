@@ -27,10 +27,20 @@ Tools:
 
 Addons:
   addon list                    List installed addons
+  addon install <id> [--settings <file.json>]
+                                Install an addon from the catalog
   addon install-dir <path>      Install an addon from a local folder (development)
   addon keygen <keyfile>        Make an Ed25519 key for signing a registry
   addon build-registry <dir> <keyfile>
                                 Pack <dir>/addons/*, write <dir>/index.json and sign it
+
+Backups (used by the backup addons, as root):
+  backup export-account <user>          the account, its package, features and domains (JSON)
+  backup import-account <file> [--parent <reseller>]
+                                        recreate it here (keeps its password)
+  backup hooks <event> <json>           run backup.export / backup.import on every addon
+  backup accounts [--reseller <name>]   accounts in restore order (JSON)
+  backup export-settings | import-settings <file>
 
 Certificates (used by the SSL addon):
   cert issue --webroot <dir> --dir <dir> [--email <e>] [--staging] <names...>
@@ -65,6 +75,7 @@ fn main() {
         "domains" => cli::domains(),
         "quotas" => cli::quotas(),
         "addon" => rt().block_on(cli::addon(&args[1..])),
+        "backup" => rt().block_on(cli::backup(&args[1..])),
         "cert" => rt().block_on(cli::cert(&args[1..])),
         "status" => rt().block_on(cli::status()),
         "version" | "--version" | "-V" => {
