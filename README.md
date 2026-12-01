@@ -43,11 +43,11 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`).
 
 | | |
 |---|---|
-| **Accounts** | Admin, resellers and users; packages with disk, domain, mailbox and database limits; suspend; log in as |
-| **Websites** | Domains, subdomains and aliases; a page per domain; free SSL that renews itself; redirects, protected folders, error pages; one-click apps (WordPress, Joomla, Nextcloud…); Node.js and Python apps; Git deploy |
+| **Accounts** | Admin, resellers and users; packages with limits and the features each one includes; suspend; log in as; reseller branding and name servers |
+| **Websites** | Domains, subdomains and aliases; a page per domain; free SSL that renews itself; redirects, protected folders, error pages; PHP version per website; one-click apps (WordPress, Joomla, Nextcloud…); Node.js and Python apps with their version; Git deploy; visitor statistics |
 | **Email** | Mailboxes, forwarders, catch-all, autoresponders, spam filter, DKIM/SPF/DMARC, webmail |
 | **Databases** | MariaDB with phpMyAdmin, PostgreSQL, MongoDB, Redis, SQLite |
-| **Files** | File manager (copy, move, zip, extract, search, permissions), SFTP, backups, cron jobs, web terminal |
+| **Files** | File manager (copy, move, zip, extract, search, permissions), FTP and SFTP, backups, cron jobs, web terminal |
 | **Server** | Live stats, services, safe firewall (changes undo themselves unless kept), graded updates, DNS server, Fail2ban, malware scan, alerts |
 | **VPS** | Linux containers (Ubuntu, Debian, AlmaLinux) with root access and a console, Docker stacks |
 | **Safety** | 2FA, API tokens, activity log; risky actions ask first; dangerous updates blocked |
@@ -115,8 +115,7 @@ Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemc
 
 ## Roadmap
 
-- [ ] PHP version per domain, FTP accounts, visitor statistics
-- [ ] Reseller name servers and branding
+- [ ] PHP version per website on AlmaLinux and Rocky Linux
 - [ ] More billing systems (Blesta, HostBill)
 
 ## Build from source
