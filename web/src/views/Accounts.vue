@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import Overview from '../components/layout/Overview.vue'
@@ -25,7 +25,9 @@ const canLoginAs = computed(() => session.user?.role !== 'reseller' || session.p
 async function load() {
   ;[list.value, packages.value, features.value] = await Promise.all([get('/accounts'), get('/packages'), get('/packages/features').catch(() => [])])
 }
-onMounted(load)
+// ?new=1 (from search): open the form at once.
+const qroute = useRoute()
+onMounted(async () => { await load(); if (qroute.query.new) open() })
 
 const rows = computed(() =>
   list.value.filter((a) => (tab.value === 'all' || a.role === tab.value) && (!q.value || a.username.includes(q.value.toLowerCase()) || a.email.includes(q.value))),

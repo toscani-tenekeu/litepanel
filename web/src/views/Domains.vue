@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import Overview from '../components/layout/Overview.vue'
@@ -41,7 +42,9 @@ async function load() {
 }
 const count = (k: string) => list.value.filter((d) => d.kind === k).length
 const certCount = (st: string) => Object.values(certs.value).filter((x) => x === st).length
-onMounted(load)
+// ?new=1 (from search): open the form at once.
+const qroute = useRoute()
+onMounted(async () => { await load(); if (qroute.query.new) open() })
 
 const rows = computed(() => list.value.filter((d) => !q.value || d.name.includes(q.value.toLowerCase()) || d.owner.includes(q.value.toLowerCase())))
 const owner = computed(() => (manager.value ? form.value.user_id : session.user?.id))

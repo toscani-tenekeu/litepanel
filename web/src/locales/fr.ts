@@ -962,4 +962,13 @@ export default {
   'Could not copy': 'Copie impossible',
   '{0} cannot be above your own limit ({1})': '{0} ne peut pas dépasser votre propre limite ({1})',
   'Invalid limit {0}': 'Limite invalide {0}',
+  'Search…': 'Rechercher…',
+  'Search pages, domains, accounts…': 'Rechercher des pages, domaines, comptes…',
+  'Pages': 'Pages',
+  'Actions': 'Actions',
+  'Switch light or dark mode': 'Passer en mode clair ou sombre',
+  'Nothing found for "{0}".': 'Rien trouvé pour « {0} ».',
+  'to move': 'pour naviguer',
+  'to open': 'pour ouvrir',
+  'anywhere': 'partout',
 } as Record<string, string>
