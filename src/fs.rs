@@ -51,6 +51,55 @@ fn entry(p: &Path, name: String) -> Value {
     }
 }
 
+/// Archives "extract" knows, by file ending, and the tool for each.
+const ARCHIVES: &[(&str, &str)] = &[
+    (".tar.gz", "tar"), (".tgz", "tar"), (".tar.bz2", "tar"), (".tbz2", "tar"), (".tar.xz", "tar"), (".txz", "tar"),
+    (".tar", "tar"), (".zip", "unzip"), (".gz", "gunzip"),
+];
+
+/// "name copy", "name copy 2"... (before the extension for files) that doesn't exist yet in dir.
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && !dir.join(name).is_dir() => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    for n in 1..1000 {
+        let cand = if n == 1 { format!("{stem} copy{ext}") } else { format!("{stem} copy {n}{ext}") };
+        if !dir.join(&cand).exists() {
+            return dir.join(cand);
+        }
+    }
+    dir.join(format!("{stem} copy {}{ext}", std::process::id()))
+}
+
+/// The error of a system tool (cp, zip, tar...) in plain words.
+fn tool_error(stderr: &str) -> String {
+    if stderr.contains("Disk quota exceeded") {
+        return "This account has used all its disk space. Delete some files, or ask for a bigger package.".into();
+    }
+    if stderr.contains("No space left on device") {
+        return "The server's disk is full. Tell your host.".into();
+    }
+    let lines: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    let tail = lines[lines.len().saturating_sub(3)..].join("\n");
+    if tail.is_empty() { "The operation failed".into() } else { tail }
+}
+
+/// Runs a system tool in dir, as this (unprivileged) helper, with a plain environment.
+fn tool(dir: &Path, prog: &str, opts: &[&str], paths: &[&Path]) -> Result<(), String> {
+    let o = std::process::Command::new(prog)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LC_ALL", "C")
+        .args(opts)
+        .args(paths)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|x| if x.kind() == std::io::ErrorKind::NotFound { format!("{prog} is not installed on this server") } else { x.to_string() })?;
+    if o.status.success() { Ok(()) } else { Err(tool_error(&String::from_utf8_lossy(&o.stderr))) }
+}
+
 /// A file error in words an account owner understands.
 fn io_message(x: std::io::Error) -> String {
     match x.raw_os_error() {
@@ -168,6 +217,138 @@ fn run(req: &Value) -> Result<Value, String> {
                 return Err(e(x));
             }
             Ok(json!({ "ok": true }))
+        }
+        "copy" | "move" => {
+            let dest = path("dest")?;
+            if !dest.is_dir() {
+                return Err("Pick a folder to put them in".into());
+            }
+            let list = req["paths"].as_array().ok_or("no paths")?;
+            let moving = req["op"] == json!("move");
+            for v in list {
+                let src = inside(&home, v.as_str().unwrap_or(""))?;
+                if src == home {
+                    return Err("The home folder cannot be moved or copied".into());
+                }
+                let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("Invalid path")?;
+                if dest.starts_with(&src) {
+                    return Err(format!("{name} can't go inside itself"));
+                }
+                std::fs::symlink_metadata(&src).map_err(e)?;
+                let target = dest.join(&name);
+                if moving {
+                    if target == src {
+                        continue;
+                    }
+                    if target.exists() {
+                        return Err(format!("{name} already exists there"));
+                    }
+                    std::fs::rename(&src, &target).map_err(e)?;
+                } else {
+                    let target = if target.exists() { free_name(&dest, &name) } else { target };
+                    tool(&home, "cp", &["-R", "--preserve=mode,timestamps", "--"], &[&src, &target])?;
+                }
+            }
+            Ok(json!({ "ok": true }))
+        }
+        "compress" => {
+            // Names inside one folder, into a .zip or .tar.gz in that folder.
+            let dir = path("dir")?;
+            let name = req["name"].as_str().unwrap_or("");
+            if !valid_name(name) {
+                return Err("Invalid archive name".into());
+            }
+            let archive = dir.join(name);
+            if archive.exists() {
+                return Err(format!("{name} already exists"));
+            }
+            let mut items: Vec<PathBuf> = Vec::new();
+            for v in req["names"].as_array().ok_or("no names")? {
+                let n = v.as_str().unwrap_or("");
+                if !valid_name(n) {
+                    return Err("Invalid name".into());
+                }
+                // "./" keeps a name like "-rf" from being read as an option.
+                items.push(PathBuf::from(format!("./{n}")));
+            }
+            if items.is_empty() {
+                return Err("Select what to compress".into());
+            }
+            let refs: Vec<&Path> = items.iter().map(|p| p.as_path()).collect();
+            let a = archive.as_path();
+            if name.ends_with(".zip") {
+                tool(&dir, "zip", &["-r", "-q", "-y"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+            } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+                tool(&dir, "tar", &["-czf"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+            } else {
+                return Err("Name the archive .zip or .tar.gz".into());
+            }
+            Ok(json!({ "ok": true }))
+        }
+        "extract" => {
+            // Into a new folder next to the archive, named after it, so nothing is overwritten.
+            let archive = path("path")?;
+            let dir = archive.parent().ok_or("Invalid path")?.to_path_buf();
+            let file = archive.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("Invalid path")?;
+            let lower = file.to_lowercase();
+            let kind = ARCHIVES.iter().find(|(ext, _)| lower.ends_with(ext)).ok_or("This is not an archive litePanel can extract (.zip, .tar, .tar.gz, .tgz, .tar.bz2, .tar.xz, .gz)")?;
+            let stem = &file[..file.len() - kind.0.len()];
+            let stem = if stem.is_empty() { "extracted" } else { stem };
+            let dest = if dir.join(stem).exists() { free_name(&dir, stem) } else { dir.join(stem) };
+            if kind.1 == "gunzip" {
+                // A single gzipped file: dest is that file.
+                let out = std::fs::File::create(&dest).map_err(e)?;
+                let st = std::process::Command::new("gzip").env_clear().env("PATH", "/usr/bin:/bin").args(["-dc", "--"]).arg(&archive).stdout(out).stderr(std::process::Stdio::piped()).output().map_err(|x| x.to_string())?;
+                if !st.status.success() {
+                    let _ = std::fs::remove_file(&dest);
+                    return Err(tool_error(&String::from_utf8_lossy(&st.stderr)));
+                }
+                return Ok(json!({ "ok": true, "into": dest.file_name().map(|n| n.to_string_lossy().into_owned()) }));
+            }
+            std::fs::create_dir(&dest).map_err(e)?;
+            let r = if kind.1 == "unzip" {
+                tool(&dir, "unzip", &["-q", "-o"], &[archive.as_path(), Path::new("-d"), dest.as_path()])
+            } else {
+                tool(&dir, "tar", &["--no-same-owner", "--no-same-permissions", "-xf"], &[archive.as_path(), Path::new("-C"), dest.as_path()])
+            };
+            if let Err(x) = r {
+                let _ = std::fs::remove_dir_all(&dest);
+                return Err(x);
+            }
+            Ok(json!({ "ok": true, "into": dest.file_name().map(|n| n.to_string_lossy().into_owned()) }))
+        }
+        "search" => {
+            // Names containing the text, under a folder (not following links). Capped.
+            let base = path("path")?;
+            let q = req["q"].as_str().unwrap_or("").trim().to_lowercase();
+            if q.is_empty() {
+                return Err("Type what to look for".into());
+            }
+            let mut found = Vec::new();
+            let mut stack = vec![base.clone()];
+            let mut seen = 0usize;
+            while let Some(d) = stack.pop() {
+                let Ok(rd) = std::fs::read_dir(&d) else { continue };
+                for en in rd.flatten() {
+                    seen += 1;
+                    let p = en.path();
+                    let name = en.file_name().to_string_lossy().into_owned();
+                    let is_dir = en.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                    if name.to_lowercase().contains(&q) && found.len() < 300 {
+                        let mut v = entry(&p, name);
+                        let rel = p.strip_prefix(&home).map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
+                        v["path"] = json!(rel);
+                        found.push(v);
+                    }
+                    if is_dir {
+                        stack.push(p);
+                    }
+                }
+                if seen > 200_000 || found.len() >= 300 {
+                    break;
+                }
+            }
+            Ok(json!({ "items": found, "more": found.len() >= 300 || seen > 200_000 }))
         }
         _ => Err("Unknown file operation".into()),
     }

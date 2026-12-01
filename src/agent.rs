@@ -172,7 +172,9 @@ async fn handle(req: Req) -> Resp {
         Req::ServiceAction { unit, action } => service_action(&unit, &action).await,
         Req::ServiceLogs { unit, lines } => service_logs(&unit, lines).await,
         Req::FirewallStatus => firewall_status().await,
-        Req::FirewallApply { enabled, tcp, udp, blocked } => firewall_apply(enabled, tcp, udp, blocked).await,
+        Req::FirewallApply { enabled, tcp, udp, blocked, trial } => firewall_apply(enabled, tcp, udp, blocked, trial).await,
+        Req::FirewallConfirm => firewall_confirm().await,
+        Req::FirewallRevert => firewall_revert().await,
         Req::UpdatesCheck => updates_check().await,
         Req::UpdatesApply { packages } => updates_apply(packages).await,
         Req::SetHostname { name } => set_hostname(&name).await,
@@ -430,7 +432,9 @@ async fn fs_op(name: &str, req: Value) -> Result<Value, String> {
         return Err("Use download".into());
     }
     let child = as_user(name, &req, std::process::Stdio::piped()).await?;
-    let out = tokio::time::timeout(std::time::Duration::from_secs(120), child.wait_with_output())
+    // Copying, archiving and searching big folders can take a while.
+    let long = matches!(req["op"].as_str(), Some("copy" | "compress" | "extract" | "search"));
+    let out = tokio::time::timeout(std::time::Duration::from_secs(if long { 900 } else { 120 }), child.wait_with_output())
         .await
         .map_err(|_| "The file operation took too long".to_string())?
         .map_err(|e| e.to_string())?;
@@ -629,10 +633,82 @@ async fn firewall_status() -> Result<Value, String> {
         "active": active,
         "other": other_firewall().await,
         "always_open": always,
+        "listening": listening().await,
     }))
 }
 
-async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String>) -> Result<Value, String> {
+/// Services reachable from outside: listening on every address or on this server's own
+/// (non-bridge) addresses. Loopback-only and container-bridge sockets are left out.
+async fn listening() -> Vec<Value> {
+    let mut own: Vec<String> = Vec::new();
+    if let Ok(out) = run("ip", &["-o", "addr", "show", "scope", "global"]).await {
+        for l in out.lines() {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() < 4 {
+                continue;
+            }
+            let ifc = f[1];
+            let bridge = ["docker", "br-", "veth", "virbr", "incusbr", "lxdbr", "cni", "flannel", "cali"].iter().any(|p| ifc.starts_with(p))
+                || std::path::Path::new(&format!("/sys/class/net/{ifc}/bridge")).exists();
+            if !bridge {
+                own.push(f[3].split('/').next().unwrap_or("").to_string());
+            }
+        }
+    }
+    let Ok(out) = run("ss", &["-H", "-lntup"]).await else { return Vec::new() };
+    let mut seen = std::collections::BTreeMap::new();
+    for l in out.lines() {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        if f.len() < 5 {
+            continue;
+        }
+        let proto = f[0];
+        let local = f[4];
+        let Some((host, port)) = local.rsplit_once(':') else { continue };
+        let Ok(port) = port.parse::<u16>() else { continue };
+        if host.contains('%') {
+            continue; // bound to one interface (a bridge or loopback)
+        }
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let public = matches!(host, "0.0.0.0" | "::" | "*") || own.iter().any(|o| o == host);
+        if !public || (proto == "udp" && port >= 32768) {
+            continue;
+        }
+        let process = l.split("((\"").nth(1).and_then(|x| x.split('"').next()).unwrap_or("").to_string();
+        seen.entry((proto.to_string(), port)).or_insert(process);
+    }
+    seen.into_iter().map(|((proto, port), process)| json!({ "proto": proto, "port": port, "process": process })).collect()
+}
+
+/// A ruleset being tried: (id, rules to go back to, new rules, firewall on).
+static FW_TRIAL: std::sync::Mutex<Option<(u64, String, String, bool)>> = std::sync::Mutex::new(None);
+const FW_TRIAL_SECS: u64 = 60;
+const FW_EMPTY: &str = "table inet litepanel\ndelete table inet litepanel\n";
+
+async fn fw_persist(rules: &str, enabled: bool) -> Result<(), String> {
+    std::fs::write(FW_FILE, rules).map_err(|e| e.to_string())?;
+    let _ = run("systemctl", &[if enabled { "enable" } else { "disable" }, "litepanel-firewall.service"]).await;
+    Ok(())
+}
+
+/// Keeps the rules being tried: saved for boot.
+async fn firewall_confirm() -> Result<Value, String> {
+    let t = FW_TRIAL.lock().unwrap().take();
+    let Some((_, _, rules, enabled)) = t else { return Err("There are no new firewall rules waiting. They may have been undone already; apply them again.".into()) };
+    fw_persist(&rules, enabled).await?;
+    Ok(json!({ "ok": true }))
+}
+
+/// Goes back to the rules from before the trial, now.
+async fn firewall_revert() -> Result<Value, String> {
+    let t = FW_TRIAL.lock().unwrap().take();
+    if let Some((_, prev, _, _)) = t {
+        nft_stdin(&["-f", "-"], &prev).await?;
+    }
+    Ok(json!({ "ok": true }))
+}
+
+async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String>, trial: bool) -> Result<Value, String> {
     if !exists("nft") {
         return Err("nftables is not installed".into());
     }
@@ -690,16 +766,43 @@ async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Ve
         rules.push_str("  }\n}\n");
     }
 
-    // Check first, then apply atomically, then save for boot.
+    // Check first, then apply atomically.
     nft_stdin(&["-c", "-f", "-"], &rules).await?;
-    nft_stdin(&["-f", "-"], &rules).await?;
-    std::fs::write(FW_FILE, &rules).map_err(|e| e.to_string())?;
-    if enabled {
-        let _ = run("systemctl", &["enable", "litepanel-firewall.service"]).await;
-    } else {
-        let _ = run("systemctl", &["disable", "litepanel-firewall.service"]).await;
+    if !trial {
+        nft_stdin(&["-f", "-"], &rules).await?;
+        fw_persist(&rules, enabled).await?;
+        return Ok(json!({ "tcp": tcp_ports, "udp": udp_ports }));
     }
-    Ok(json!({ "tcp": tcp_ports, "udp": udp_ports }))
+    // A trial: what is in force now (the saved rules, or none) comes back by itself after
+    // a minute unless the panel confirms, so a rule that cuts the admin off undoes itself.
+    // What is in force right now, to go back to.
+    let live = match run("nft", &["list", "table", "inet", "litepanel"]).await {
+        Ok(t) => format!("{FW_EMPTY}{t}"),
+        Err(_) => FW_EMPTY.to_string(),
+    };
+    let id = u64::from_le_bytes(util::random_bytes::<8>());
+    {
+        let mut t = FW_TRIAL.lock().unwrap();
+        // A trial replacing another keeps the rules from before the first one.
+        let prev = t.take().map(|x| x.1).unwrap_or(live);
+        *t = Some((id, prev, rules.clone(), enabled));
+    }
+    nft_stdin(&["-f", "-"], &rules).await?;
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(FW_TRIAL_SECS)).await;
+        let back = {
+            let mut t = FW_TRIAL.lock().unwrap();
+            match t.as_ref() {
+                Some((i, p, _, _)) if *i == id => { let p = p.clone(); *t = None; Some(p) }
+                _ => None,
+            }
+        };
+        if let Some(p) = back {
+            eprintln!("firewall: new rules were not confirmed in {FW_TRIAL_SECS}s; going back to the previous ones");
+            let _ = nft_stdin(&["-f", "-"], &p).await;
+        }
+    });
+    Ok(json!({ "tcp": tcp_ports, "udp": udp_ports, "trial": FW_TRIAL_SECS }))
 }
 
 async fn nft_stdin(args: &[&str], input: &str) -> Result<(), String> {

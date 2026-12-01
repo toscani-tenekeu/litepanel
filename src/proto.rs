@@ -21,7 +21,17 @@ pub enum Req {
     ServiceAction { unit: String, action: String },
     ServiceLogs { unit: String, lines: u32 },
     FirewallStatus,
-    FirewallApply { enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String> },
+    FirewallApply {
+        enabled: bool,
+        tcp: Vec<u16>,
+        udp: Vec<u16>,
+        blocked: Vec<String>,
+        /// Live for a minute only: reverted unless FirewallConfirm comes first.
+        #[serde(default)]
+        trial: bool,
+    },
+    FirewallConfirm,
+    FirewallRevert,
     UpdatesCheck,
     UpdatesApply { packages: Vec<String> },
     SetHostname { name: String },

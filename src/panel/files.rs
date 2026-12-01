@@ -33,6 +33,74 @@ async fn op(user: &str, req: Value) -> Res {
     Ok(Json(proto::call(&Req::FsOp { user: user.to_string(), req }, Duration::from_secs(130)).await.map_err(bad)?))
 }
 
+async fn op_long(user: &str, req: Value) -> Res {
+    Ok(Json(proto::call(&Req::FsOp { user: user.to_string(), req }, Duration::from_secs(930)).await.map_err(bad)?))
+}
+
+#[derive(Deserialize)]
+pub struct CopyBody {
+    paths: Vec<String>,
+    dest: String,
+}
+
+/// Copies or moves files and folders into another folder of the account.
+pub async fn copy(State(app): State<App>, auth: Auth, Json(b): Json<CopyBody>) -> Res {
+    transfer(app, auth, b, "copy").await
+}
+pub async fn move_to(State(app): State<App>, auth: Auth, Json(b): Json<CopyBody>) -> Res {
+    transfer(app, auth, b, "move").await
+}
+async fn transfer(app: App, auth: Auth, b: CopyBody, kind: &str) -> Res {
+    let u = owner(&auth)?;
+    if b.paths.is_empty() || b.paths.len() > 500 {
+        return Err(bad("Select between 1 and 500 items"));
+    }
+    let r = op_long(&u, json!({ "op": kind, "paths": b.paths, "dest": b.dest })).await?;
+    auth.audit(&app.db, if kind == "copy" { "file_copy" } else { "file_move" }, &format!("{} -> {}", b.paths.join(", "), b.dest));
+    Ok(r)
+}
+
+#[derive(Deserialize)]
+pub struct CompressBody {
+    dir: String,
+    names: Vec<String>,
+    name: String,
+}
+
+pub async fn compress(State(app): State<App>, auth: Auth, Json(b): Json<CompressBody>) -> Res {
+    let u = owner(&auth)?;
+    if b.names.is_empty() || b.names.len() > 500 {
+        return Err(bad("Select between 1 and 500 items"));
+    }
+    let r = op_long(&u, json!({ "op": "compress", "dir": b.dir, "names": b.names, "name": b.name })).await?;
+    auth.audit(&app.db, "file_compress", &format!("{}/{}", b.dir, b.name));
+    Ok(r)
+}
+
+pub async fn extract(State(app): State<App>, auth: Auth, Json(b): Json<PathBody>) -> Res {
+    let u = owner(&auth)?;
+    let r = op_long(&u, json!({ "op": "extract", "path": b.path })).await?;
+    auth.audit(&app.db, "file_extract", &b.path);
+    Ok(r)
+}
+
+#[derive(Deserialize)]
+pub struct PathBody {
+    path: String,
+}
+
+#[derive(Deserialize)]
+pub struct SearchQ {
+    #[serde(default)]
+    path: String,
+    q: String,
+}
+
+pub async fn search(auth: Auth, Query(q): Query<SearchQ>) -> Res {
+    let u = owner(&auth)?;
+    op_long(&u, json!({ "op": "search", "path": q.path, "q": q.q })).await
+}
+
 #[derive(Deserialize)]
 pub struct PathQ {
     #[serde(default)]

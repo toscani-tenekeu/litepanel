@@ -240,14 +240,14 @@ pub async fn firewall(State(app): State<App>, auth: Auth) -> Res {
     })))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct Blocked {
     value: String,
     #[serde(default)]
     note: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub struct FirewallBody {
     enabled: bool,
     #[serde(default)]
@@ -264,29 +264,69 @@ pub async fn apply_firewall(db: &Db) -> Result<(), String> {
         let (tcp, udp, blocked) = fw_rules(&conn).map_err(|e| e.1)?;
         (db::setting(&conn, "fw_enabled").as_deref() == Some("1"), tcp, udp, blocked)
     };
-    proto::quick(Req::FirewallApply { enabled, tcp, udp, blocked: blocked.into_iter().map(|b| b.0).collect() }).await?;
+    proto::quick(Req::FirewallApply { enabled, tcp, udp, blocked: blocked.into_iter().map(|b| b.0).collect(), trial: false }).await?;
     Ok(())
 }
 
-pub async fn firewall_save(State(app): State<App>, auth: Auth, Json(b): Json<FirewallBody>) -> Res {
+/// The rules being tried (see FirewallApply's trial), saved to the database once confirmed.
+static FW_PENDING: std::sync::Mutex<Option<FirewallBody>> = std::sync::Mutex::new(None);
+
+/// True when ip is net, or inside the range net ("203.0.113.0/24").
+fn ip_in(ip: &str, net: &str) -> bool {
+    use std::net::IpAddr;
+    let (addr, bits) = match net.split_once('/') {
+        Some((a, b)) => (a, b.parse::<u32>().ok()),
+        None => (net, None),
+    };
+    let (Ok(ip), Ok(addr)) = (ip.parse::<IpAddr>(), addr.parse::<IpAddr>()) else { return false };
+    match (ip, addr) {
+        (IpAddr::V4(i), IpAddr::V4(a)) => {
+            let b = bits.unwrap_or(32).min(32);
+            let m = if b == 0 { 0 } else { u32::MAX << (32 - b) };
+            u32::from(i) & m == u32::from(a) & m
+        }
+        (IpAddr::V6(i), IpAddr::V6(a)) => {
+            let b = bits.unwrap_or(128).min(128);
+            let m = if b == 0 { 0 } else { u128::MAX << (128 - b) };
+            u128::from(i) & m == u128::from(a) & m
+        }
+        _ => false,
+    }
+}
+
+/// Tries new rules for a minute: the browser confirms (they are kept) or they undo themselves.
+pub async fn firewall_save(auth: Auth, client: Client, Json(b): Json<FirewallBody>) -> Res {
     auth.require_admin()?;
     if b.tcp.iter().chain(b.udp.iter()).any(|p| *p == 0) {
         return Err(bad("Port 0 is not valid"));
     }
     for x in &b.blocked {
-        if !valid_ip(x.value.trim()) {
+        let v = x.value.trim();
+        if !valid_ip(v) {
             return Err(bad(format!("Invalid IP address: {}", x.value)));
         }
+        if ip_in(&client.ip, v) {
+            return Err(bad(format!("{v} includes your own address ({}). You would lock yourself out.", client.ip)));
+        }
     }
-    // Try the new rules first; keep the old ones in the database if nft refuses.
-    proto::quick(Req::FirewallApply {
+    let r = proto::quick(Req::FirewallApply {
         enabled: b.enabled,
         tcp: b.tcp.clone(),
         udp: b.udp.clone(),
         blocked: b.blocked.iter().map(|x| x.value.trim().to_string()).collect(),
+        trial: true,
     })
     .await
     .map_err(agent_err)?;
+    *FW_PENDING.lock().unwrap() = Some(b);
+    Ok(Json(json!({ "trial": r["trial"] })))
+}
+
+/// Keeps the rules being tried.
+pub async fn firewall_confirm(State(app): State<App>, auth: Auth) -> Res {
+    auth.require_admin()?;
+    proto::quick(Req::FirewallConfirm).await.map_err(agent_err)?;
+    let Some(b) = FW_PENDING.lock().unwrap().take() else { return Err(bad("Nothing to keep")) };
     let mut conn = app.db.get();
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM firewall_rules", [])?;
@@ -304,6 +344,30 @@ pub async fn firewall_save(State(app): State<App>, auth: Auth, Json(b): Json<Fir
     drop(conn);
     auth.audit(&app.db, if b.enabled { "firewall_save" } else { "firewall_off" }, "");
     ok()
+}
+
+/// Undoes the rules being tried, now.
+pub async fn firewall_revert(auth: Auth) -> Res {
+    auth.require_admin()?;
+    FW_PENDING.lock().unwrap().take();
+    proto::quick(Req::FirewallRevert).await.map_err(agent_err)?;
+    ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ip_in;
+
+    #[test]
+    fn ranges() {
+        assert!(ip_in("203.0.113.7", "203.0.113.0/24"));
+        assert!(!ip_in("203.0.114.7", "203.0.113.0/24"));
+        assert!(ip_in("203.0.113.7", "203.0.113.7"));
+        assert!(ip_in("2001:db8::1", "2001:db8::/32"));
+        assert!(!ip_in("2001:db9::1", "2001:db8::/32"));
+        assert!(ip_in("10.1.2.3", "0.0.0.0/0"));
+        assert!(!ip_in("10.1.2.3", "2001:db8::/32"));
+    }
 }
 
 // ---------- updates ----------

@@ -46,11 +46,14 @@ esac
 
 say "Installing litePanel on $PRETTY_NAME"
 
-# Only the basics: nftables for the firewall, curl and tar for addons.
+# Only the basics: nftables for the firewall, curl and tar for addons, zip for files.
 need=""
 command -v nft >/dev/null 2>&1 || need="$need nftables"
 command -v tar >/dev/null 2>&1 || need="$need tar"
 command -v curl >/dev/null 2>&1 || need="$need curl"
+# zip and unzip for the file manager (compress and extract).
+command -v zip >/dev/null 2>&1 || need="$need zip"
+command -v unzip >/dev/null 2>&1 || need="$need unzip"
 if [ -n "$need" ]; then
   say "Installing$need"
   if [ "$FAMILY" = debian ]; then

@@ -19,8 +19,8 @@ const skeleton = ref(false)
 let skelTimer: number | undefined
 let doneTimer: number | undefined
 function settle() {
-  if (ready.value || net.pending > 0) return
-  clearTimeout(skelTimer)
+  clearTimeout(skelTimer); clearTimeout(doneTimer)
+  ready.value = true
   skeleton.value = false
 }
 watch(() => route.path, async () => {
@@ -28,12 +28,12 @@ watch(() => route.path, async () => {
   ready.value = false
   clearTimeout(skelTimer); clearTimeout(doneTimer)
   skelTimer = window.setTimeout(() => { if (!ready.value) skeleton.value = true }, 120)
-  doneTimer = window.setTimeout(() => { ready.value = true; skeleton.value = false }, 8000)
+  doneTimer = window.setTimeout(settle, 8000)
   await nextTick(); await nextTick()
-  if (net.pending === 0) { ready.value = true; skeleton.value = false; clearTimeout(skelTimer) }
+  if (net.pending === 0) settle()
 }, { immediate: true })
 watch(() => net.pending, (n) => {
-  if (n === 0 && !ready.value) { ready.value = true; settle() }
+  if (n === 0 && !ready.value) settle()
 })
 const busy = ref(false)
 let busyTimer: number | undefined
@@ -67,11 +67,25 @@ const nav = computed(() => {
       { to: '/domains', label: 'Domains', icon: 'globe' },
     ] })
   } else {
-    g.push({ title: 'Hosting', items: [
-      { to: '/domains', label: 'Domains', icon: 'globe' },
-      ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }] : []),
-      ...session.pages.filter((p: any) => p.scope !== 'admin').map((p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle' })),
-    ] })
+    // An account's pages, grouped by what they are about (the addon's category).
+    const page = (p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle' })
+    const userPages = session.pages.filter((p: any) => p.scope !== 'admin')
+    const of = (...cats: string[]) => userPages.filter((p: any) => cats.includes(p.category)).map(page)
+    const known = ['Web', 'Mail', 'Databases', 'Files', 'Security', 'Containers', 'Monitoring']
+    const groups: [string, { to: string; label: string; icon: string }[]][] = [
+      ['Websites', [
+        { to: '/domains', label: 'Domains', icon: 'globe' },
+        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }] : []),
+        ...of('Web'),
+      ]],
+      ['Email', of('Mail')],
+      ['Databases', of('Databases')],
+      ['Files and backups', of('Files')],
+      ['Security', of('Security', 'Monitoring')],
+      ['Servers', of('Containers')],
+      ['More', userPages.filter((p: any) => !known.includes(p.category)).map(page)],
+    ]
+    for (const [title, items] of groups) if (items.length) g.push({ title, items })
   }
   if (r === 'admin') {
     g.push({ title: 'Server', items: [
@@ -119,7 +133,7 @@ function answer(v: boolean) {
     </div>
     <div class="loadbar" :class="{ on: busy }" />
     <header class="head">
-      <button class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')"><Icon :name="open ? 'x' : 'menu'" :size="20" /></button>
+      <button class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
       <router-link to="/" class="brand"><Logo :size="26" /><span>{{ $t('litePanel') }}</span></router-link>
       <div class="spacer" />
       <button class="head-btn" @click="toggleTheme" :title="$t(isDark ? 'Light mode' : 'Dark mode')" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')">
