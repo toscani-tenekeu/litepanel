@@ -138,6 +138,23 @@ async fn moved_to_addons() {
     }
 }
 
+/// An account's used disk space (MB) and files, from its quota; null when quotas are off.
+async fn user_usage(name: &str) -> Result<Value, String> {
+    managed(name).await?;
+    // "Disk quotas for user alice (uid 1001):" / header / "/dev/sda1 418000 0 0 0 9120 0 0 0"
+    let out = run_code("quota", &["-w", "-p", "-u", name]).await.1;
+    for line in out.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        // With -p every grace column is a number: blocks quota limit grace files quota limit grace.
+        if f.len() >= 6 && f[0].starts_with('/') {
+            let kb: u64 = f[1].trim_end_matches('*').parse().unwrap_or(0);
+            let files: u64 = f[5].trim_end_matches('*').parse().unwrap_or(0);
+            return Ok(json!({ "disk_mb": kb / 1024, "inodes": files }));
+        }
+    }
+    Ok(Value::Null)
+}
+
 /// Jobs a person starts and may stop. Hooks, account creation, the firewall and
 /// litePanel's own update always run to the end.
 fn cancellable(req: &Req) -> bool {
@@ -331,6 +348,7 @@ async fn handle(req: Req) -> Resp {
         Req::FsDownload { user, path } => fs_download(&user, &path).await,
         Req::AddonResources => addons::resources(),
         Req::AddonTools => addons::file_tools(),
+        Req::UserUsage { name } => user_usage(&name).await,
         Req::AddonResList { addon, res, user, domains } => {
             match if user.is_empty() { Ok(()) } else { managed(&user).await } {
                 Ok(()) => addons::res_list(&addon, &res, &user, &domains).await,

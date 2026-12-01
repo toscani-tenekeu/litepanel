@@ -687,3 +687,50 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 /* feature icons: product logos or coloured icons */
 .feature-icon { display: inline-grid; place-items: center; flex-shrink: 0; }
 .feature-icon.tile { border-radius: 6px; background: #fff; }
+/* running tasks in the menu */
+.nav-count { margin-left: auto; min-width: 1.375rem; height: 1.25rem; padding: 0 6px; border: 0; border-radius: 99px; background: #fff; color: var(--brand);
+  font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+.task-panel { position: fixed; left: calc(var(--side-w) + 0.75rem); bottom: 1rem; z-index: 80; width: 22rem; max-width: calc(100vw - 2rem); display: grid; gap: 10px;
+  padding: 0.875rem 1rem; border-radius: 14px; background: var(--layer); border: 1px solid var(--border); }
+.task-row { display: flex; align-items: center; gap: 10px; }
+.task-row .spin { width: 12px; height: 12px; }
+.task-title { font-size: 0.875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12rem; }
+@media (max-width: 900px) { .task-panel { left: 1rem; } }
+/* main views: info rail + tools */
+.ov { display: grid; grid-template-columns: 18.5rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.ov-rail { display: grid; gap: 1rem; position: sticky; top: calc(var(--head) + var(--banner) + 1rem); }
+.rail-sec { padding: 1.125rem 1.25rem; border-radius: var(--r-lg, 16px); background: var(--layer); display: grid; gap: 0.75rem; }
+.rail-sec h3 { margin: 0; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.rail-id { display: flex; align-items: center; gap: 12px; }
+.rail-id .rail-avatar { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--brand); color: var(--on-brand, #fff); font-weight: 700; flex-shrink: 0; }
+.rail-id b { display: block; font-size: 1.0625rem; }
+.rail-row { display: flex; justify-content: space-between; gap: 10px; font-size: 0.875rem; }
+.rail-row > span:first-child { color: var(--muted); }
+.rail-row > span:last-child { text-align: right; overflow-wrap: anywhere; }
+.rail-meter { display: grid; gap: 6px; font-size: 0.875rem; }
+.rail-meter .spread span:last-child { color: var(--muted); font-size: 0.8125rem; }
+.ov-stage { display: grid; gap: 1.75rem; min-width: 0; }
+.tg { display: grid; gap: 1.75rem; }
+.tg-title { display: flex; align-items: center; gap: 12px; margin: 0 0 0.75rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.tg-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.tg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr)); gap: 0.625rem; }
+.tg-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 1rem 0.5rem 0.875rem; border-radius: 14px; background: var(--layer);
+  color: var(--text); text-align: center; transition: background-color var(--fast) var(--ease); }
+.tg-tile:hover { text-decoration: none; background: var(--layer-hover); }
+.tg-label { font-size: 0.875rem; font-weight: 500; line-height: 1.25; }
+.tg-status { font-size: 0.75rem; color: var(--muted); margin-top: -4px; }
+.ov-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 0.625rem; }
+.ov-strip > div { padding: 0.875rem 1rem; border-radius: 14px; background: var(--layer); }
+.ov-strip b { display: block; font-size: 1.5rem; font-weight: 500; }
+.ov-strip span { font-size: 0.8125rem; color: var(--muted); }
+@media (max-width: 1000px) { .ov { grid-template-columns: 1fr; } .ov-rail { position: static; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); } }
+.dom-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
+.dom-card { display: grid; gap: 12px; padding: 1rem 1.125rem; border-radius: 14px; background: var(--layer); color: var(--text); transition: background-color var(--fast) var(--ease); }
+.dom-card:hover { text-decoration: none; background: var(--layer-hover); }
+.dom-name { display: flex; align-items: center; gap: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.dom-runs { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; }
+.dh-dot.inline { display: inline-block; width: 8px; height: 8px; margin: 0; flex-shrink: 0; }
+.ov-rail .search { width: 100%; }
+.rail-filter { display: flex; justify-content: space-between; width: 100%; padding: 0.375rem 0.625rem; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 0.875rem; cursor: pointer; }
+.rail-filter:hover { background: var(--layer-hover); }
+.rail-filter.on { background: color-mix(in srgb, var(--brand) 14%, transparent); font-weight: 600; }

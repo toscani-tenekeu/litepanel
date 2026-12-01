@@ -63,6 +63,8 @@ pub enum Req {
     FsUpload { user: String, tmp: String, dir: String, name: String, overwrite: bool },
     FsDownload { user: String, path: String },
     AddonResources,
+    /// Disk space and files an account uses (from its quota).
+    UserUsage { name: String },
     /// File manager tools of the enabled addons.
     AddonTools,
     AddonResList { addon: String, res: String, user: String, domains: Vec<String> },

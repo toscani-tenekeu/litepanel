@@ -164,6 +164,8 @@ const MIGRATIONS: &[&str] = &[
     DROP TABLE tasks;
     ALTER TABLE tasks_new RENAME TO tasks
     ",
+    // 6: tasks belong to whoever started them; an addon's background job is a systemd unit.
+    "ALTER TABLE tasks ADD COLUMN user_id INTEGER; ALTER TABLE tasks ADD COLUMN unit TEXT",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once

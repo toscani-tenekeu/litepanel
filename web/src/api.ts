@@ -89,7 +89,7 @@ export async function loadSession() {
     const me = await get('/me')
     Object.assign(session, me, { loaded: true })
     applyBrand(me.brand)
-    watchTasks(me.user.role === 'admin')
+    watchTasks(true)
     const pages = me.user.role !== 'reseller' ? await get('/pages').catch(() => []) : []
     learn(pages)
     session.pages = pages

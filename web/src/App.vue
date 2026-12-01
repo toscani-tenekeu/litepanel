@@ -5,10 +5,11 @@ import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
 import FeatureIcon from './components/FeatureIcon.vue'
 import { lookFor } from './look'
+import { useNav } from './nav'
 import { brand } from './brand'
-import { tasks, work, stopAll } from './tasks'
+import { tasks, work, stopAll, stopTask } from './tasks'
 import Modal from './components/Modal.vue'
-import { session, get, post, toasts, ask, attempt, loadSession, net } from './api'
+import { session, get, post, toasts, ask, attempt, loadSession, net, confirmAction, toast } from './api'
 import { isDark, toggleTheme, autoSidebar, toggleSidebar } from './theme'
 
 const route = useRoute()
@@ -28,6 +29,19 @@ watch(() => session.user?.id, loadDomains, { immediate: true })
 const currentDomain = computed(() => (route.path.startsWith('/domains/') ? decodeURIComponent(route.path.slice(9)) : ''))
 // Panel features and tools from installed addons this account may use.
 const has = (t: string) => !!session.file_tools?.includes(t)
+// The current page's entry: the same path, or a page under it (/accounts/3), never a
+// neighbour that only starts the same way (/account vs /accounts).
+const isActive = (to: string) => to !== '/' && (route.path === to.split('?')[0] || route.path.startsWith(to.split('?')[0] + '/'))
+const taskPanel = ref(false)
+watch(() => tasks.running.length, (n) => { if (!n) taskPanel.value = false })
+const since = (t: number) => {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t))
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
+}
+async function stopOne(t: any) {
+  if (!(await confirmAction('Stop task', `Stop "${t.title}"? What it was running is stopped at once; a half-done job may need to be run again.`, 'Stop'))) return
+  try { await stopTask(t.id); toast('Task stopped') } catch (e: any) { toast(e.message, 'error') }
+}
 const domMenu = ref(false)
 function closeDomMenu(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest('.menu-wrap')) domMenu.value = false
@@ -77,58 +91,7 @@ function closeMenu(e: MouseEvent) {
 watch(menu, (v) => (v ? document.addEventListener('click', closeMenu) : document.removeEventListener('click', closeMenu)))
 
 const role = computed(() => session.user?.role)
-const nav = computed(() => {
-  const r = role.value
-  const g: { title: string; items: { to: string; label: string; icon: string; key?: string; logo?: string }[] }[] = [
-    { title: '', items: [{ to: '/', label: 'Dashboard', icon: 'dashboard' }] },
-  ]
-  if (r === 'admin' || r === 'reseller') {
-    g.push({ title: 'Accounts', items: [
-      { to: '/accounts', label: 'Accounts', icon: 'users' },
-      { to: '/packages', label: 'Packages', icon: 'package' },
-      { to: '/domains', label: 'Domains', icon: 'globe' },
-    ] })
-  } else {
-    // An account's pages, grouped by what they are about (the addon's category).
-    const page = (p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle', key: `${p.addon}/${p.id}`, logo: p.logo })
-    const userPages = session.pages.filter((p: any) => p.scope !== 'admin')
-    const of = (...cats: string[]) => userPages.filter((p: any) => cats.includes(p.category)).map(page)
-    const known = ['Web', 'Mail', 'Databases', 'Files', 'Security', 'Containers', 'Monitoring']
-    const groups: [string, { to: string; label: string; icon: string; key?: string; logo?: string }[]][] = [
-      ['Websites', [
-        { to: '/domains', label: 'Domains', icon: 'globe' },
-        ...(session.user?.system_user ? [...(session.features_off?.includes('files') ? [] : [{ to: '/files', label: 'Files', icon: 'folder' }]), ...(has('panel:terminal') ? [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }] : [])] : []),
-        ...of('Web'),
-      ]],
-      ['Email', of('Mail')],
-      ['Databases', of('Databases')],
-      ['Files and backups', of('Files')],
-      ['Security', of('Security', 'Monitoring')],
-      ['Servers', of('Containers')],
-      ['More', userPages.filter((p: any) => !known.includes(p.category)).map(page)],
-    ]
-    for (const [title, items] of groups) if (items.length) g.push({ title, items })
-  }
-  if (r === 'admin') {
-    g.push({ title: 'Server', items: [
-      ...(has('panel:services') ? [{ to: '/services', label: 'Services', icon: 'services' }] : []),
-      { to: '/addons', label: 'Addons', icon: 'puzzle' },
-      ...session.pages.filter((p: any) => p.scope === 'admin').map((p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle', key: `${p.addon}/${p.id}`, logo: p.logo })),
-      ...(has('panel:firewall') ? [{ to: '/firewall', label: 'Firewall', icon: 'shield' }] : []),
-      { to: '/updates', label: 'Updates', icon: 'download' },
-      ...(has('panel:terminal') ? [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }] : []),
-      { to: '/tasks', label: 'Tasks', icon: 'list' },
-      { to: '/settings', label: 'Settings', icon: 'sliders' },
-    ] })
-  }
-  g.push({ title: 'Account', items: [
-    { to: '/account', label: 'My account', icon: 'user' },
-    { to: '/security', label: 'Security', icon: 'lock' },
-    ...(r === 'admin' || r === 'reseller' ? [{ to: '/branding', label: 'Branding', icon: 'sliders' }] : []),
-    { to: '/audit', label: 'Activity', icon: 'history' },
-  ] })
-  return g
-})
+const nav = useNav()
 
 async function logout() {
   await attempt(() => post('/auth/logout'))
@@ -171,9 +134,6 @@ function answer(v: boolean) {
       <button class="head-btn" @click="toggleTheme" :title="$t(isDark ? 'Light mode' : 'Dark mode')" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')">
         <Icon :name="isDark ? 'sun' : 'moon'" :size="20" />
       </button>
-      <router-link v-if="tasks.running.length" to="/tasks" class="running-chip" :title="tasks.running.map((t) => t.title).join('\n')">
-        <span class="spin" />{{ $t('{0} running', [tasks.running.length]) }}
-      </router-link>
       <div class="menu-wrap">
         <button class="avatar" :aria-expanded="menu" :aria-label="$t('Account')" @click="menu = !menu">{{ initials }}</button>
         <div v-if="menu" class="menu" role="menu">
@@ -190,6 +150,15 @@ function answer(v: boolean) {
       </div>
     </header>
     <div v-if="open" class="scrim" @click="open = false" />
+    <div v-if="taskPanel && (tasks.running.length || work.slow)" class="task-panel" role="dialog" :aria-label="$t('Running tasks')">
+      <div class="spread"><b>{{ $t('Running now') }}</b><button class="btn sm ghost icon" :aria-label="$t('Close')" @click="taskPanel = false"><Icon name="x" :size="15" /></button></div>
+      <div v-for="t in tasks.running" :key="t.id" class="task-row">
+        <span class="spin" />
+        <div class="grow"><div class="task-title">{{ t.title }}</div><div class="muted small">{{ since(t.created_at) }}<template v-if="session.user?.role === 'admin' && t.created_by !== session.user?.username"> · {{ t.created_by }}</template></div></div>
+        <button class="btn sm danger" @click="stopOne(t)"><Icon name="stop" :size="14" />{{ $t('Stop') }}</button>
+      </div>
+      <router-link to="/tasks" class="small" @click="taskPanel = false">{{ $t('All tasks') }}</router-link>
+    </div>
     <div v-if="work.slow" class="working-bar" role="status">
       <span class="spin" />{{ $t('Working…') }}
       <button class="btn sm danger" @click="stopAll"><Icon name="stop" :size="14" />{{ $t('Stop') }}</button>
@@ -199,8 +168,9 @@ function answer(v: boolean) {
         <template v-for="grp in nav" :key="grp.title">
           <div v-if="grp.title" class="group">{{ $t(grp.title) }}</div>
           <router-link v-for="i in grp.items" :key="i.to" :to="i.to" :title="$t(i.label)"
-            :class="{ active: i.to !== '/' && route.path.startsWith(i.to) }">
+            :class="{ active: isActive(i.to) }">
             <FeatureIcon :look="lookFor((i as any).key || i.to, i.icon, (i as any).logo)" :size="14" tile /><span>{{ $t(i.label) }}</span>
+            <button v-if="i.to === '/tasks' && tasks.running.length" class="nav-count" :title="$t('See and stop running tasks')" @click.prevent.stop="taskPanel = !taskPanel">{{ tasks.running.length }}</button>
           </router-link>
         </template>
       </nav>

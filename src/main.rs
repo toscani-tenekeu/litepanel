@@ -34,6 +34,9 @@ Addons:
   addon build-registry <dir> <keyfile>
                                 Pack <dir>/addons/*, write <dir>/index.json and sign it
 
+Tasks (used by addons, as root):
+  task register --user <u> --title <t> --unit <unit>   show a background job in the account's tasks
+
 Backups (used by the backup addons, as root):
   backup export-account <user>          the account, its package, features and domains (JSON)
   backup import-account <file> [--parent <reseller>]
@@ -76,6 +79,7 @@ fn main() {
         "quotas" => cli::quotas(),
         "addon" => rt().block_on(cli::addon(&args[1..])),
         "backup" => rt().block_on(cli::backup(&args[1..])),
+        "task" => cli::task(&args[1..]),
         "cert" => rt().block_on(cli::cert(&args[1..])),
         "status" => rt().block_on(cli::status()),
         "version" | "--version" | "-V" => {

@@ -4,20 +4,33 @@ import { reactive } from 'vue'
 export const tasks = reactive<{ running: { id: number; title: string }[] }>({ running: [] })
 
 let polling = 0
+let watching = false
 export async function refreshRunning() {
   try {
     const r = await fetch('/api/tasks/running', { headers: { 'X-LP': '1' }, credentials: 'same-origin' })
     if (r.ok) tasks.running = await r.json()
   } catch {}
+  schedule()
+}
+// Every 5 s while something runs, every 30 s otherwise.
+function schedule() {
+  clearTimeout(polling)
+  if (watching) polling = window.setTimeout(refreshRunning, tasks.running.length ? 5000 : 30000)
 }
 
-/** Admins see running tasks in the header, refreshed every few seconds. */
+/** Everyone sees their running tasks (the admin: all of them) in the menu. */
 export function watchTasks(on: boolean) {
-  clearInterval(polling)
+  watching = on
+  clearTimeout(polling)
   tasks.running = []
-  if (!on) return
-  refreshRunning()
-  polling = window.setInterval(refreshRunning, 5000)
+  if (on) refreshRunning()
+}
+
+export async function stopTask(id: number) {
+  const r = await fetch(`/api/tasks/${id}/cancel`, { method: 'POST', headers: { 'X-LP': '1' }, credentials: 'same-origin' })
+  const j = await r.json().catch(() => ({}))
+  await refreshRunning()
+  if (!r.ok) throw new Error(j.error || 'Could not stop it')
 }
 
 // Changes (not reads) that take more than a few seconds show "Working…" with a Stop

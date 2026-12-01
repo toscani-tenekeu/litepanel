@@ -442,3 +442,24 @@ pub async fn backup(args: &[String]) -> Result<(), String> {
         _ => Err("usage: litepanel backup export-account|import-account|hooks|accounts|export-settings|import-settings ...".into()),
     }
 }
+
+/// litepanel task register --user U --title T --unit UNIT: an addon's background job (a
+/// systemd unit) shows in that account's tasks and can be stopped from the panel.
+pub fn task(args: &[String]) -> Result<(), String> {
+    if unsafe { libc::geteuid() } != 0 {
+        return Err("run this as root".into());
+    }
+    let opt = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
+    match args.first().map(String::as_str) {
+        Some("register") => {
+            let user = opt("--user").ok_or("--user is required")?;
+            let title = opt("--title").ok_or("--title is required")?;
+            let unit = opt("--unit").ok_or("--unit is required")?;
+            let unit = if unit.ends_with(".service") { unit } else { format!("{unit}.service") };
+            let db = open()?;
+            println!("{}", crate::panel::tasks::register_unit(&db, &user, &title, &unit)?);
+            Ok(())
+        }
+        _ => Err("usage: litepanel task register --user <account> --title <text> --unit <systemd unit>".into()),
+    }
+}
