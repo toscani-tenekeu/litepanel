@@ -11,10 +11,26 @@ pub struct Db(Arc<Mutex<Connection>>);
 
 impl Db {
     pub fn open(path: &str) -> Result<Db, String> {
+        // Setting up a brand-new file can meet another process doing the same (SQLite
+        // does not wait while the journal mode changes): try again for a few seconds.
+        let mut tries = 0;
+        loop {
+            match Self::open_once(path) {
+                Err(e) if tries < 50 && (e.contains("locked") || e.contains("busy")) => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                r => return r,
+            }
+        }
+    }
+
+    fn open_once(path: &str) -> Result<Db, String> {
         let conn = Connection::open(path).map_err(|e| format!("open {path}: {e}"))?;
         conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;
-             PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;",
+            // The timeout first, so a second process waits instead of failing.
+            "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+             PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY;",
         )
         .map_err(|e| e.to_string())?;
         migrate(&conn)?;
@@ -132,13 +148,51 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE packages ADD COLUMN off TEXT NOT NULL DEFAULT ''",
 ];
 
+/// Brings the schema up to date. Several processes can open a new database at once
+/// (the installer starts the panel, then runs `create-admin`), so each step takes the
+/// write lock first and checks the version again inside it.
 fn migrate(conn: &Connection) -> Result<(), String> {
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
-        conn.execute_batch(&format!("BEGIN; {sql}; PRAGMA user_version = {}; COMMIT;", i + 1))
-            .map_err(|e| format!("migration {}: {e}", i + 1))?;
+    for (i, sql) in MIGRATIONS.iter().enumerate() {
+        let target = i as i64 + 1;
+        let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if current >= target {
+            continue;
+        }
+        conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| format!("migration {target}: {e}"))?;
+        let step = (|| {
+            let now: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            if now < target {
+                conn.execute_batch(&format!("{sql}; PRAGMA user_version = {target};"))?;
+            }
+            Ok::<_, rusqlite::Error>(())
+        })();
+        match step {
+            Ok(()) => conn.execute_batch("COMMIT").map_err(|e| format!("migration {target}: {e}"))?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(format!("migration {target}: {e}"));
+            }
+        }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn migrations_from_two_processes() {
+        let dir = std::env::temp_dir().join(format!("lp-mig-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("panel.db");
+        let p = path.to_str().unwrap().to_string();
+        // Two connections race on a new database; both must succeed.
+        let a = std::thread::spawn({ let p = p.clone(); move || super::Db::open(&p).map(|_| ()) });
+        let b = std::thread::spawn({ let p = p.clone(); move || super::Db::open(&p).map(|_| ()) });
+        let (ra, rb) = (a.join().unwrap(), b.join().unwrap());
+        assert!(ra.is_ok() && rb.is_ok(), "{ra:?} {rb:?}");
+        assert!(super::Db::open(&p).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 pub fn setting(conn: &Connection, key: &str) -> Option<String> {
