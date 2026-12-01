@@ -148,6 +148,10 @@ pub struct RowAction {
     /// The script prints a web address; the panel opens it in a new tab (one-click sign-in).
     #[serde(default)]
     pub open: bool,
+    /// Show the action only on rows where a field has this value: "key=value"
+    /// (so a toggle reads "Turn on" or "Turn off", never "on/off").
+    #[serde(default)]
+    pub when: Option<String>,
 }
 
 /// A page an addon adds for hosting accounts: a list, a create form and row actions.
@@ -1310,7 +1314,7 @@ pub fn resources() -> Result<Value, String> {
                 "addon": m.id, "addon_name": m.name, "category": m.category, "translations": m.translations, "id": r.id, "scope": r.scope, "label": r.label, "description": r.description,
                 "icon": r.icon, "logo": r.logo, "columns": r.columns, "fields": r.fields, "create_label": r.create_label, "create_confirm": r.create_confirm,
                 "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm, "open": r.open,
-                "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields, "icon": a.icon, "open": a.open })).collect::<Vec<_>>(),
+                "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields, "icon": a.icon, "open": a.open, "when": a.when })).collect::<Vec<_>>(),
             }));
         }
     }
