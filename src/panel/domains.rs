@@ -121,10 +121,12 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
     )
     .map_err(|e| if e.to_string().contains("UNIQUE") { bad("This domain already exists") } else { ApiError::from(e) })?;
     let id = conn.last_insert_rowid();
+    // A reseller's own name servers, for the DNS addon (empty: the server's).
+    let (ns1, ns2) = super::brand::nameservers_for(&conn, &owner);
     drop(conn);
     addons::emit(
         "domain.added",
-        json!({ "domain": name, "kind": b.kind, "parent": parent.as_ref().map(|p| p.1.clone()), "username": owner.username, "home": addons::home(&owner.username) }),
+        json!({ "domain": name, "kind": b.kind, "parent": parent.as_ref().map(|p| p.1.clone()), "username": owner.username, "home": addons::home(&owner.username), "ns1": ns1, "ns2": ns2 }),
     );
     auth.audit(&app.db, "domain_add", &name);
     Ok(Json(json!({ "id": id, "name": name })))
