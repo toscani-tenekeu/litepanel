@@ -844,6 +844,23 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--b
 .shell.auto .side:hover, .side.open, .shell.auto .side.open { box-shadow: none; border-right: 1px solid var(--border); }
 .modal, .toast, .working-bar, .task-panel, .menu, .ctx-menu, .sp { box-shadow: none; border: 1px solid var(--border); }
 .toast { border-color: transparent; }
+
+/* web terminal toolbar */
+.term-tools { display: flex; align-items: center; gap: 2px; }
+.term-menu.menu { box-shadow: none; animation: none; min-width: 15rem; }
+.term-menu button:disabled { opacity: 0.45; cursor: default; }
+.term-size { margin-left: auto; color: var(--muted); font-size: 0.75rem; }
+.term-warn { margin: 0 0 0.75rem; }
+.term-multi { margin-bottom: 0.5rem; padding: 6px 10px; border: 1px solid #f1c21b; border-radius: 8px; font-weight: 600; font-size: 0.875rem; }
+.term-count { margin-bottom: 0.5rem; color: var(--muted); font-size: 0.875rem; }
+.term-preview {
+  margin: 0; padding: 10px 12px; max-height: 16rem; overflow: auto; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--text); font: 0.8125rem/1.5 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap; word-break: break-all;
+}
+.term-root.full { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 40; padding: 1rem; background: var(--bg); overflow: auto; }
+.term-root.full .term-frame { flex: 1; min-height: 0; border-radius: 8px; }
+.term-root.full .term { height: 100%; min-height: 0; }
 /* a page that shows its own spinner in the button keeps only that one */
 button.is-busy:has(.spin:not(.busy-spin)) > .busy-spin { display: none; }
 /* branding page: settings on the left, live preview on the right */
