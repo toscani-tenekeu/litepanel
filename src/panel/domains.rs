@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::util::{now, valid_domain};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 
 pub async fn list(State(app): State<App>, auth: Auth) -> Res {
@@ -132,7 +132,17 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
     Ok(Json(json!({ "id": id, "name": name })))
 }
 
-pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
+/// What else goes with a domain. Nothing by default: its site files and mail stay in the
+/// account's home unless asked.
+#[derive(serde::Deserialize, Default)]
+pub struct RemoveOpts {
+    #[serde(default)]
+    files: bool,
+    #[serde(default)]
+    mail: bool,
+}
+
+pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Query(o): Query<RemoveOpts>) -> Res {
     let conn = app.db.get();
     let (name, uid): (String, i64) = conn
         .query_row("SELECT name, user_id FROM domains WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -153,9 +163,9 @@ pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> 
     conn.execute("DELETE FROM domains WHERE id = ?1", [id])?;
     drop(conn);
     for (child, ckind) in &children {
-        addons::emit("domain.removed", json!({ "domain": child, "kind": ckind, "parent": name, "username": owner_name, "home": addons::home(&owner_name) }));
+        addons::emit("domain.removed", json!({ "domain": child, "kind": ckind, "parent": name, "username": owner_name, "home": addons::home(&owner_name), "delete_files": o.files, "delete_mail": o.mail }));
     }
-    addons::emit("domain.removed", json!({ "domain": name, "kind": kind, "parent": Value::Null, "username": owner_name, "home": addons::home(&owner_name) }));
+    addons::emit("domain.removed", json!({ "domain": name, "kind": kind, "parent": Value::Null, "username": owner_name, "home": addons::home(&owner_name), "delete_files": o.files, "delete_mail": o.mail }));
     auth.audit(&app.db, "domain_remove", &name);
     ok()
 }
