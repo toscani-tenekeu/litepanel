@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, watchEffect, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
+import { brand } from './brand'
 import Modal from './components/Modal.vue'
 import { session, get, post, toasts, ask, attempt, loadSession, net } from './api'
 import { isDark, toggleTheme, autoSidebar, toggleSidebar } from './theme'
@@ -22,7 +23,6 @@ async function loadDomains() {
 }
 watch(() => session.user?.id, loadDomains, { immediate: true })
 const currentDomain = computed(() => (route.path.startsWith('/domains/') ? decodeURIComponent(route.path.slice(9)) : ''))
-watchEffect(() => { document.title = session.brand || 'litePanel' })
 const domMenu = ref(false)
 function closeDomMenu(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest('.menu-wrap')) domMenu.value = false
@@ -92,7 +92,7 @@ const nav = computed(() => {
     const groups: [string, { to: string; label: string; icon: string }[]][] = [
       ['Websites', [
         { to: '/domains', label: 'Domains', icon: 'globe' },
-        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }, ...(session.features_off?.includes('terminal') ? [] : [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }])] : []),
+        ...(session.user?.system_user ? [...(session.features_off?.includes('files') ? [] : [{ to: '/files', label: 'Files', icon: 'folder' }]), ...(session.features_off?.includes('terminal') ? [] : [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }])] : []),
         ...of('Web'),
       ]],
       ['Email', of('Mail')],
@@ -174,6 +174,7 @@ function answer(v: boolean) {
           </div>
           <router-link to="/security"><Icon name="lock" />{{ $t('Security') }}</router-link>
           <router-link to="/audit"><Icon name="history" />{{ $t('Activity') }}</router-link>
+          <a v-if="brand.help_url" :href="brand.help_url" target="_blank" rel="noopener"><Icon name="arrow" />{{ $t('Help') }}</a>
           <button @click="logout"><Icon name="logout" />{{ $t('Sign out') }}</button>
         </div>
       </div>
@@ -189,7 +190,7 @@ function answer(v: boolean) {
           </router-link>
         </template>
       </nav>
-      <router-link to="/" class="side-brand" :title="session.brand || 'litePanel'"><Logo plain :size="24" /><span>{{ session.brand || $t('litePanel') }}</span></router-link>
+      <router-link to="/" class="side-brand" :title="brand.name || 'litePanel'"><img v-if="brand.logo" :src="brand.logo" alt="" class="brand-logo" /><Logo v-else plain :size="24" /><span>{{ brand.name || $t('litePanel') }}</span></router-link>
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">

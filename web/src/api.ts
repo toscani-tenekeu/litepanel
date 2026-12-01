@@ -1,3 +1,4 @@
+import { applyBrand } from './brand'
 import { reactive } from 'vue'
 import { t, tLines, locale, learn } from './i18n'
 
@@ -22,7 +23,8 @@ export const session = reactive<{
   loaded: boolean
   pages: any[]
   features_off?: string[]
-  brand?: string
+  brand?: any
+  policies?: Record<string, boolean>
 }>({ user: null, package: null, impersonator: null, hostname: '', version: '', loaded: false, pages: [] })
 
 export class ApiError extends Error {
@@ -74,6 +76,7 @@ export async function loadSession() {
   try {
     const me = await get('/me')
     Object.assign(session, me, { loaded: true })
+    applyBrand(me.brand)
     const pages = me.user.role !== 'reseller' ? await get('/pages').catch(() => []) : []
     learn(pages)
     session.pages = pages

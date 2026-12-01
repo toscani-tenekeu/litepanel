@@ -8,15 +8,23 @@ const port = ref(0)
 const domain = ref('')
 const email = ref('')
 const task = ref<any>(null)
+// What resellers may do on this server.
+const policies = ref<any[]>([])
 
 async function load() {
   s.value = await get('/settings')
+  policies.value = await get('/policies').catch(() => [])
   hostname.value = s.value.hostname
   port.value = s.value.port
   domain.value = s.value.tls.domain || ''
   email.value = s.value.tls.email || ''
 }
 onMounted(load)
+
+async function savePolicies() {
+  const body = Object.fromEntries(policies.value.map((p) => [p.key, p.on]))
+  await attempt(() => put('/policies', body), 'Saved')
+}
 
 async function saveHost() {
   if (!(await confirmAction('Change hostname', `Rename this server to ${hostname.value}? Mail, the DNS addon's name server and webmail follow the new name; it must point to this server, or mail from here may be refused.`, 'Rename'))) return
@@ -83,6 +91,13 @@ async function disableTls() {
         <button class="btn primary" :disabled="task?.status === 'running'">{{ s.tls.enabled ? $t('Get a new certificate') : $t('Turn on HTTPS') }}</button>
         <button v-if="s.tls.enabled" type="button" class="btn" @click="disableTls">{{ $t('Turn off HTTPS') }}</button>
       </div>
+    </form>
+
+    <form class="card form" @submit.prevent="savePolicies">
+      <h2>{{ $t('Resellers') }}</h2>
+      <p class="muted" style="margin: 0">{{ $t('What resellers may do. Their accounts never get more than the reseller has. Branding is set on the Branding page.') }}</p>
+      <label v-for="p in policies" :key="p.key" class="check"><input v-model="p.on" type="checkbox" />{{ $t(p.label) }}</label>
+      <div><button class="btn primary">{{ $t('Save') }}</button></div>
     </form>
   </div>
 </template>

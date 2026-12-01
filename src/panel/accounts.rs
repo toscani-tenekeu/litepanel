@@ -83,15 +83,31 @@ pub fn parse_off(s: &str) -> Vec<String> {
     v
 }
 
-/// Features turned off for an account by its package (and, for its reseller's package, those too).
+/// Features turned off for an account: its own choice, its package's, and the same for
+/// its reseller above it. Nobody can turn on what is off above them.
 pub fn features_off(conn: &Connection, user_id: i64) -> Vec<String> {
+    off_chain(conn, user_id, true)
+}
+
+/// Features off from above an account (its package, its reseller): what it can't get back.
+pub fn features_off_above(conn: &Connection, user_id: i64) -> Vec<String> {
+    off_chain(conn, user_id, false)
+}
+
+fn off_chain(conn: &Connection, user_id: i64, with_own: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut id = Some(user_id);
-    for _ in 0..3 {
+    for step in 0..3 {
         let Some(u) = id else { break };
-        let row: Option<(Option<i64>, Option<i64>)> =
-            conn.query_row("SELECT package_id, parent_id FROM users WHERE id = ?1", [u], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten();
-        let Some((pkg, parent)) = row else { break };
+        let row: Option<(Option<i64>, Option<i64>, String)> = conn
+            .query_row("SELECT package_id, parent_id, off FROM users WHERE id = ?1", [u], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()
+            .ok()
+            .flatten();
+        let Some((pkg, parent, own)) = row else { break };
+        if with_own || step > 0 {
+            out.extend(parse_off(&own));
+        }
         if let Some(p) = pkg {
             if let Ok(Some(off)) = conn.query_row("SELECT off FROM packages WHERE id = ?1", [p], |r| r.get::<_, String>(0)).optional() {
                 out.extend(parse_off(&off));
@@ -149,8 +165,9 @@ fn pkg_owner(auth: &Auth) -> Option<i64> {
     if auth.is_reseller() { Some(auth.user.id) } else { None }
 }
 
+/// The admin manages every package; a reseller its own.
 fn can_use_package(auth: &Auth, p: &Package) -> bool {
-    p.owner_id == pkg_owner(auth)
+    auth.is_admin() || p.owner_id == pkg_owner(auth)
 }
 
 pub async fn packages(State(app): State<App>, auth: Auth) -> Res {
@@ -188,6 +205,9 @@ pub struct PackageBody {
     limits: Limits,
     #[serde(default)]
     off: Vec<String>,
+    /// Admin only: make the package for a reseller (it appears in its list).
+    #[serde(default)]
+    owner_id: Option<i64>,
 }
 
 fn user_kind() -> String {
@@ -230,16 +250,62 @@ fn check_package(conn: &Connection, auth: &Auth, b: &PackageBody) -> Result<(), 
     Ok(())
 }
 
+// ---------- what the admin lets resellers do ----------
+
+pub const POLICIES: [(&str, &str); 2] = [("reseller_packages", "Resellers can create their own packages"), ("reseller_login_as", "Resellers can log in as their accounts")];
+
+/// A policy is on unless the admin turned it off.
+pub fn policy(conn: &Connection, key: &str) -> bool {
+    db::setting(conn, &format!("policy:{key}")).as_deref() != Some("0")
+}
+
+pub async fn get_policies(State(app): State<App>, auth: Auth) -> Res {
+    auth.require_admin()?;
+    let conn = app.db.get();
+    Ok(Json(Value::Array(POLICIES.iter().map(|(k, label)| json!({ "key": k, "label": label, "on": policy(&conn, k) })).collect())))
+}
+
+pub async fn set_policies(State(app): State<App>, auth: Auth, Json(b): Json<serde_json::Map<String, Value>>) -> Res {
+    auth.require_admin()?;
+    let conn = app.db.get();
+    for (k, _) in POLICIES {
+        if let Some(v) = b.get(k).and_then(|v| v.as_bool()) {
+            db::set_setting(&conn, &format!("policy:{k}"), if v { "1" } else { "0" });
+        }
+    }
+    drop(conn);
+    auth.audit(&app.db, "policies_update", "");
+    Ok(Json(json!({ "ok": true })))
+}
+
+fn reseller_may(conn: &Connection, auth: &Auth, key: &str, what: &str) -> Result<(), ApiError> {
+    if auth.is_reseller() && !policy(conn, key) {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("The server admin does not let resellers {what}")));
+    }
+    Ok(())
+}
+
 pub async fn create_package(State(app): State<App>, auth: Auth, Json(b): Json<PackageBody>) -> Res {
     auth.require_manager()?;
     let conn = app.db.get();
+    reseller_may(&conn, &auth, "reseller_packages", "create packages")?;
+    let owner = match (auth.is_admin(), b.owner_id) {
+        (true, Some(rid)) => {
+            let r = load_user(&conn, rid)?.ok_or_else(|| bad("Unknown reseller"))?;
+            if r.role != "reseller" || b.kind != "user" {
+                return Err(bad("Only user packages can be made for a reseller"));
+            }
+            Some(rid)
+        }
+        _ => pkg_owner(&auth),
+    };
     check_package(&conn, &auth, &b)?;
     let l = &b.limits;
     let max_users = if b.kind == "reseller" { l.max_users } else { 0 };
     conn.execute(
         "INSERT INTO packages (owner_id, kind, name, disk_mb, bandwidth_mb, domains, subdomains, aliases, inodes, cpu_pct, ram_mb, max_users, created_at, off)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-        params![pkg_owner(&auth), b.kind, b.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, max_users, now(), parse_off(&b.off.join(",")).join(",")],
+        params![owner, b.kind, b.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, max_users, now(), parse_off(&b.off.join(",")).join(",")],
     )
     .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
     let id = conn.last_insert_rowid();
@@ -250,6 +316,7 @@ pub async fn create_package(State(app): State<App>, auth: Auth, Json(b): Json<Pa
 
 pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Json(b): Json<PackageBody>) -> Res {
     auth.require_manager()?;
+    reseller_may(&app.db.get(), &auth, "reseller_packages", "change packages")?;
     let users: Vec<(String, bool)> = {
         let conn = app.db.get();
         let p = load_package(&conn, id)?.ok_or_else(not_found)?;
@@ -283,6 +350,7 @@ pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i
 
 pub async fn delete_package(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
     auth.require_manager()?;
+    reseller_may(&app.db.get(), &auth, "reseller_packages", "change packages")?;
     let conn = app.db.get();
     let p = load_package(&conn, id)?.ok_or_else(not_found)?;
     if !can_use_package(&auth, &p) {
@@ -363,6 +431,9 @@ fn account_json(conn: &Connection, u: &User) -> Result<Value, ApiError> {
         None => Value::Null,
     };
     v["domains"] = json!(conn.query_row("SELECT COUNT(*) FROM domains WHERE user_id = ?1", [u.id], |r| r.get::<_, i64>(0))?);
+    let own: String = conn.query_row("SELECT off FROM users WHERE id = ?1", [u.id], |r| r.get(0)).unwrap_or_default();
+    v["off"] = json!(parse_off(&own));
+    v["off_above"] = json!(features_off_above(conn, u.id));
     if u.role == "reseller" {
         v["users"] = json!(conn.query_row("SELECT COUNT(*) FROM users WHERE parent_id = ?1", [u.id], |r| r.get::<_, i64>(0))?);
     }
@@ -427,6 +498,9 @@ pub struct CreateBody {
     role: String,
     #[serde(default)]
     package_id: Option<i64>,
+    /// Features turned off for this account only (on top of its package).
+    #[serde(default)]
+    off: Vec<String>,
 }
 
 pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody>) -> Res {
@@ -467,8 +541,8 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
         };
         let parent = if auth.is_reseller() { Some(auth.user.id) } else { None };
         conn.execute(
-            "INSERT INTO users (username, email, password_hash, role, parent_id, package_id, system_user, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![username, email, hash, b.role, parent, package_id, system as i64, now()],
+            "INSERT INTO users (username, email, password_hash, role, parent_id, package_id, system_user, created_at, off) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![username, email, hash, b.role, parent, package_id, system as i64, now(), parse_off(&b.off.join(",")).join(",")],
         )
         .map_err(|e| if e.to_string().contains("UNIQUE") { bad("This username is taken") } else { ApiError::from(e) })?;
         let id = conn.last_insert_rowid();
@@ -500,12 +574,18 @@ pub struct UpdateBody {
     password: Option<String>,
     #[serde(default)]
     package_id: Option<i64>,
+    #[serde(default)]
+    off: Option<Vec<String>>,
 }
 
 pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Json(b): Json<UpdateBody>) -> Res {
     let target = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
     if !auth.can_manage(&target) {
         return Err(forbidden());
+    }
+    if let Some(off) = &b.off {
+        // Only ever removes features: what is off above stays off whatever is sent.
+        app.db.get().execute("UPDATE users SET off = ?1 WHERE id = ?2", params![parse_off(&off.join(",")).join(","), id])?;
     }
     if let Some(email) = &b.email {
         let email = email.trim();

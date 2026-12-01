@@ -118,6 +118,8 @@ pub struct Auth {
     pub impersonator: Option<User>,
     pub session_id: Option<i64>,
     pub ip: String,
+    /// Features this account may not use (see accounts::features_off).
+    pub off: Vec<String>,
 }
 
 impl Auth {
@@ -233,7 +235,8 @@ impl FromRequestParts<App> for Auth {
                 return Err(ApiError(StatusCode::FORBIDDEN, "This account is suspended".into()));
             }
             conn.execute("UPDATE api_tokens SET last_used = ?1 WHERE id = ?2", params![now, tid])?;
-            return Ok(Auth { user, impersonator: None, session_id: None, ip });
+            let off = accounts::features_off(&conn, user.id);
+            return Ok(Auth { user, impersonator: None, session_id: None, ip, off });
         }
 
         // Session cookie. Mutating requests must carry X-LP, which a cross-site
@@ -267,7 +270,8 @@ impl FromRequestParts<App> for Auth {
         if user.status != "active" && impersonator.is_none() {
             return Err(ApiError(StatusCode::FORBIDDEN, "This account is suspended".into()));
         }
-        Ok(Auth { user, impersonator, session_id: Some(sid), ip })
+        let off = accounts::features_off(&conn, user.id);
+        Ok(Auth { user, impersonator, session_id: Some(sid), ip, off })
     }
 }
 
@@ -298,6 +302,10 @@ pub fn router(app: App) -> Router {
         .route("/sso/{code}", get(auth::sso_open))
         .route("/api/packages", get(accounts::packages).post(accounts::create_package))
         .route("/api/brand", get(brand::get_brand).put(brand::set_brand))
+        .route("/api/brand/logo", put(brand::put_logo).delete(brand::delete_logo))
+        .route("/api/brand/logo/{who}", get(brand::get_logo))
+        .route("/api/brand/public", get(brand::public_brand))
+        .route("/api/policies", get(accounts::get_policies).put(accounts::set_policies))
         .route("/api/packages/features", get(files::package_features))
         .route("/api/packages/{id}", put(accounts::update_package).delete(accounts::delete_package))
         .route("/api/domains", get(domains::list).post(domains::create))

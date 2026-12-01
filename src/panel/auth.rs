@@ -219,7 +219,7 @@ pub async fn login(State(app): State<App>, c: Client, Json(b): Json<LoginBody>) 
     app.limiter.lock().unwrap_or_else(|e| e.into_inner()).remove(&user_key);
     let cookie = new_session(&app, id, None, &ip, &ua)?;
     let user = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
-    let auth = Auth { user: user.clone(), impersonator: None, session_id: None, ip };
+    let auth = Auth { user: user.clone(), impersonator: None, session_id: None, ip, off: Vec::new() };
     auth.audit(&app.db, "login", "");
     Ok(with_cookie(json!({ "user": user }), cookie))
 }
@@ -245,13 +245,17 @@ pub async fn me(State(app): State<App>, auth: Auth) -> Res {
         "hostname": os.trim(),
         "version": VERSION,
         "features_off": accounts::features_off(&conn, auth.user.id),
-        "brand": super::brand::name_for(&conn, &auth.user),
+        "brand": super::brand::for_user(&conn, &auth.user),
+        "policies": accounts::POLICIES.iter().map(|(k, _)| (k.to_string(), json!(accounts::policy(&conn, k)))).collect::<serde_json::Map<_, _>>(),
     })))
 }
 
 pub async fn login_as(State(app): State<App>, auth: Auth, c: Client, Path(id): Path<i64>) -> Result<Response, ApiError> {
     if auth.impersonator.is_some() {
         return Err(bad("Return to your own account first"));
+    }
+    if auth.is_reseller() && !accounts::policy(&app.db.get(), "reseller_login_as") {
+        return Err(ApiError(StatusCode::FORBIDDEN, "The server admin does not let resellers log in as their accounts".into()));
     }
     let target = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
     if !auth.can_manage(&target) || target.id == auth.user.id {

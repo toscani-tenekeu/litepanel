@@ -23,6 +23,15 @@ pub(crate) fn owner(auth: &Auth) -> Result<String, ApiError> {
     Ok(auth.user.username.clone())
 }
 
+/// The account, for the file manager: also needs the "files" feature.
+fn file_owner(auth: &Auth) -> Result<String, ApiError> {
+    let u = owner(auth)?;
+    if auth.off.iter().any(|f| f == "files") {
+        return Err(ApiError(StatusCode::FORBIDDEN, "Your package does not include the file manager".into()));
+    }
+    Ok(u)
+}
+
 pub fn tmp_dir() -> String {
     let db = std::env::var("LP_DB").unwrap_or_else(|_| db::DB_PATH.to_string());
     let base = std::path::Path::new(&db).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into());
@@ -51,7 +60,7 @@ pub async fn move_to(State(app): State<App>, auth: Auth, Json(b): Json<CopyBody>
     transfer(app, auth, b, "move").await
 }
 async fn transfer(app: App, auth: Auth, b: CopyBody, kind: &str) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     if b.paths.is_empty() || b.paths.len() > 500 {
         return Err(bad("Select between 1 and 500 items"));
     }
@@ -68,7 +77,7 @@ pub struct CompressBody {
 }
 
 pub async fn compress(State(app): State<App>, auth: Auth, Json(b): Json<CompressBody>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     if b.names.is_empty() || b.names.len() > 500 {
         return Err(bad("Select between 1 and 500 items"));
     }
@@ -78,7 +87,7 @@ pub async fn compress(State(app): State<App>, auth: Auth, Json(b): Json<Compress
 }
 
 pub async fn extract(State(app): State<App>, auth: Auth, Json(b): Json<PathBody>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     let r = op_long(&u, json!({ "op": "extract", "path": b.path })).await?;
     auth.audit(&app.db, "file_extract", &b.path);
     Ok(r)
@@ -97,7 +106,7 @@ pub struct SearchQ {
 }
 
 pub async fn search(auth: Auth, Query(q): Query<SearchQ>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     op_long(&u, json!({ "op": "search", "path": q.path, "q": q.q })).await
 }
 
@@ -108,12 +117,12 @@ pub struct PathQ {
 }
 
 pub async fn list(auth: Auth, Query(q): Query<PathQ>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     op(&u, json!({ "op": "list", "path": q.path })).await
 }
 
 pub async fn read(auth: Auth, Query(q): Query<PathQ>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     op(&u, json!({ "op": "read", "path": q.path })).await
 }
 
@@ -124,7 +133,7 @@ pub struct WriteBody {
 }
 
 pub async fn write(State(app): State<App>, auth: Auth, Json(b): Json<WriteBody>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     let r = op(&u, json!({ "op": "write", "path": b.path, "content": b.content })).await?;
     auth.audit(&app.db, "file_edit", &b.path);
     Ok(r)
@@ -138,7 +147,7 @@ pub struct NewBody {
 }
 
 pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<NewBody>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     let r = op(&u, json!({ "op": if b.folder { "mkdir" } else { "touch" }, "path": b.path })).await?;
     auth.audit(&app.db, if b.folder { "folder_create" } else { "file_create" }, &b.path);
     Ok(r)
@@ -151,7 +160,7 @@ pub struct RenameBody {
 }
 
 pub async fn rename(State(app): State<App>, auth: Auth, Json(b): Json<RenameBody>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     let r = op(&u, json!({ "op": "rename", "from": b.from, "to": b.to })).await?;
     auth.audit(&app.db, "file_rename", &format!("{} -> {}", b.from, b.to));
     Ok(r)
@@ -163,7 +172,7 @@ pub struct DeleteBody {
 }
 
 pub async fn delete(State(app): State<App>, auth: Auth, Json(b): Json<DeleteBody>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     if b.paths.is_empty() || b.paths.len() > 500 {
         return Err(bad("Select between 1 and 500 items"));
     }
@@ -179,7 +188,7 @@ pub struct ChmodBody {
 }
 
 pub async fn chmod(auth: Auth, Json(b): Json<ChmodBody>) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     op(&u, json!({ "op": "chmod", "path": b.path, "mode": b.mode })).await
 }
 
@@ -195,7 +204,7 @@ pub struct UploadQ {
 /// Streams the request body to the panel's temp folder, then the agent moves
 /// it into the account's folder as the account's user.
 pub async fn upload(State(app): State<App>, auth: Auth, Query(q): Query<UploadQ>, body: Body) -> Res {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     let tmp = format!("up-{}", crate::util::hex(&crate::util::random_bytes::<12>()));
     let path = format!("{}/{tmp}", tmp_dir());
     let mut file = tokio::fs::File::create(&path).await.map_err(|e| bad(format!("Could not start the upload: {e}")))?;
@@ -229,7 +238,7 @@ pub async fn upload(State(app): State<App>, auth: Auth, Query(q): Query<UploadQ>
 }
 
 pub async fn download(auth: Auth, Query(q): Query<PathQ>) -> Result<Response, ApiError> {
-    let u = owner(&auth)?;
+    let u = file_owner(&auth)?;
     let v = proto::call(&Req::FsDownload { user: u, path: q.path.clone() }, Duration::from_secs(1900)).await.map_err(bad)?;
     let name = v["file"].as_str().unwrap_or("");
     if name.is_empty() || name.contains('/') {
@@ -319,7 +328,7 @@ pub async fn pages(State(app): State<App>, auth: Auth) -> Res {
 pub async fn package_features(auth: Auth) -> Res {
     auth.require_manager()?;
     let v = proto::quick(Req::AddonResources).await.map_err(agent_err)?;
-    let mut out = vec![json!({ "id": "terminal", "name": "Web terminal" })];
+    let mut out = vec![json!({ "id": "files", "name": "File manager" }), json!({ "id": "terminal", "name": "Web terminal" })];
     for p in v.as_array().cloned().unwrap_or_default() {
         if p["scope"].as_str().unwrap_or("user") != "user" {
             continue;
