@@ -720,6 +720,19 @@ async fn firewall_revert() -> Result<Value, String> {
     Ok(json!({ "ok": true }))
 }
 
+/// Sorted ports as nftables elements, with consecutive ones as ranges: "22, 80, 30000-30099".
+fn port_ranges(v: &[u16]) -> Vec<String> {
+    let mut out: Vec<(u16, u16)> = Vec::new();
+    for &p in v {
+        match out.last_mut() {
+            Some(last) if p == last.1.wrapping_add(1) && p != 0 => last.1 = p,
+            Some(last) if p == last.1 => {}
+            _ => out.push((p, p)),
+        }
+    }
+    out.into_iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect()
+}
+
 async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Vec<String>, trial: bool) -> Result<Value, String> {
     if !exists("nft") {
         return Err("nftables is not installed".into());
@@ -749,7 +762,7 @@ async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Ve
     udp_ports.sort_unstable();
     udp_ports.dedup();
 
-    let join = |v: &[u16]| v.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ");
+    let join = |v: &[u16]| port_ranges(v).join(", ");
     let set = |name: &str, ty: &str, items: &[&str]| {
         let mut s = format!("  set {name} {{\n    type {ty}\n    flags interval\n");
         if !items.is_empty() {
@@ -1019,6 +1032,12 @@ async fn updates_apply(packages: Vec<String>) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn port_ranges() {
+        assert_eq!(super::port_ranges(&[22, 80, 443, 30000, 30001, 30002]), vec!["22", "80", "443", "30000-30002"]);
+        assert_eq!(super::port_ranges(&[]), Vec::<String>::new());
+    }
+
     use super::*;
 
     #[test]

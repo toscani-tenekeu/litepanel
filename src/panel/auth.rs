@@ -245,6 +245,7 @@ pub async fn me(State(app): State<App>, auth: Auth) -> Res {
         "hostname": os.trim(),
         "version": VERSION,
         "features_off": accounts::features_off(&conn, auth.user.id),
+        "brand": super::brand::name_for(&conn, &auth.user),
     })))
 }
 

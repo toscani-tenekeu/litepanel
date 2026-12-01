@@ -68,11 +68,29 @@ function openSuggested() {
   for (const s of suggested.value) open(s.proto, s.port)
 }
 
+// A port, or a range like 30000-30099 (FTP passive ports, for example).
 function addPort(list: typeof tcp, v: string | number) {
-  const n = Number(v)
-  if (!(n > 0 && n < 65536)) return toast('Use a port from 1 to 65535', 'error')
-  if (!list.value.includes(n)) list.value = [...list.value, n].sort((a, b) => a - b)
+  const m = String(v).trim().match(/^(\d{1,5})(?:\s*[-:]\s*(\d{1,5}))?$/)
+  const a = m ? Number(m[1]) : 0
+  const b = m && m[2] ? Number(m[2]) : a
+  if (!(a > 0 && b < 65536 && a <= b)) return toast('Use a port from 1 to 65535, or a range like 30000-30099', 'error')
+  if (b - a >= 1000) return toast('A range can hold up to 1000 ports', 'error')
+  const add: number[] = []
+  for (let p = a; p <= b; p++) if (!list.value.includes(p)) add.push(p)
+  list.value = [...list.value, ...add].sort((x, y) => x - y)
 }
+// Consecutive ports shown as one range.
+function groups(list: number[]) {
+  const out: { from: number; to: number }[] = []
+  for (const p of [...list].sort((x, y) => x - y)) {
+    const last = out[out.length - 1]
+    if (last && p === last.to + 1) last.to = p
+    else out.push({ from: p, to: p })
+  }
+  return out
+}
+const rangeLabel = (g: { from: number; to: number }) => (g.from === g.to ? String(g.from) : `${g.from}-${g.to}`)
+const without = (list: number[], g: { from: number; to: number }) => list.filter((x) => x < g.from || x > g.to)
 function addIp() {
   const v = newIp.value.trim()
   if (!v) return
@@ -215,22 +233,22 @@ async function undo() {
         <div class="card">
           <h2>{{ $t('Open TCP ports') }}</h2>
           <div class="row" style="margin-bottom: 12px">
-            <span v-for="p in tcp" :key="p" class="badge brand">{{ p }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" :aria-label="$t('Close')" @click="tcp = tcp.filter((x) => x !== p)"><Icon name="x" :size="12" /></button></span>
+            <span v-for="g in groups(tcp)" :key="g.from" class="badge brand">{{ rangeLabel(g) }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" :aria-label="$t('Close')" @click="tcp = without(tcp, g)"><Icon name="x" :size="12" /></button></span>
             <span v-if="!tcp.length" class="muted small">{{ $t('No extra ports.') }}</span>
           </div>
           <form class="row" @submit.prevent="addPort(tcp, newTcp); newTcp = ''">
-            <input v-model="newTcp" type="number" min="1" max="65535" :placeholder="$t('Port')" style="width: 120px" />
+            <input v-model="newTcp" inputmode="numeric" :placeholder="$t('Port or range')" style="width: 150px" />
             <button class="btn"><Icon name="plus" />{{ $t('Add') }}</button>
           </form>
         </div>
         <div class="card">
           <h2>{{ $t('Open UDP ports') }}</h2>
           <div class="row" style="margin-bottom: 12px">
-            <span v-for="p in udp" :key="p" class="badge brand">{{ p }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" :aria-label="$t('Close')" @click="udp = udp.filter((x) => x !== p)"><Icon name="x" :size="12" /></button></span>
+            <span v-for="g in groups(udp)" :key="g.from" class="badge brand">{{ rangeLabel(g) }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" :aria-label="$t('Close')" @click="udp = without(udp, g)"><Icon name="x" :size="12" /></button></span>
             <span v-if="!udp.length" class="muted small">{{ $t('No UDP ports open.') }}</span>
           </div>
           <form class="row" @submit.prevent="addPort(udp, newUdp); newUdp = ''">
-            <input v-model="newUdp" type="number" min="1" max="65535" :placeholder="$t('Port')" style="width: 120px" />
+            <input v-model="newUdp" inputmode="numeric" :placeholder="$t('Port or range')" style="width: 150px" />
             <button class="btn"><Icon name="plus" />{{ $t('Add') }}</button>
           </form>
         </div>

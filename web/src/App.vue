@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, watchEffect, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
@@ -22,6 +22,7 @@ async function loadDomains() {
 }
 watch(() => session.user?.id, loadDomains, { immediate: true })
 const currentDomain = computed(() => (route.path.startsWith('/domains/') ? decodeURIComponent(route.path.slice(9)) : ''))
+watchEffect(() => { document.title = session.brand || 'litePanel' })
 const domMenu = ref(false)
 function closeDomMenu(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest('.menu-wrap')) domMenu.value = false
@@ -116,6 +117,7 @@ const nav = computed(() => {
     ] })
   }
   g.push({ title: 'Account', items: [
+    ...(r === 'admin' || r === 'reseller' ? [{ to: '/branding', label: 'Branding', icon: 'sliders' }] : []),
     { to: '/security', label: 'Security', icon: 'lock' },
     { to: '/audit', label: 'Activity', icon: 'history' },
   ] })
@@ -187,7 +189,7 @@ function answer(v: boolean) {
           </router-link>
         </template>
       </nav>
-      <router-link to="/" class="side-brand" :title="$t('litePanel')"><Logo plain :size="24" /><span>{{ $t('litePanel') }}</span></router-link>
+      <router-link to="/" class="side-brand" :title="session.brand || 'litePanel'"><Logo plain :size="24" /><span>{{ session.brand || $t('litePanel') }}</span></router-link>
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">

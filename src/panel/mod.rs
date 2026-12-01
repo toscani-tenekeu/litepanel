@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod addons;
 pub mod acme;
 pub mod auth;
+pub mod brand;
 pub mod db;
 pub mod domains;
 pub mod files;
@@ -296,6 +297,7 @@ pub fn router(app: App) -> Router {
         .route("/api/accounts/{id}/sso", post(auth::sso_create))
         .route("/sso/{code}", get(auth::sso_open))
         .route("/api/packages", get(accounts::packages).post(accounts::create_package))
+        .route("/api/brand", get(brand::get_brand).put(brand::set_brand))
         .route("/api/packages/features", get(files::package_features))
         .route("/api/packages/{id}", put(accounts::update_package).delete(accounts::delete_package))
         .route("/api/domains", get(domains::list).post(domains::create))

@@ -27,6 +27,7 @@ const routes = [
   { path: '/audit', component: () => import('./views/Audit.vue') },
   { path: '/terminal', component: () => import('./views/Terminal.vue') },
   { path: '/security', component: () => import('./views/Security.vue') },
+  { path: '/branding', component: () => import('./views/Branding.vue') },
   { path: '/:rest(.*)', redirect: '/' },
 ]
 
