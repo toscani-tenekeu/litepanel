@@ -63,6 +63,8 @@ pub enum Req {
     FsUpload { user: String, tmp: String, dir: String, name: String, overwrite: bool },
     FsDownload { user: String, path: String },
     AddonResources,
+    /// File manager tools of the enabled addons.
+    AddonTools,
     AddonResList { addon: String, res: String, user: String, domains: Vec<String> },
     AddonResCreate { addon: String, res: String, user: String, inputs: serde_json::Map<String, Value>, domains: Vec<String> },
     AddonResDelete { addon: String, res: String, user: String, id: String, domains: Vec<String> },

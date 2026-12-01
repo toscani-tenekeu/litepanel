@@ -55,7 +55,99 @@ fn entry(p: &Path, name: String) -> Value {
 const ARCHIVES: &[(&str, &str)] = &[
     (".tar.gz", "tar"), (".tgz", "tar"), (".tar.bz2", "tar"), (".tbz2", "tar"), (".tar.xz", "tar"), (".txz", "tar"),
     (".tar", "tar"), (".zip", "unzip"), (".gz", "gunzip"),
+    (".7z", "7z"), (".rar", "7z"), (".iso", "7z"), (".img", "7z"),
 ];
+
+/// The 7-Zip program: "7z" (p7zip) or "7zz" (7-Zip from 7-zip.org).
+fn sevenz() -> &'static str {
+    if Path::new("/usr/bin/7z").exists() { "7z" } else { "7zz" }
+}
+
+/// Entry names to extract: plain relative paths only.
+fn entries(req: &Value) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for v in req["entries"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let n = v.as_str().unwrap_or("");
+        if n.is_empty() || n.starts_with('/') || n.starts_with('-') || n.split('/').any(|p| p == "..") || n.contains('\0') || n.len() > 4096 {
+            return Err("Invalid entry name".into());
+        }
+        out.push(n.to_string());
+    }
+    if out.len() > 10_000 {
+        return Err("Too many entries".into());
+    }
+    Ok(out)
+}
+
+/// What is inside an archive: up to 5000 entries with their size.
+fn list_archive(archive: &Path, kind: &str) -> Result<Value, String> {
+    let (prog, args): (&str, Vec<&str>) = match kind {
+        "unzip" => ("unzip", vec!["-Z", "-l"]),
+        "tar" => ("tar", vec!["-tvf"]),
+        "7z" => (sevenz(), vec!["l", "-slt", "-ba"]),
+        _ => return Err("This archive cannot be listed".into()),
+    };
+    let o = std::process::Command::new(prog)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("LC_ALL", "C")
+        .args(&args)
+        .arg(archive)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|x| if x.kind() == std::io::ErrorKind::NotFound { format!("{prog} is not installed on this server") } else { x.to_string() })?;
+    if !o.status.success() {
+        return Err(tool_error(&String::from_utf8_lossy(&o.stderr)));
+    }
+    let text = String::from_utf8_lossy(&o.stdout);
+    let mut items = Vec::new();
+    match kind {
+        "unzip" => {
+            // -rw-r--r--  3.0 unx     1234 tx defN 24-Jan-01 12:00 path/name
+            for l in text.lines() {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                if f.len() >= 10 && (f[0].starts_with('-') || f[0].starts_with('d')) {
+                    let name = f[9..].join(" ");
+                    items.push(json!({ "name": name.trim_end_matches('/'), "dir": name.ends_with('/'), "size": f[3].parse::<u64>().unwrap_or(0) }));
+                }
+            }
+        }
+        "tar" => {
+            // drwxr-xr-x user/group 0 2024-01-01 12:00 path/
+            for l in text.lines() {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                if f.len() >= 6 {
+                    let name = f[5..].join(" ");
+                    let name = name.split(" -> ").next().unwrap_or("").to_string();
+                    items.push(json!({ "name": name.trim_end_matches('/'), "dir": f[0].starts_with('d'), "size": f[2].parse::<u64>().unwrap_or(0) }));
+                }
+            }
+        }
+        _ => {
+            // Blocks of "Path = ...", "Size = ...", "Folder = +"/"Attributes = D..."
+            let (mut name, mut size, mut dir) = (String::new(), 0u64, false);
+            for l in text.lines().chain(std::iter::once("")) {
+                if l.is_empty() {
+                    if !name.is_empty() {
+                        items.push(json!({ "name": name, "dir": dir, "size": size }));
+                    }
+                    name.clear();
+                    size = 0;
+                    dir = false;
+                } else if let Some(v) = l.strip_prefix("Path = ") {
+                    name = v.to_string();
+                } else if let Some(v) = l.strip_prefix("Size = ") {
+                    size = v.parse().unwrap_or(0);
+                } else if l == "Folder = +" || l.starts_with("Attributes = D") {
+                    dir = true;
+                }
+            }
+        }
+    }
+    let more = items.len() > 5000;
+    items.truncate(5000);
+    Ok(json!({ "items": items, "more": more }))
+}
 
 /// "name copy", "name copy 2"... (before the extension for files) that doesn't exist yet in dir.
 fn free_name(dir: &Path, name: &str) -> PathBuf {
@@ -280,10 +372,20 @@ fn run(req: &Value) -> Result<Value, String> {
                 tool(&dir, "zip", &["-r", "-q", "-y"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
             } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
                 tool(&dir, "tar", &["-czf"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+            } else if name.ends_with(".tar.xz") {
+                tool(&dir, "tar", &["-cJf"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+            } else if name.ends_with(".7z") {
+                tool(&dir, sevenz(), &["a", "-y", "-bd", "--"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
             } else {
-                return Err("Name the archive .zip or .tar.gz".into());
+                return Err("Name the archive .zip, .tar.gz, .tar.xz or .7z".into());
             }
             Ok(json!({ "ok": true }))
+        }
+        "archive_list" => {
+            let archive = path("path")?;
+            let lower = archive.to_string_lossy().to_lowercase();
+            let kind = ARCHIVES.iter().find(|(ext, _)| lower.ends_with(ext)).ok_or("This is not an archive")?;
+            list_archive(&archive, kind.1)
         }
         "extract" => {
             // Into a new folder next to the archive, named after it, so nothing is overwritten.
@@ -291,7 +393,7 @@ fn run(req: &Value) -> Result<Value, String> {
             let dir = archive.parent().ok_or("Invalid path")?.to_path_buf();
             let file = archive.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("Invalid path")?;
             let lower = file.to_lowercase();
-            let kind = ARCHIVES.iter().find(|(ext, _)| lower.ends_with(ext)).ok_or("This is not an archive litePanel can extract (.zip, .tar, .tar.gz, .tgz, .tar.bz2, .tar.xz, .gz)")?;
+            let kind = ARCHIVES.iter().find(|(ext, _)| lower.ends_with(ext)).ok_or("This is not an archive litePanel can extract")?;
             let stem = &file[..file.len() - kind.0.len()];
             let stem = if stem.is_empty() { "extracted" } else { stem };
             let dest = if dir.join(stem).exists() { free_name(&dir, stem) } else { dir.join(stem) };
@@ -305,11 +407,23 @@ fn run(req: &Value) -> Result<Value, String> {
                 }
                 return Ok(json!({ "ok": true, "into": dest.file_name().map(|n| n.to_string_lossy().into_owned()) }));
             }
+            // Only some entries, when chosen in the archive browser.
+            let picked = entries(req)?;
+            let picked_paths: Vec<PathBuf> = picked.iter().map(PathBuf::from).collect();
+            let picked_refs: Vec<&Path> = picked_paths.iter().map(|p| p.as_path()).collect();
             std::fs::create_dir(&dest).map_err(e)?;
             let r = if kind.1 == "unzip" {
-                tool(&dir, "unzip", &["-q", "-o"], &[archive.as_path(), Path::new("-d"), dest.as_path()])
+                tool(&dir, "unzip", &["-q", "-o"], &[&[archive.as_path()], picked_refs.as_slice(), &[Path::new("-d"), dest.as_path()]].concat())
+            } else if kind.1 == "7z" {
+                let out = format!("-o{}", dest.display());
+                tool(&dir, sevenz(), &["x", "-y", "-bd", &out, "--"], &[&[archive.as_path()], picked_refs.as_slice()].concat())
             } else {
-                tool(&dir, "tar", &["--no-same-owner", "--no-same-permissions", "-xf"], &[archive.as_path(), Path::new("-C"), dest.as_path()])
+                let mut args: Vec<&Path> = vec![archive.as_path(), Path::new("-C"), dest.as_path()];
+                if !picked_refs.is_empty() {
+                    args.push(Path::new("--"));
+                    args.extend(picked_refs.iter());
+                }
+                tool(&dir, "tar", &["--no-same-owner", "--no-same-permissions", "-xf"], &args)
             };
             if let Err(x) = r {
                 let _ = std::fs::remove_dir_all(&dest);

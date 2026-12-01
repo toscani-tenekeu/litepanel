@@ -232,6 +232,7 @@ pub async fn logout(State(app): State<App>, auth: Auth) -> Result<Response, ApiE
 }
 
 pub async fn me(State(app): State<App>, auth: Auth) -> Res {
+    let file_tools = if auth.user.system_user { super::files::tools_for(&auth).await } else { Vec::new() };
     let conn = app.db.get();
     let package = match auth.user.package_id {
         Some(p) => accounts::package_json(&conn, p)?,
@@ -245,6 +246,7 @@ pub async fn me(State(app): State<App>, auth: Auth) -> Res {
         "hostname": os.trim(),
         "version": VERSION,
         "features_off": accounts::features_off(&conn, auth.user.id),
+        "file_tools": file_tools,
         "brand": super::brand::for_user(&conn, &auth.user),
         "policies": accounts::POLICIES.iter().map(|(k, _)| (k.to_string(), json!(accounts::policy(&conn, k)))).collect::<serde_json::Map<_, _>>(),
     })))

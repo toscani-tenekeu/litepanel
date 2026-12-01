@@ -38,6 +38,7 @@ pub async fn serve() -> Result<(), String> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750)).ok();
     let _ = addons::ensure_root();
     eprintln!("litepanel agent listening on {AGENT_SOCK}");
+    tokio::spawn(moved_to_addons());
 
     loop {
         let (stream, _) = match listener.accept().await {
@@ -95,6 +96,40 @@ pub async fn serve() -> Result<(), String> {
             out.push(b'\n');
             let _ = w.write_all(&out).await;
         });
+    }
+}
+
+/// Features that left the core for addons: a server that already uses addons gets
+/// them installed once after the update, so nothing it had disappears. The admin can
+/// remove them afterwards; they are not put back.
+async fn moved_to_addons() {
+    const STEPS: &[(&str, &[&str])] = &[("0.16-archives", &["archive-zip", "archive-tar"])];
+    let marks = "/var/lib/litepanel-addons/.moved";
+    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    for (step, ids) in STEPS {
+        let mark = format!("{marks}/{step}");
+        if std::path::Path::new(&mark).exists() {
+            continue;
+        }
+        let installed = addons::installed_ids();
+        // A fresh server chooses its addons itself.
+        if !installed.is_empty() {
+            for id in *ids {
+                if installed.iter().any(|i| i == id) {
+                    continue;
+                }
+                let _g = ADDON_LOCK.lock().await;
+                match addons::install_from_registry(id, "official").await {
+                    Ok(_) => eprintln!("installed {id}: it took over a feature of the core"),
+                    Err(e) => {
+                        eprintln!("could not install {id} ({e}); trying again at the next start");
+                        return;
+                    }
+                }
+            }
+        }
+        let _ = std::fs::create_dir_all(marks);
+        let _ = std::fs::write(&mark, b"");
     }
 }
 
@@ -290,6 +325,7 @@ async fn handle(req: Req) -> Resp {
         Req::FsUpload { user, tmp, dir, name, overwrite } => fs_upload(&user, &tmp, &dir, &name, overwrite).await,
         Req::FsDownload { user, path } => fs_download(&user, &path).await,
         Req::AddonResources => addons::resources(),
+        Req::AddonTools => addons::file_tools(),
         Req::AddonResList { addon, res, user, domains } => {
             match if user.is_empty() { Ok(()) } else { managed(&user).await } {
                 Ok(()) => addons::res_list(&addon, &res, &user, &domains).await,

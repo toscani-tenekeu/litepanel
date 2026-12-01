@@ -196,6 +196,9 @@ pub struct Manifest {
     pub actions: Vec<Action>,
     #[serde(default)]
     pub resources: Vec<Resource>,
+    /// File manager tools this addon brings ("files:zip", "files:media"...).
+    #[serde(default)]
+    pub provides: Vec<String>,
     /// [translations.<lang>]: the addon's English text -> translation.
     #[serde(default)]
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
@@ -249,7 +252,16 @@ fn safe_rel(p: &str) -> bool {
 }
 
 /// Checks a manifest against this system and the files in `dir`.
+/// File manager tools an addon can turn on.
+pub const FILE_TOOLS: &[&str] = &["zip", "tar", "7z", "rar", "disk", "media", "code"];
+
 pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
+    for p in &m.provides {
+        match p.strip_prefix("files:") {
+            Some(t) if FILE_TOOLS.contains(&t) => {}
+            _ => return Err(format!("Unknown tool in provides: {p}")),
+        }
+    }
     for (lang, table) in &m.translations {
         let ok_lang = (2..=5).contains(&lang.len()) && lang.bytes().all(|c| c.is_ascii_lowercase() || c == b'-');
         if !ok_lang || table.len() > 2000 || table.iter().any(|(k, v)| k.len() > 2000 || v.len() > 4000) {
@@ -1227,6 +1239,23 @@ pub fn resources() -> Result<Value, String> {
                 "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm,
                 "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields })).collect::<Vec<_>>(),
             }));
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+/// File manager tools of the enabled addons: [{ "addon", "tool" }].
+pub fn file_tools() -> Result<Value, String> {
+    let mut out = Vec::new();
+    for id in installed_ids() {
+        let Ok((m, st)) = load(&id) else { continue };
+        if !st.enabled {
+            continue;
+        }
+        for p in &m.provides {
+            if let Some(t) = p.strip_prefix("files:") {
+                out.push(json!({ "addon": m.id, "tool": t }));
+            }
         }
     }
     Ok(Value::Array(out))

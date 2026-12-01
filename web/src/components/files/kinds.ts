@@ -43,4 +43,16 @@ export function kindOf(name: string): string {
 
 /** Text the built-in editor can open. */
 export const isText = (name: string) => ['code', 'text'].includes(kindOf(name)) || !/\.[a-z0-9]+$/i.test(name)
-export const isArchive = (name: string) => /\.(zip|tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|gz)$/i.test(name)
+/** The file manager tool (from an addon) an archive or disk image needs. */
+export function archiveTool(name: string): string | null {
+  const n = name.toLowerCase()
+  if (n.endsWith('.zip')) return 'zip'
+  if (/\.(tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|gz)$/.test(n)) return 'tar'
+  if (n.endsWith('.7z')) return '7z'
+  if (n.endsWith('.rar')) return 'rar'
+  if (/\.(iso|img)$/.test(n)) return 'disk'
+  return null
+}
+export const isArchive = (name: string) => archiveTool(name) !== null
+/** Shown by the media preview. */
+export const isMedia = (name: string) => ['image', 'video', 'audio'].includes(kindOf(name)) || /\.pdf$/i.test(name)

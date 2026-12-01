@@ -81,22 +81,82 @@ pub async fn compress(State(app): State<App>, auth: Auth, Json(b): Json<Compress
     if b.names.is_empty() || b.names.len() > 500 {
         return Err(bad("Select between 1 and 500 items"));
     }
+    let tool = if b.name.ends_with(".7z") { Some("7z") } else { archive_tool(&b.name) };
+    need_tool(&auth, tool).await?;
     let r = op_long(&u, json!({ "op": "compress", "dir": b.dir, "names": b.names, "name": b.name })).await?;
     auth.audit(&app.db, "file_compress", &format!("{}/{}", b.dir, b.name));
     Ok(r)
 }
 
-pub async fn extract(State(app): State<App>, auth: Auth, Json(b): Json<PathBody>) -> Res {
+#[derive(Deserialize)]
+pub struct ExtractBody {
+    path: String,
+    /// Only these entries (from the archive browser); empty = everything.
+    #[serde(default)]
+    entries: Vec<String>,
+}
+
+pub async fn extract(State(app): State<App>, auth: Auth, Json(b): Json<ExtractBody>) -> Res {
     let u = file_owner(&auth)?;
-    let r = op_long(&u, json!({ "op": "extract", "path": b.path })).await?;
+    need_tool(&auth, archive_tool(&b.path)).await?;
+    let r = op_long(&u, json!({ "op": "extract", "path": b.path, "entries": b.entries })).await?;
     auth.audit(&app.db, "file_extract", &b.path);
     Ok(r)
 }
 
-#[derive(Deserialize)]
-pub struct PathBody {
-    path: String,
+/// What is inside an archive.
+pub async fn archive_list(auth: Auth, Query(q): Query<PathQ>) -> Res {
+    let u = file_owner(&auth)?;
+    need_tool(&auth, archive_tool(&q.path)).await?;
+    op(&u, json!({ "op": "archive_list", "path": q.path })).await
 }
+
+// ---------- file tools from addons ----------
+
+/// File manager tools this account has: from enabled addons its features allow.
+pub async fn tools_for(auth: &Auth) -> Vec<String> {
+    let Ok(v) = proto::quick(Req::AddonTools).await else { return Vec::new() };
+    let mut out: Vec<String> = v
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
+        .iter()
+        .filter(|t| !auth.off.iter().any(|f| Some(f.as_str()) == t["addon"].as_str()))
+        .filter_map(|t| t["tool"].as_str().map(str::to_string))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The tool an archive needs, by its name.
+fn archive_tool(name: &str) -> Option<&'static str> {
+    let n = name.to_lowercase();
+    let ends = |e: &[&str]| e.iter().any(|x| n.ends_with(x));
+    if ends(&[".zip"]) {
+        Some("zip")
+    } else if ends(&[".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".gz"]) {
+        Some("tar")
+    } else if ends(&[".7z"]) {
+        Some("7z")
+    } else if ends(&[".rar"]) {
+        Some("rar")
+    } else if ends(&[".iso", ".img"]) {
+        Some("disk")
+    } else {
+        None
+    }
+}
+
+async fn need_tool(auth: &Auth, tool: Option<&str>) -> Result<(), ApiError> {
+    let Some(t) = tool else { return Err(bad("This is not an archive")) };
+    if tools_for(auth).await.iter().any(|x| x == t) {
+        Ok(())
+    } else {
+        Err(ApiError(StatusCode::FORBIDDEN, format!("This needs an addon your account does not have ({t})")))
+    }
+}
+
 
 #[derive(Deserialize)]
 pub struct SearchQ {
@@ -274,6 +334,115 @@ pub async fn download(auth: Auth, Query(q): Query<PathQ>) -> Result<Response, Ap
     Ok(res)
 }
 
+/// Media types the preview may show, by extension; anything else is plain bytes.
+fn media_type(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "svg" => "image/svg+xml",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "m4a" | "aac" => "audio/mp4",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+/// A file shown in the browser (image, video, audio, PDF), for the media preview.
+/// A copy made as the account is kept a few minutes, so a video can seek (Range)
+/// without copying it again. Served sandboxed: an uploaded HTML or SVG file can
+/// never run inside the panel.
+pub async fn raw(auth: Auth, headers: HeaderMap, Query(q): Query<PathQ>) -> Result<Response, ApiError> {
+    let u = file_owner(&auth)?;
+    if !tools_for(&auth).await.iter().any(|t| t == "media") {
+        return Err(ApiError(StatusCode::FORBIDDEN, "Previews need the Media preview addon".into()));
+    }
+    let dir = format!("{}/raw", tmp_dir());
+    let _ = tokio::fs::create_dir_all(&dir).await;
+    // Old copies go away after 5 minutes.
+    if let Ok(mut rd) = tokio::fs::read_dir(&dir).await {
+        while let Ok(Some(e)) = rd.next_entry().await {
+            if let Ok(m) = e.metadata().await {
+                if m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 300) {
+                    let _ = tokio::fs::remove_file(e.path()).await;
+                }
+            }
+        }
+    }
+    let key = crate::util::sha256_hex(format!("{u}\0{}", q.path).as_bytes());
+    let cached = format!("{dir}/{key}");
+    if tokio::fs::metadata(&cached).await.is_err() {
+        let v = proto::call(&Req::FsDownload { user: u, path: q.path.clone() }, Duration::from_secs(600)).await.map_err(bad)?;
+        let name = v["file"].as_str().unwrap_or("");
+        if name.is_empty() || name.contains('/') {
+            return Err(bad("Preview failed"));
+        }
+        tokio::fs::rename(format!("{}/{name}", tmp_dir()), &cached).await.map_err(|_| bad("Preview failed"))?;
+    }
+    let mut file = tokio::fs::File::open(&cached).await.map_err(|_| bad("Preview failed"))?;
+    let total = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    // "bytes=start-end" (one range); anything else gets the whole file.
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("bytes="))
+        .and_then(|r| {
+            let (a, b) = r.split_once('-')?;
+            let start: u64 = if a.is_empty() { total.saturating_sub(b.parse().ok()?) } else { a.parse().ok()? };
+            let end: u64 = if a.is_empty() || b.is_empty() { total.saturating_sub(1) } else { b.parse::<u64>().ok()?.min(total.saturating_sub(1)) };
+            (start <= end && start < total).then_some((start, end))
+        });
+    let (start, end) = range.unwrap_or((0, total.saturating_sub(1)));
+    let len = if total == 0 { 0 } else { end - start + 1 };
+    if start > 0 {
+        use tokio::io::AsyncSeekExt;
+        file.seek(std::io::SeekFrom::Start(start)).await.map_err(|_| bad("Preview failed"))?;
+    }
+    let stream = futures_util::stream::unfold((file, len), |(mut f, left)| async move {
+        if left == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; (64 * 1024).min(left as usize)];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<Bytes, std::io::Error>(Bytes::from(buf)), (f, left - n as u64)))
+            }
+            Err(e) => Some((Err(e), (f, 0))),
+        }
+    });
+    let mut res = Response::new(Body::from_stream(stream));
+    if range.is_some() {
+        *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+    }
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type(&q.path)));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if range.is_some() {
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")) {
+            h.insert(header::CONTENT_RANGE, v);
+        }
+    }
+    h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'"));
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=60"));
+    Ok(res)
+}
+
 // ---------- addon pages ----------
 
 fn user_domains(app: &App, user_id: i64) -> Result<Vec<String>, ApiError> {
@@ -337,6 +506,16 @@ pub async fn package_features(auth: Auth) -> Res {
         if !id.is_empty() && !out.iter().any(|o| o["id"] == json!(id)) {
             out.push(json!({ "id": id, "name": p["addon_name"], "category": p["category"], "translations": p["translations"] }));
         }
+    }
+    // File manager tools (archives, previews, editor) are features too.
+    let names = proto::quick(Req::AddonList).await.unwrap_or(Value::Null);
+    for t in proto::quick(Req::AddonTools).await.unwrap_or(Value::Null).as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let id = t["addon"].as_str().unwrap_or("").to_string();
+        if id.is_empty() || out.iter().any(|o| o["id"] == json!(id)) {
+            continue;
+        }
+        let a = names.as_array().and_then(|l| l.iter().find(|a| a["id"] == json!(id))).cloned().unwrap_or(Value::Null);
+        out.push(json!({ "id": id, "name": a["name"].as_str().unwrap_or(&id), "category": "Files", "translations": a["translations"] }));
     }
     Ok(Json(Value::Array(out)))
 }

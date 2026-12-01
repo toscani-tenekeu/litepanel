@@ -26,6 +26,7 @@ export const session = reactive<{
   features_off?: string[]
   brand?: any
   policies?: Record<string, boolean>
+  file_tools?: string[]
 }>({ user: null, package: null, impersonator: null, hostname: '', version: '', loaded: false, pages: [] })
 
 export class ApiError extends Error {
