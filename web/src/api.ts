@@ -38,12 +38,67 @@ export class ApiError extends Error {
 /** Requests in flight, for the loading bar and page skeletons. */
 export const net = reactive({ pending: 0 })
 
+// The button that started an action shows a spinner until its requests end, everywhere,
+// without each page wiring it: a click (or form submit) on a button marks it as the
+// origin, and the requests started right after belong to it. A confirm dialog passes
+// its origin on to its "Confirm" button's requests.
+let origin: { el: HTMLButtonElement; at: number } | null = null
+let confirmOrigin: HTMLButtonElement | null = null
+const busyCount = new WeakMap<HTMLButtonElement, number>()
+if (typeof document !== 'undefined') {
+  const mark = (el: HTMLButtonElement | null) => {
+    if (!el || el.closest('[data-no-busy]')) return
+    // The dialog's confirm button: the action is the one asked for by the opener.
+    const target = el.closest('.modal') && confirmOrigin && ask.open ? confirmOrigin : el
+    origin = { el: target, at: performance.now() }
+  }
+  document.addEventListener('click', (e) => mark((e.target as HTMLElement).closest?.('button')), true)
+  document.addEventListener('submit', (e) => mark(((e as SubmitEvent).submitter as HTMLButtonElement) || (e.target as HTMLFormElement).querySelector('button:not([type=button])')), true)
+}
+function claim(): HTMLButtonElement | null {
+  if (!origin || performance.now() - origin.at > 600 || !origin.el.isConnected) return null
+  const el = origin.el
+  const n = busyCount.get(el) || 0
+  busyCount.set(el, n + 1)
+  if (!n) {
+    el.classList.add('is-busy')
+    el.setAttribute('aria-busy', 'true')
+    // Pages that already show their own spinner keep it.
+    if (!el.querySelector('.spin')) {
+      const sp = document.createElement('span')
+      sp.className = 'spin busy-spin'
+      el.prepend(sp)
+    }
+  }
+  return el
+}
+function release(el: HTMLButtonElement | null) {
+  if (!el) return
+  const n = (busyCount.get(el) || 1) - 1
+  busyCount.set(el, n)
+  if (n) return
+  const done = () => {
+    el.classList.remove('is-busy')
+    el.querySelector(':scope > .busy-spin')?.remove()
+    el.removeAttribute('aria-busy')
+  }
+  // The page may keep it disabled while its job runs (a task it polls): keep the
+  // spinner until the button can be used again.
+  queueMicrotask(() => setTimeout(() => {
+    if (!el.disabled || !el.isConnected) return done()
+    const mo = new MutationObserver(() => { if (!el.disabled || !el.isConnected) { mo.disconnect(); done() } })
+    mo.observe(el, { attributes: true, attributeFilter: ['disabled'] })
+  }, 50))
+}
+
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   net.pending++
+  const btn = claim()
   try {
     return await request<T>(method, path, body)
   } finally {
     net.pending--
+    release(btn)
   }
 }
 
@@ -169,6 +224,7 @@ export const ask = reactive<{ open: boolean; title: string; text: string; action
 })
 
 export function confirmAction(title: string, text: string, action = 'Confirm'): Promise<boolean> {
+  confirmOrigin = origin && performance.now() - origin.at < 600 ? origin.el : null
   return new Promise((resolve) => Object.assign(ask, { open: true, title: t(title), text: t(text), action: t(action), resolve }))
 }
 
