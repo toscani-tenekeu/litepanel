@@ -69,6 +69,9 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`).
 <td><img src="docs/screenshots/terminal.png" alt="Terminal"></td>
 <td><img src="docs/screenshots/nodejs.png" alt="Node.js apps"></td>
 </tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/mongodb.png" alt="MongoDB databases"></td>
+</tr>
 </table>
 
 ## Addons
