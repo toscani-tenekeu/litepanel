@@ -142,6 +142,12 @@ pub struct RowAction {
     pub danger: bool,
     #[serde(default)]
     pub fields: Vec<Field>,
+    /// Shown as this icon only (the label becomes its tooltip).
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// The script prints a web address; the panel opens it in a new tab (one-click sign-in).
+    #[serde(default)]
+    pub open: bool,
 }
 
 /// A page an addon adds for hosting accounts: a list, a create form and row actions.
@@ -1273,7 +1279,7 @@ pub fn resources() -> Result<Value, String> {
                 "addon": m.id, "addon_name": m.name, "category": m.category, "translations": m.translations, "id": r.id, "scope": r.scope, "label": r.label, "description": r.description,
                 "icon": r.icon, "logo": r.logo, "columns": r.columns, "fields": r.fields, "create_label": r.create_label, "create_confirm": r.create_confirm,
                 "can_create": r.create.is_some(), "can_delete": r.delete.is_some(), "delete_confirm": r.delete_confirm, "open": r.open,
-                "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields })).collect::<Vec<_>>(),
+                "row_actions": r.row_actions.iter().map(|a| json!({ "id": a.id, "label": a.label, "confirm": a.confirm, "danger": a.danger, "fields": a.fields, "icon": a.icon, "open": a.open })).collect::<Vec<_>>(),
             }));
         }
     }
