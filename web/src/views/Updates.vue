@@ -2,9 +2,11 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
-import { get, post, attempt, confirmAction, ago, toast } from '../api'
+import { get, post, attempt, confirmAction, ago, toast, session } from '../api'
 
 const data = ref<any>(null)
+// System updates come with their addon; litePanel's own update is always here.
+const sysOk = computed(() => !!session.file_tools?.includes('panel:updates'))
 const task = ref<any>(null)
 const picked = ref<Set<string>>(new Set())
 const review = ref(false)
@@ -53,6 +55,7 @@ const pickedRisky = computed(() => risky.value.filter((p: any) => picked.value.h
 const running = computed(() => task.value?.status === 'running')
 
 async function load() {
+  if (!sysOk.value) return
   data.value = await get('/updates')
   // Safe updates are selected; risky ones wait for the admin.
   picked.value = new Set(safe.value.map((p: any) => p.name))
@@ -110,7 +113,7 @@ async function reboot() {
 <template>
   <div class="page-head">
     <div><h1>{{ $t('Updates') }}</h1><p>{{ $t('System package updates. Safe updates are selected for you; risky ones wait for your decision.') }}</p></div>
-    <div class="row">
+    <div v-if="sysOk" class="row">
       <button class="btn" :disabled="running" @click="start('/updates/check')"><Icon name="refresh" />{{ $t('Check now') }}</button>
       <button class="btn primary" :disabled="running || !picked.size" @click="install"><Icon name="download" />{{ $t('Install selected ({0})', [picked.size]) }}</button>
     </div>
@@ -146,7 +149,8 @@ async function reboot() {
       </div>
     </div>
 
-    <div v-if="!data" class="card empty">{{ $t('Press Check now to look for updates.') }}</div>
+    <div v-if="!sysOk" class="card empty">{{ $t('System package updates need the System updates addon.') }} <router-link to="/addons">{{ $t('Open the catalog') }}</router-link></div>
+    <div v-else-if="!data" class="card empty">{{ $t('Press Check now to look for updates.') }}</div>
     <div v-else-if="!data.packages.length" class="card empty">{{ $t('Everything is up to date. Checked {0}.', [ago(data.checked_at)]) }}</div>
     <template v-else>
       <div v-if="risky.length" class="card flush">

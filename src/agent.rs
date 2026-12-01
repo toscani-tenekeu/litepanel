@@ -103,17 +103,22 @@ pub async fn serve() -> Result<(), String> {
 /// them installed once after the update, so nothing it had disappears. The admin can
 /// remove them afterwards; they are not put back.
 async fn moved_to_addons() {
-    const STEPS: &[(&str, &[&str])] = &[("0.16-archives", &["archive-zip", "archive-tar"])];
+    // (step, addons, every server?) A step for every server also covers servers without
+    // addons: these features were in every litePanel before.
+    const STEPS: &[(&str, &[&str], bool)] = &[
+        ("0.16-archives", &["archive-zip", "archive-tar"], false),
+        ("0.18-core", &["terminal", "firewall", "system-updates", "services"], true),
+    ];
     let marks = "/var/lib/litepanel-addons/.moved";
     tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-    for (step, ids) in STEPS {
+    for (step, ids, every) in STEPS {
         let mark = format!("{marks}/{step}");
         if std::path::Path::new(&mark).exists() {
             continue;
         }
         let installed = addons::installed_ids();
-        // A fresh server chooses its addons itself.
-        if !installed.is_empty() {
+        // A fresh server chooses its addons itself (unless the feature was always there).
+        if *every || !installed.is_empty() {
             for id in *ids {
                 if installed.iter().any(|i| i == id) {
                     continue;

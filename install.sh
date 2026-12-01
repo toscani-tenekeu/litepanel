@@ -46,10 +46,9 @@ esac
 
 say "Installing litePanel on $PRETTY_NAME"
 
-# Only the basics: nftables for the firewall, curl and tar for addons. Archive
-# tools (zip, 7z...) come with the archive addons.
+# Only the basics: curl and tar for addons. Everything else (the firewall's
+# nftables, archive tools...) comes with the addon that needs it.
 need=""
-command -v nft >/dev/null 2>&1 || need="$need nftables"
 command -v tar >/dev/null 2>&1 || need="$need tar"
 command -v curl >/dev/null 2>&1 || need="$need curl"
 if [ -n "$need" ]; then
@@ -141,21 +140,7 @@ ReadWritePaths=/var/lib/litepanel /run/litepanel
 WantedBy=multi-user.target
 EOF
 
-cat > /etc/systemd/system/litepanel-firewall.service <<'EOF'
-[Unit]
-Description=litePanel firewall rules
-Before=network-pre.target
-Wants=network-pre.target
-ConditionPathExists=/etc/litepanel/firewall.nft
-
-[Service]
-Type=oneshot
-ExecStart=/usr/sbin/nft -f /etc/litepanel/firewall.nft
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-EOF
+# The firewall's boot unit comes with the Firewall addon.
 
 # Disk quotas, so package disk limits are enforced. Turned on in the background
 # (it may install the kernel's quota module) and checked again at every boot.
