@@ -25,7 +25,7 @@ On a fresh server, as root:
 curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/install.sh | bash
 ```
 
-It takes a few seconds and prints the panel address and the `admin` password. Then:
+It takes a few seconds and prints the panel address and the `admin` password. You can also install the `.deb` or `.rpm` from the [latest release](https://github.com/toscani-tenekeu/litepanel/releases/latest) with `apt install ./litepanel_*.deb` or `dnf install ./litepanel-*.rpm`. Then:
 
 1. **Sign in** at `http://<server-ip>:8899/`.
 2. **Name the server.** Point a name like `panel.example.com` to the server, set it as the hostname in **Settings** and turn on HTTPS there.

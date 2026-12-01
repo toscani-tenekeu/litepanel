@@ -244,6 +244,7 @@ pub async fn me(State(app): State<App>, auth: Auth) -> Res {
         "impersonator": auth.impersonator.as_ref().map(|u| json!({ "id": u.id, "username": u.username, "role": u.role })),
         "hostname": os.trim(),
         "version": VERSION,
+        "features_off": accounts::features_off(&conn, auth.user.id),
     })))
 }
 

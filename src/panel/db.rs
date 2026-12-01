@@ -128,6 +128,8 @@ const MIGRATIONS: &[&str] = &[
         expires_at INTEGER NOT NULL
     );
     ",
+    // 3: features a package turns off (addon ids and "terminal"), comma separated.
+    "ALTER TABLE packages ADD COLUMN off TEXT NOT NULL DEFAULT ''",
 ];
 
 fn migrate(conn: &Connection) -> Result<(), String> {

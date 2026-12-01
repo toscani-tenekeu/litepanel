@@ -766,4 +766,9 @@ export default {
   'Move here': 'Déplacer ici',
   'Use anyway': 'Utiliser quand même',
   'Pull': 'Récupérer',
+  'Features': 'Fonctionnalités',
+  'Web terminal': 'Terminal web',
+  'Not in your own package': "Absent de votre propre forfait",
+  'Accounts on this package see only what is ticked. VPS and Docker use real server resources, so give them only to packages meant for it.': "Les comptes de ce forfait ne voient que ce qui est coché. Les VPS et Docker utilisent de vraies ressources du serveur : ne les donnez qu'aux forfaits prévus pour cela.",
+  'Your package does not include this': "Votre forfait n'inclut pas cela",
 } as Record<string, string>

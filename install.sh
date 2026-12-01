@@ -169,7 +169,8 @@ cat > /usr/local/lib/litepanel/quota-setup.sh <<'QUOTA'
 set -u
 log() { echo "litepanel-quota: $*"; }
 pm() {
-  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >/dev/null 2>&1
+  # Waits for apt's lock (another install, or the litePanel package itself finishing).
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq "$@" >/dev/null 2>&1
   else dnf install -y -q "$@" >/dev/null 2>&1; fi
 }
 mnt=$(findmnt -no TARGET --target /home)

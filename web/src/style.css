@@ -539,3 +539,5 @@ td.actions > * + *, .row-actions > * + * { margin-left: 0.5rem; }
 .domain-menu { right: auto; left: 0; max-height: 60vh; overflow-y: auto; transform-origin: top left; }
 .domain-menu a.on { background: var(--layer-hover); font-weight: 600; }
 @media (max-width: 671px) { .domain-btn { max-width: 10rem; } }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.625rem 1rem; padding: 0.25rem 0; }
+.check input:disabled + * , .check:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }

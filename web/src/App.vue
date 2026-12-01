@@ -91,7 +91,7 @@ const nav = computed(() => {
     const groups: [string, { to: string; label: string; icon: string }[]][] = [
       ['Websites', [
         { to: '/domains', label: 'Domains', icon: 'globe' },
-        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }, { to: '/terminal', label: 'Terminal', icon: 'terminal' }] : []),
+        ...(session.user?.system_user ? [{ to: '/files', label: 'Files', icon: 'folder' }, ...(session.features_off?.includes('terminal') ? [] : [{ to: '/terminal', label: 'Terminal', icon: 'terminal' }])] : []),
         ...of('Web'),
       ]],
       ['Email', of('Mail')],

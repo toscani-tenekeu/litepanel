@@ -21,6 +21,7 @@ export const session = reactive<{
   version: string
   loaded: boolean
   pages: any[]
+  features_off?: string[]
 }>({ user: null, package: null, impersonator: null, hostname: '', version: '', loaded: false, pages: [] })
 
 export class ApiError extends Error {
