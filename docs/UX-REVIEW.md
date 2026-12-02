@@ -21,33 +21,33 @@ Each item lists: **where** (role, page) · **change** · **why** · **owner** (c
 
 ## A. Quick wins (S)
 
-### A1. Tasks page is unreachable for hosting accounts and resellers. **Issue**
+### A1. Tasks page is unreachable for hosting accounts and resellers. **Issue [litepanel#114](https://github.com/toscani-tenekeu/litepanel/issues/114)**
 - **Where:** user and reseller, sidebar "Tasks", home tile "Tasks", search action "Running tasks", "All tasks" link in the running-tasks panel.
 - **Problem:** `web/src/main.ts` gives `/tasks` the route meta `roles: ['admin']`, while `nav.ts` shows the link to every role, and since 0.19.0 the API serves tasks to everyone. Clicking it sends users and resellers back to the dashboard. Confirmed live for `alice` and `resel`.
 - **Change:** drop the `roles` meta on `/tasks`, or set it to all roles.
 - **Why:** users start backups, app installs and certificates and cannot see why one failed.
 - **Owner:** core · **Effort:** S
 
-### A2. Tools on a domain page lose the domain. **Issue**
+### A2. Tools on a domain page lose the domain. **Issue [litepanel#115](https://github.com/toscani-tenekeu/litepanel/issues/115)**
 - **Where:** user, `/domains/:name`, the tool tiles and the "Edit records", "New email account", "Install an app" and "Deploy from Git" buttons.
 - **Problem:** they open the account-wide addon page (`/p/dns/dns`, `/p/mail/mailboxes`…). DNS records show every zone mixed together, and the create form starts on the first domain in the list, not the one you came from. Addon tables have no search, sort or filter, which hurts most on DNS (dozens of records, 400-character DKIM values).
 - **Change:** link with `?domain=<name>`. In `AddonPage.vue`, when `domain` is set, show only rows whose `domain` field (or any column that ends in `.<name>` or `@<name>`) matches, show a "Showing <name> · Show all" chip, and prefill every `type = "domain"` field. Add a search box and click-to-sort on columns for every addon table.
 - **Why:** the domain page is the main way in, as in DirectAdmin. Without the context, people add mail and records to the wrong domain.
 - **Owner:** core · **Effort:** S–M
 
-### A3. Admin and reseller hit a dead end on a domain page. **Issue**
+### A3. Admin and reseller hit a dead end on a domain page. **Issue [litepanel#116](https://github.com/toscani-tenekeu/litepanel/issues/116)**
 - **Where:** admin and reseller, `/domains/:name` ("This domain belongs to alice. Use 'Log in as' on the account…"), and `AccountDetail` where domain rows are not links.
 - **Change:** on the note, add buttons "Open account alice" and "Log in as alice and open this domain" (log in as, then `router.push('/domains/<name>')`). Make domain rows in `AccountDetail` link to the domain page, and add "Add domain" there with the account preselected.
 - **Why:** support work starts from a domain name ("my site is down"). Today it takes four clicks and a search.
 - **Owner:** core · **Effort:** S
 
-### A4. Sidebar and home put Backups and SSH under "More", and Backups shows twice. **Issue**
+### A4. Sidebar and home put Backups and SSH under "More", and Backups shows twice. **Issue [litepanel#117](https://github.com/toscani-tenekeu/litepanel/issues/117)**
 - **Where:** user home and sidebar. The `backups` addon has category `Backups` and `ssh` has `Server`, and neither is in the `known` list in `nav.ts`, so "Backups", "Backup schedule", "SSH" and "SSH keys" land in "More". The old `backup` addon (category Files) adds a second "Backups" tile under "Files and backups", and its page takes more than 2 s to load.
 - **Change:** in `nav.ts`, map `Backups` to "Files and backups" and `Server` (account pages) to a new "Access" group, or to "Files and backups" next to SFTP and FTP. In the registry, mark `backup` as replaced by `backups`: hide it from the catalog and show "Replaced by Backups" on servers that still have it.
 - **Why:** backups and SSH are among the first things people look for. "More" hides them.
 - **Owner:** core (nav) + addons (`backup` deprecation) · **Effort:** S
 
-### A5. The bandwidth limit is sold but never measured or enforced. **Issue**
+### A5. The bandwidth limit is sold but never measured or enforced. **Issue [litepanel#119](https://github.com/toscani-tenekeu/litepanel/issues/119)**
 - **Where:** admin and reseller, Packages ("Bandwidth per month (MB)"), reseller home ("Bandwidth given out"), AccountDetail.
 - **Problem:** `bandwidth_mb` is stored and checked against reseller ceilings, but nothing in the core or the addons counts traffic or acts on it. Admins believe they cap traffic.
 - **Change:** short term, hide the field (or add "Not enforced yet" under it) until it is measured. Long term see C3.
@@ -112,43 +112,43 @@ Each item lists: **where** (role, page) · **change** · **why** · **owner** (c
 
 ## B. Medium (M)
 
-### B1. Add a "Needs attention" panel on the admin home. **Issue**
+### B1. Add a "Needs attention" panel on the admin home. **Issue [litepanel#120](https://github.com/toscani-tenekeu/litepanel/issues/120)**
 - **Where:** admin, Dashboard. Today it shows live stats only. On host77 at the time of the walk there were 2 failed services, a failed `domain.removed` hook task, 14 pending system updates and addon updates, and none of it was visible on the home page.
 - **Change:** a rail section listing, as dot + text + link: failed services, failed tasks in the last 24 h, system updates (security first), panel or addon updates, certificates that failed or expire within 14 days, disk over the Alerts threshold, and accounts over 90 % of their disk. Hide the section when nothing needs attention ("All good"). For resellers, a version scoped to their accounts.
 - **Why:** HestiaCP, Plesk and cPanel all open on this. It turns the home page into a daily check.
 - **Owner:** core (it reads data the core already has, and addons can add rows through a small status hook later) · **Effort:** M
 
-### B2. Add a domain connection check: "Is this domain pointing here?" **Issue**
+### B2. Add a domain connection check: "Is this domain pointing here?" **Issue [litepanel#121](https://github.com/toscani-tenekeu/litepanel/issues/121)**
 - **Where:** user, `/domains/:name` and the Domains list. A new domain shows "Not secure yet" with no reason.
 - **Change:** on the domain page, show a "Connection" card. It checks the domain's A/AAAA records (www too) and NS records from a public resolver, compares them with the server IP and the account's name servers, and shows dots: "Points here", "Name servers are ours / are elsewhere", "HTTPS: waiting for DNS / issued / failed (reason)". Show exactly what to set at the registrar (two NS records, or one A record) with copy buttons, and add "Check again". After "Add domain", show this card at once.
 - **Why:** "added a domain, it doesn't work" is the most common hosting support ticket. Plesk and CyberPanel show something like this.
 - **Owner:** core (DNS lookup in the panel, with no new dependency: a small UDP query, or `getent` through the agent) + `ssl` (reason for the last failure) · **Effort:** M
 
-### B3. Show real usage per account to admins and resellers. **Issue**
+### B3. Show real usage per account to admins and resellers. **Issue [litepanel#122](https://github.com/toscani-tenekeu/litepanel/issues/122)**
 - **Where:** admin and reseller, Accounts (no usage column), AccountDetail (package limits only), reseller home ("Disk given out", not used).
 - **Change:** add Disk used / limit (meter), Files, Domains, and a dot when an account is over 90 %, as sortable columns. Fill them in one bulk agent call (the quota data `litepanel quotas` already reads). AccountDetail shows used against limit for each line. Reseller home shows "Disk used" next to "Disk given out".
 - **Why:** resellers sell space. Without usage they cannot see who to upsell or who is about to break.
 - **Owner:** core · **Effort:** M
 
-### B4. Per-package limits for mailboxes, databases, FTP accounts and cron jobs. **Issue**
+### B4. Per-package limits for mailboxes, databases, FTP accounts and cron jobs. **Issue [litepanel-addons#61](https://github.com/toscani-tenekeu/litepanel-addons/issues/61)**
 - **Where:** admin and reseller, Packages. Today "Mailboxes per account", "Databases per account", "FTP accounts per account", "Jobs per account" and "Containers per account" are global addon settings. Only `vps` declares `[[limits]]`.
 - **Change:** declare `[[limits]]` in `mail` (mailboxes, forwarders), `mariadb`, `postgresql` and `mongodb` (databases), `ftp` (FTP accounts) and `cron` (jobs). Scripts read the account's package limit (core already passes `limits`), with the global setting as the fallback default. The user home shows these as meters.
 - **Why:** every comparable panel sells packages on these numbers. Hosts cannot make a "Starter: 5 mailboxes, 2 databases" plan today.
 - **Owner:** addons `mail`, `mariadb`, `postgresql`, `mongodb`, `ftp`, `cron` · **Effort:** M
 
-### B5. Mail client setup and autoconfig. **Issue**
+### B5. Mail client setup and autoconfig. **Issue [litepanel-addons#62](https://github.com/toscani-tenekeu/litepanel-addons/issues/62)**
 - **Where:** user, Email accounts. The only help is one line in the page description.
 - **Change:** add a "Connect a device" row action that shows the IMAP, POP3 and SMTP host, ports, security and username for that mailbox, with copy buttons, plus a downloadable Apple `.mobileconfig`. Serve Thunderbird autoconfig (`autoconfig.<domain>/mail/config-v1.1.xml`) and Outlook autodiscover from nginx. The DNS addon adds `autoconfig`/`autodiscover` records and an SRV record per mail domain.
 - **Why:** with autoconfig, Thunderbird, Outlook and iOS configure themselves from the address and password. Without it, users have to set up their mail client by hand.
 - **Owner:** addon `mail` (+ `dns` records, `nginx` location) · **Effort:** M
 
-### B6. Website logs for accounts. **Issue**
+### B6. Website logs for accounts. **Issue [litepanel-addons#63](https://github.com/toscani-tenekeu/litepanel-addons/issues/63)**
 - **Where:** user, domain page and Websites group. nginx writes `/var/log/nginx/litepanel/<domain>.{access,error}.log`, but accounts cannot read them. PHP errors are not shown either.
 - **Change:** add a "Logs" page in the nginx addon: pick a domain and Access or Error, see the last 200 lines (newest first, with a filter box), download the file. Add the PHP-FPM error log of the account's pool. Add a "Logs" tile on the domain page.
 - **Why:** "500 error" can't be debugged without the error log. cPanel ("Errors", "Raw Access") and DirectAdmin ("Site Summary / Logs") both offer this.
 - **Owner:** addon `nginx` (+ `php` for the pool log) · **Effort:** M
 
-### B7. PHP settings per website. **Issue**
+### B7. PHP settings per website. **Issue [litepanel-addons#64](https://github.com/toscani-tenekeu/litepanel-addons/issues/64)**
 - **Where:** user, PHP version page. Only the version can be changed. Memory and upload size are global admin settings.
 - **Change:** add a "PHP settings" row action per website with a short list of safe keys (`memory_limit`, `upload_max_filesize`, `post_max_size`, `max_execution_time`, `max_input_vars`, `display_errors`, `date.timezone`), capped by admin maximums, written as `php_admin_value` in that site's pool (or a per-site pool include).
 - **Why:** WordPress and Nextcloud installs routinely need a bigger upload or memory limit. It is cPanel's "MultiPHP INI Editor" and DirectAdmin's "PHP settings".
