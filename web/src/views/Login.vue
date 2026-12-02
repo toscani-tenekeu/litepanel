@@ -46,7 +46,6 @@ async function submit() {
         <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="customName"><Logo />{{ brand.name }}</template><Logo v-else variant="full" :size="32" /></div>
         <div>
           <h2>{{ $t('Sign in') }}</h2>
-          <p class="muted m0">{{ $t('Use your account.') }}</p>
         </div>
         <template v-if="!needCode">
           <label class="field"><span>{{ $t('Username') }}</span><input v-model="username" autocomplete="username" autofocus required /></label>
