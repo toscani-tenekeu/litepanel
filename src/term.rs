@@ -34,6 +34,27 @@ fn passwd(name: &str) -> Option<(u32, u32, String)> {
     Some(unsafe { ((*p).pw_uid, (*p).pw_gid, home) })
 }
 
+/// The PATH an addon wrote for this account in /etc/litepanel/path/<user> (one line), or None.
+/// Trusted only when the file is a regular root-owned file that neither the account nor anyone else can write.
+fn account_path(user: &str) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = std::path::Path::new("/etc/litepanel/path");
+    let file = dir.join(user);
+    for p in [dir, file.as_path()] {
+        let m = std::fs::symlink_metadata(p).ok()?;
+        if m.uid() != 0 || m.mode() & 0o022 != 0 {
+            return None;
+        }
+        if p == file.as_path() && !m.is_file() {
+            return None;
+        }
+    }
+    let text = std::fs::read_to_string(&file).ok()?;
+    let line = text.lines().next()?.trim();
+    let ok = !line.is_empty() && line.len() < 2000 && line.split(':').all(|d| d.starts_with('/') && !d.contains("..") && d.bytes().all(|c| c.is_ascii_alphanumeric() || b"/._-+".contains(&c)));
+    ok.then(|| line.to_string())
+}
+
 async fn shell(kind: &str, user: &str, vps: &str) -> Result<Shell, String> {
     let term = ("TERM".to_string(), "xterm-256color".to_string());
     let lang = ("LANG".to_string(), "C.UTF-8".to_string());
@@ -50,10 +71,20 @@ async fn shell(kind: &str, user: &str, vps: &str) -> Result<Shell, String> {
             if uid == 0 {
                 return Err("Refusing to act as root".into());
             }
+            let mut path = "/usr/local/bin:/usr/bin:/bin".to_string();
+            let mut env = vec![term, lang, ("HOME".into(), home.clone()), ("USER".into(), user.into()), ("LOGNAME".into(), user.into()), ("SHELL".into(), "/bin/bash".into())];
+            if let Some(extra) = account_path(user) {
+                // Some distros' /etc/profile resets PATH: put the account's folders back before the first prompt.
+                let first = extra.split(':').next().unwrap_or("").to_string();
+                env.push(("LP_PATH_PREFIX".into(), extra.clone()));
+                env.push(("PROMPT_COMMAND".into(), format!("case \":$PATH:\" in *\":{first}:\"*) ;; *) PATH=\"$LP_PATH_PREFIX:$PATH\" ;; esac; unset PROMPT_COMMAND")));
+                path = format!("{extra}:{path}");
+            }
+            env.push(("PATH".into(), path));
             Ok(Shell {
                 prog: "setpriv".into(),
                 args: vec!["--reuid".into(), uid.to_string(), "--regid".into(), gid.to_string(), "--init-groups".into(), "--".into(), "/bin/bash".into(), "-l".into()],
-                env: vec![term, lang, ("HOME".into(), home.clone()), ("USER".into(), user.into()), ("LOGNAME".into(), user.into()), ("SHELL".into(), "/bin/bash".into()), ("PATH".into(), "/usr/local/bin:/usr/bin:/bin".into())],
+                env,
                 cwd: home,
             })
         }

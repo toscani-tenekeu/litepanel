@@ -78,6 +78,10 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`), `L
 
 Install, update and remove addons from **Addons** in the panel. They come from a signed catalog ([litepanel-addons](https://github.com/toscani-tenekeu/litepanel-addons)), so the server only runs what you use. To write your own, see [the addon guide](https://github.com/toscani-tenekeu/litepanel-addons#writing-an-addon).
 
+### Account PATH for the Terminal
+
+The web Terminal of a hosting account starts with `PATH=/usr/local/bin:/usr/bin:/bin`. If `/etc/litepanel/path/<username>` exists, its single line (colon-separated absolute folders) is put in front. The agent only trusts it when the folder and the file are owned by root and not writable by group or others. Addons that give accounts tools (PHP, Node.js, Python, Ruby...) write the account's PATH there; the Account tools addon does it for all of them.
+
 ## How it works
 
 ```
