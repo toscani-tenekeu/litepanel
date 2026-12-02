@@ -244,6 +244,32 @@ Small helpers that replace inline styles; they win over component rules.
 
 Leave an inline `style` only for a value that comes from data (a meter width, a menu position) or a one-off width.
 
+## Logo
+
+The mark is a brand-blue rounded tile (a panel) holding a white rail and two server bays, with one round light under them: "light" plus "panel/server". The wordmark sets "lite" in a light stroke and "Panel" in a bold one. All shapes are hand-drawn paths; no font is needed. Sources are in `docs/brand/`.
+
+| File | Use |
+|---|---|
+| `logo-light.svg` | mark + wordmark on a light background (blue mark, `#161616` text) |
+| `logo-dark.svg` | mark + wordmark on a dark background (blue mark, white text) |
+| `mark.svg` | the mark alone: favicon, small spaces (white glyph on blue tile) |
+| `mark-white.svg` | white tile, glyph cut out: for the brand-blue panel (sign-in, setup) |
+
+In the app use `components/Logo.vue` (`variant="full" | "mark"`, `size` = height in px, `tone="white"` on blue). It follows the theme through `--brand`, `--on-brand` and `--text`. The favicon and the 32px and 180px PNGs are in `web/public`. A custom brand logo or name replaces the logo (nothing else changes).
+
+- Clear space: keep at least a quarter of the mark's height free on every side (8px around a 32px mark).
+- Minimum size: the full logo 20px high (about 94px wide), the mark 16px.
+- Colours: tile `#0f62fe` (`--brand`), glyph white, text `#161616` on light and `#ffffff` on dark. White tile on the brand-blue panel.
+
+Do
+- Use the full logo where there is room, the mark alone in a rail or a tab.
+- Keep the mark and the wordmark at the proportions in the files.
+
+Don't
+- Don't add a gradient, shadow or glow, outline, or rotate or stretch it.
+- Don't recolour it outside the combinations above, or put the blue mark on a photo or a busy background.
+- Don't retype the name in another font next to the mark.
+
 ## Do and don't
 
 Do

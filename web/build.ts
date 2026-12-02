@@ -67,12 +67,12 @@ const fonts =
   face('IBM Plex Sans', '500 700', 'IBMPlexSans-SemiBold-Latin1.woff2') +
   face('IBM Plex Mono', '400', 'IBMPlexMono-Regular-Latin1.woff2')
 
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0f62fe"/><path d="M8 4.5h6v17h11v6H8z" fill="#fff"/></svg>`
-writeFileSync(join(out, 'favicon.svg'), icon)
+// Icons (web/public): the SVG favicon, a 32px PNG and the 180px apple-touch-icon.
+for (const f of readdirSync('public')) writeFileSync(join(out, f), readFileSync(join('public', f)))
 writeFileSync(
   join(out, 'index.html'),
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<title>litePanel</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">` +
+    `<title>litePanel</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">` +
     `<link rel="preload" href="${fontFiles['IBMPlexSans-Regular-Latin1.woff2']}" as="font" type="font/woff2" crossorigin><style>${fonts}</style>` +
     css.map((c) => `<link rel="stylesheet" href="/${c}">`).join('') +
     `<link rel="modulepreload" href="/${entry}"></head><body><script>try{var t=localStorage.getItem('lp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script><div id="app"></div><script type="module" src="/${entry}"></script></body></html>`,
