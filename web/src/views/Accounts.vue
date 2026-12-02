@@ -33,7 +33,7 @@ const closeMenu = (e: Event) => { if (!(e.target as HTMLElement).closest('.menu-
 onMounted(async () => { document.addEventListener('click', closeMenu); await load(); if (qroute.query.new) open() })
 onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 
-const sort = ref<'username' | 'created_at' | 'domains'>('username')
+const sort = ref<'username' | 'created_at' | 'domains' | 'disk'>('username')
 const asc = ref(true)
 function sortBy(k: typeof sort.value) {
   if (sort.value === k) asc.value = !asc.value
@@ -43,8 +43,12 @@ const rows = computed(() => {
   const n = q.value.toLowerCase()
   const f = list.value.filter((a) => (tab.value === 'all' || a.role === tab.value) && (!n || a.username.includes(n) || (a.email || '').toLowerCase().includes(n)))
   const d = asc.value ? 1 : -1
-  return f.sort((x, y) => d * (sort.value === 'username' ? x.username.localeCompare(y.username) : (x[sort.value] || 0) - (y[sort.value] || 0)))
+  return f.sort((x, y) => d * (sort.value === 'username' ? x.username.localeCompare(y.username) : sort.value === 'disk' ? (x.usage?.disk_mb || 0) - (y.usage?.disk_mb || 0) : (x[sort.value] || 0) - (y[sort.value] || 0)))
 })
+// Disk used against the account's package, from the values the panel caches (about 5 minutes old).
+const used = (n: number) => (n ? mb(n) : '0 MB')
+const diskLimit = (a: any) => packages.value.find((p) => p.id === a.package_id)?.disk_mb || 0
+const diskPct = (a: any) => (diskLimit(a) && a.usage?.disk_mb != null ? (a.usage.disk_mb / diskLimit(a)) * 100 : 0)
 // A reseller's own package, and what it has given out to its accounts.
 const own = computed(() => session.package)
 const given = (f: string) => list.value.reduce((n, a) => n + (packages.value.find((p) => p.id === a.package_id)?.[f] || 0), 0)
@@ -148,6 +152,7 @@ async function remove(a: any) {
         <button class="acc-sort" :class="{ on: sort === 'username' }" @click="sortBy('username')">{{ $t('Account') }}<Icon v-if="sort === 'username'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
         <span v-if="isAdmin">{{ $t('Role') }}</span>
         <span>{{ $t('Package') }}</span>
+        <button class="acc-sort" :class="{ on: sort === 'disk' }" @click="sortBy('disk')">{{ $t('Disk') }}<Icon v-if="sort === 'disk'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
         <button class="acc-sort" :class="{ on: sort === 'domains' }" @click="sortBy('domains')">{{ $t('Domains') }}<Icon v-if="sort === 'domains'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
         <span>{{ $t('Status') }}</span>
         <button class="acc-sort" :class="{ on: sort === 'created_at' }" @click="sortBy('created_at')">{{ $t('Created') }}<Icon v-if="sort === 'created_at'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
@@ -160,6 +165,13 @@ async function remove(a: any) {
         </div>
         <span v-if="isAdmin" class="acc-role">{{ $t(a.role) }}</span>
         <div class="acc-pkg" :data-l="$t('Package')"><span>{{ a.package || '-' }}</span><div v-if="isAdmin && a.parent" class="muted small">{{ $t('via {0}', [a.parent]) }}</div></div>
+        <div class="acc-disk" :data-l="$t('Disk')">
+          <template v-if="a.usage && a.usage.disk_mb != null">
+            <Meter :used="a.usage.disk_mb" :total="diskLimit(a)" />
+            <div class="small" :class="{ 'acc-over': diskPct(a) >= 100 }">{{ used(a.usage.disk_mb) }} / {{ diskLimit(a) ? mb(diskLimit(a)) : $t('Unlimited') }}</div>
+          </template>
+          <span v-else class="muted">-</span>
+        </div>
         <div class="acc-dom" :data-l="$t('Domains')"><span>{{ a.domains }}</span><div v-if="a.role === 'reseller'" class="muted small">{{ $t('{0} accounts', [a.users || 0]) }}</div></div>
         <span class="badge" :class="a.status === 'active' ? 'ok' : 'warn'">{{ $t(a.status) }}</span>
         <span class="muted small acc-date" :data-l="$t('Created')" :title="date(a.created_at)">{{ when(a.created_at) }}</span>

@@ -168,6 +168,24 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE tasks ADD COLUMN user_id INTEGER; ALTER TABLE tasks ADD COLUMN unit TEXT",
     // 7: limits that addons declare ({"vps": 2}); 0 or missing means unlimited.
     "ALTER TABLE packages ADD COLUMN limits TEXT NOT NULL DEFAULT '{}'",
+    // 8: usage. Traffic per account and month (bytes sent, from the sites' access logs), where
+    // the log reading stopped per site, and the last disk use read from the quotas.
+    "
+    CREATE TABLE traffic (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        month TEXT NOT NULL,
+        bytes INTEGER NOT NULL DEFAULT 0,
+        notified INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, month)
+    );
+    CREATE TABLE traffic_pos (domain TEXT PRIMARY KEY, inode INTEGER NOT NULL, offset INTEGER NOT NULL);
+    CREATE TABLE disk_usage (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        disk_mb INTEGER NOT NULL,
+        inodes INTEGER NOT NULL,
+        at INTEGER NOT NULL
+    )
+    ",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once

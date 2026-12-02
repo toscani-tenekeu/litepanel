@@ -68,6 +68,11 @@ pub enum Req {
     AddonResources,
     /// Disk space and files an account uses (from its quota).
     UserUsage { name: String },
+    /// Disk use of several accounts at once (for the cached usage the panel shows to managers).
+    UsageAll { names: Vec<String> },
+    /// Reads the sites' nginx access logs from where the panel stopped last time and adds up
+    /// the bytes sent. `pos`: [domain, inode, offset] per site.
+    TrafficScan { pos: Vec<(String, u64, u64)> },
     /// File manager tools of the enabled addons.
     AddonTools,
     /// `limits`: the account's package limits for addon resources ({"vps": 2}).

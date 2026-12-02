@@ -215,6 +215,9 @@ pub async fn overview(State(app): State<App>, auth: Auth) -> Res {
     v["hostname"] = json!(std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim());
     if auth.user.role == "user" && auth.user.system_user {
         v["usage"] = proto::quick(Req::UserUsage { name: auth.user.username.clone() }).await.unwrap_or(Value::Null);
+        if v["usage"].is_object() {
+            v["usage"]["bandwidth_mb"] = super::usage::usage_json(&app.db.get(), auth.user.id, false)["bandwidth_mb"].clone();
+        }
     }
     Ok(Json(v))
 }
