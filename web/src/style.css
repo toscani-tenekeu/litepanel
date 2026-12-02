@@ -689,7 +689,7 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 .signin-page { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-4); background: var(--bg); }
 .signin { width: 100%; max-width: 23rem; animation: fade var(--slow) var(--ease-out) both; }
 .signin > .brand { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; font-size: var(--fs-md); }
-.signin h2 { font-size: var(--fs-3xl); margin: 0 0 var(--sp-1); }
+.signin h2 { font-size: var(--fs-3xl); margin: 0 0 var(--sp-5); text-align: center; }
 .signin .btn.primary { width: 100%; justify-content: space-between; }
 .lang-switch { display: flex; justify-content: center; gap: var(--sp-1); }
 .lang-switch .btn.on { color: var(--text); font-weight: 600; }

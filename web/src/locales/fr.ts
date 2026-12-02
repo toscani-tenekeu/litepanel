@@ -838,7 +838,6 @@ export default {
   'When off, they see litePanel unless they set their own. Your own accounts always see your branding.': "Si désactivé, ils voient litePanel sauf s'ils définissent la leur. Vos propres comptes voient toujours votre image de marque.",
   'Let resellers use their own branding': "Permettre aux revendeurs d'utiliser leur propre image de marque",
   'What a reseller sets then replaces yours for its accounts.': "Ce qu'un revendeur définit remplace alors la vôtre pour ses comptes.",
-  'Use your account.': 'Utilisez votre compte.',
   'Remove logo': 'Retirer le logo',
   'Use the default logo again?': 'Utiliser de nouveau le logo par défaut ?',
   'Logo saved': 'Logo enregistré',
