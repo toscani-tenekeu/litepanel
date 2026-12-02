@@ -75,10 +75,10 @@ async function disableTls() {
 
     <form class="card form" @submit.prevent="enableTls" style="grid-column: 1 / -1">
       <div class="spread">
-        <h2 style="margin: 0">{{ $t('HTTPS for the panel') }}</h2>
+        <h2 class="m0">{{ $t('HTTPS for the panel') }}</h2>
         <span class="badge" :class="s.tls.active ? 'ok' : ''">{{ s.tls.active ? $t('On') : $t('Off') }}</span>
       </div>
-      <p class="muted" style="margin: 0">{{ $t('A free Let\'s Encrypt certificate. The domain must point to this server and port 80 must be free and reachable while it is issued. It renews by itself.') }}</p>
+      <p class="muted m0">{{ $t('A free Let\'s Encrypt certificate. The domain must point to this server and port 80 must be free and reachable while it is issued. It renews by itself.') }}</p>
       <div class="form cols">
         <label class="field"><span>{{ $t('Domain') }}</span><input v-model="domain" :placeholder="$t('panel.example.com')" required /></label>
         <label class="field"><span>{{ $t('Email (optional)') }}</span><input v-model="email" type="email" :placeholder="$t('For expiry notices')" /></label>
@@ -95,7 +95,7 @@ async function disableTls() {
 
     <form class="card form" @submit.prevent="savePolicies">
       <h2>{{ $t('Resellers') }}</h2>
-      <p class="muted" style="margin: 0">{{ $t('What resellers may do. Their accounts never get more than the reseller has. Branding is set on the Branding page.') }}</p>
+      <p class="muted m0">{{ $t('What resellers may do. Their accounts never get more than the reseller has. Branding is set on the Branding page.') }}</p>
       <label v-for="p in policies" :key="p.key" class="check"><input v-model="p.on" type="checkbox" />{{ $t(p.label) }}</label>
       <div><button class="btn primary">{{ $t('Save') }}</button></div>
     </form>

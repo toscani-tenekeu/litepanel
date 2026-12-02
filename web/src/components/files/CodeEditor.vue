@@ -65,14 +65,14 @@ const highlight = (dark: boolean) =>
 const look = (dark: boolean) => [
   EditorView.theme(
     {
-      '&': { height: '100%', fontSize: '13px', backgroundColor: 'var(--bg)', color: 'var(--text)' },
+      '&': { height: '100%', fontSize: 'var(--fs-sm)', backgroundColor: 'var(--bg)', color: 'var(--text)' },
       '.cm-content': { fontFamily: "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace", caretColor: 'var(--brand)' },
       '.cm-gutters': { backgroundColor: 'var(--layer)', color: 'var(--muted)', border: 'none' },
-      '.cm-activeLine': { backgroundColor: dark ? '#ffffff0a' : '#0f62fe0a' },
+      '.cm-activeLine': { backgroundColor: `color-mix(in srgb, var(${dark ? '--text' : '--brand'}) 4%, transparent)` },
       '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text)' },
-      '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: dark ? '#0f62fe55' : '#0f62fe33' },
+      '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: `color-mix(in srgb, var(--brand) ${dark ? 33 : 20}%, transparent)` },
       '.cm-panels': { backgroundColor: 'var(--layer)', color: 'var(--text)' },
-      '.cm-searchMatch': { backgroundColor: '#f1c21b55' },
+      '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--warn-fill) 33%, transparent)' },
     },
     { dark },
   ),

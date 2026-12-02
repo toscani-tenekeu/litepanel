@@ -137,7 +137,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
   <template v-else>
     <div class="page-head">
       <div class="row" style="gap: 14px; flex-wrap: nowrap; align-items: flex-start">
-        <FeatureIcon :look="lookFor(`${page.addon}/${page.id}`, page.icon || 'puzzle', page.logo)" :size="34" style="margin-top: 4px" />
+        <FeatureIcon class="mt-1" :look="lookFor(`${page.addon}/${page.id}`, page.icon || 'puzzle', page.logo)" :size="34" />
         <div><h1>{{ $t(page.label) }}</h1><p>{{ $t(page.description) }}</p></div>
       </div>
       <div class="row">
@@ -146,7 +146,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
         <button v-if="page.can_create" class="btn primary" @click="openCreate"><Icon name="plus" />{{ $t(page.create_label || 'New') }}</button>
       </div>
     </div>
-    <div v-if="message" class="note ok spread" style="margin-bottom: 16px">
+    <div v-if="message" class="note ok spread mb-4">
       <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ $tl(message) }}</pre>
       <button class="btn sm ghost icon" @click="message = ''"><Icon name="x" :size="14" /></button>
     </div>
@@ -158,7 +158,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
           <tbody>
             <tr v-for="r in rows" :key="r.id">
               <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
-                <span v-if="c.logo && logoFor(String(r[c.key] || '').split(' ')[0])" class="row" style="gap: 8px; flex-wrap: nowrap"><BrandIcon :name="String(r[c.key]).split(' ')[0]" :size="18" /><b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] }}</template></span>
+                <span v-if="c.logo && logoFor(String(r[c.key] || '').split(' ')[0])" class="row gap-2 nowrap"><BrandIcon :name="String(r[c.key]).split(' ')[0]" :size="18" /><b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] }}</template></span>
                 <span v-else-if="tone(r[c.key])" class="badge" :class="tone(r[c.key])">{{ r[c.key] }}</span>
                 <a v-else-if="isUrl(r[c.key])" :href="r[c.key]" target="_blank" rel="noopener" class="ext-link">{{ r[c.key] }}<Icon name="external" :size="14" /></a>
                 <b v-else-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] ?? '' }}</template>
