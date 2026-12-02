@@ -489,7 +489,7 @@ fn check_reseller_room(conn: &Connection, reseller: &User, new_pkg: &Package, ol
 
 // ---------- accounts ----------
 
-fn account_json(conn: &Connection, u: &User) -> Result<Value, ApiError> {
+fn account_json(conn: &Connection, u: &User, with_history: bool) -> Result<Value, ApiError> {
     let mut v = serde_json::to_value(u).unwrap();
     v["package"] = match u.package_id {
         Some(p) => json!(conn.query_row("SELECT name FROM packages WHERE id = ?1", [p], |r| r.get::<_, String>(0)).ok()),
@@ -503,6 +503,9 @@ fn account_json(conn: &Connection, u: &User) -> Result<Value, ApiError> {
     let own: String = conn.query_row("SELECT off FROM users WHERE id = ?1", [u.id], |r| r.get(0)).unwrap_or_default();
     v["off"] = json!(parse_off(&own));
     v["off_above"] = json!(features_off_above(conn, u.id));
+    if u.system_user {
+        v["usage"] = super::usage::usage_json(conn, u.id, with_history);
+    }
     if u.role == "reseller" {
         v["users"] = json!(conn.query_row("SELECT COUNT(*) FROM users WHERE parent_id = ?1", [u.id], |r| r.get::<_, i64>(0))?);
     }
@@ -539,7 +542,7 @@ pub async fn list(State(app): State<App>, auth: Auth, Query(q): Query<ListQuery>
     } else {
         st.query_map([&name], user_from_row)?.collect::<Result<_, _>>()?
     };
-    let out = users.iter().map(|u| account_json(&conn, u)).collect::<Result<Vec<_>, _>>()?;
+    let out = users.iter().map(|u| account_json(&conn, u, false)).collect::<Result<Vec<_>, _>>()?;
     Ok(Json(Value::Array(out)))
 }
 
@@ -549,7 +552,7 @@ pub async fn get_one(State(app): State<App>, auth: Auth, Path(id): Path<i64>) ->
     if !auth.can_manage(&u) && u.id != auth.user.id {
         return Err(forbidden());
     }
-    let mut v = account_json(&conn, &u)?;
+    let mut v = account_json(&conn, &u, true)?;
     v["package_limits"] = match u.package_id {
         Some(p) => package_json(&conn, p)?,
         None => Value::Null,

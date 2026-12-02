@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import FeaturePicker from '../components/FeaturePicker.vue'
+import Meter from '../components/Meter.vue'
 import { session, get, post, patch, del, attempt, confirmAction, loadSession, toast, date, mb, limit } from '../api'
 
 const route = useRoute()
@@ -33,6 +34,7 @@ onMounted(load)
 const choices = computed(() =>
   packages.value.filter((p) => a.value && p.kind === a.value.role && (session.user?.role === 'admin' ? p.owner_id == null : true)),
 )
+const used = (n: number) => (n ? mb(n) : '0 MB')
 const L = computed(() => a.value?.package_limits)
 
 async function save() {
@@ -104,8 +106,13 @@ async function loginAs() {
       <div class="card" v-if="L">
         <h2>{{ $t('Package: {0}', [L.name]) }}</h2>
         <table><tbody>
-          <tr><td class="muted">{{ $t('Disk') }}</td><td>{{ mb(L.disk_mb) }}</td></tr>
-          <tr><td class="muted">{{ $t('Bandwidth') }}</td><td>{{ mb(L.bandwidth_mb) }}</td></tr>
+          <tr><td class="muted">{{ $t('Disk') }}</td><td>
+            <template v-if="a.usage?.disk_mb != null">{{ used(a.usage.disk_mb) }} / {{ L.disk_mb ? mb(L.disk_mb) : $t('Unlimited') }}<Meter :used="a.usage.disk_mb" :total="L.disk_mb || 0" /></template>
+            <template v-else>{{ mb(L.disk_mb) }}</template></td></tr>
+          <tr v-if="a.usage?.inodes != null && L.inodes"><td class="muted">{{ $t('Files') }}</td><td>{{ a.usage.inodes.toLocaleString() }} / {{ L.inodes.toLocaleString() }}<Meter :used="a.usage.inodes" :total="L.inodes" /></td></tr>
+          <tr><td class="muted">{{ $t('Bandwidth') }}</td><td>
+            <template v-if="a.usage">{{ $t('{0} this month', [used(a.usage.bandwidth_mb)]) }} / {{ L.bandwidth_mb ? mb(L.bandwidth_mb) : $t('Unlimited') }}<Meter :used="a.usage.bandwidth_mb || 0" :total="L.bandwidth_mb || 0" /></template>
+            <template v-else>{{ mb(L.bandwidth_mb) }}</template></td></tr>
           <tr><td class="muted">{{ $t('Domains / subdomains / aliases') }}</td><td>{{ limit(L.domains) }} / {{ limit(L.subdomains) }} / {{ limit(L.aliases) }}</td></tr>
           <tr><td class="muted">{{ $t('CPU / memory') }}</td><td>{{ L.cpu_pct ? L.cpu_pct + '%' : $t('Unlimited') }} / {{ mb(L.ram_mb) }}</td></tr>
           <tr v-if="a.role === 'reseller'"><td class="muted">{{ $t('Accounts') }}</td><td>{{ $t('{0} of {1}', [a.users, limit(L.max_users)]) }}</td></tr>

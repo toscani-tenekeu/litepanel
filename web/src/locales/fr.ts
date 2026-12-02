@@ -1020,4 +1020,6 @@ export default {
   "No account matches your search.": "Aucun compte ne correspond à la recherche.",
   "via {0}": "via {0}",
   "Given out by the packages of your accounts.": "Attribué par les packages de vos comptes.",
+  "Bandwidth this month": "Bande passante ce mois-ci",
+  "{0} this month": "{0} ce mois-ci",
 } as Record<string, string>

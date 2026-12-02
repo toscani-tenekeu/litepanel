@@ -411,8 +411,8 @@ td.long { word-break: break-all; white-space: normal; min-width: 12rem; max-widt
 .empty { padding: 2.5rem var(--sp-4); text-align: center; color: var(--muted); }
 
 /* accounts list: avatar rows on a grid, stacked cards on phones */
-.acc { --cols: minmax(0, 2.4fr) 6rem minmax(0, 1.4fr) minmax(0, 0.9fr) 6.5rem 7.5rem 10rem; }
-.acc.rs { --cols: minmax(0, 2.4fr) minmax(0, 1.4fr) minmax(0, 0.9fr) 6.5rem 7.5rem 10rem; }
+.acc { --cols: minmax(0, 2.4fr) 6rem minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 0.8fr) 6.5rem 7.5rem 10rem; }
+.acc.rs { --cols: minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 0.8fr) 6.5rem 7.5rem 10rem; }
 .acc-row { display: grid; grid-template-columns: var(--cols); align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); transition: background-color var(--fast) var(--ease); }
 .acc-row:last-child { border-bottom: 0; }
 .acc-row:not(.acc-head):hover { background: var(--layer-hover); }
@@ -424,6 +424,10 @@ td.long { word-break: break-all; white-space: normal; min-width: 12rem; max-widt
 .acc-name { min-width: 0; }
 .acc-name b { font-weight: 600; }
 .acc-name .small, .acc-pkg > *, .acc-dom > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-disk { display: grid; gap: var(--sp-1); min-width: 0; }
+.acc-disk .meter { height: 4px; }
+.acc-disk .small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-disk .acc-over { color: var(--bad); }
 .acc-role { color: var(--muted); font-size: var(--fs-sm); }
 .acc-date { white-space: nowrap; }
 .acc-act { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }

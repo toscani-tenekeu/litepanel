@@ -77,6 +77,10 @@ async function copy(text: string) {
             <div class="spread"><span>{{ $t('Disk') }}</span><span>{{ ov.usage.disk_mb ? mb(ov.usage.disk_mb) : '0 MB' }} / {{ pkg?.disk_mb ? mb(pkg.disk_mb) : $t('Unlimited') }}</span></div>
             <Meter :used="ov.usage.disk_mb" :total="lim(pkg?.disk_mb || 0)" />
           </div>
+          <div v-if="ov.usage && ov.usage.bandwidth_mb != null" class="rail-meter">
+            <div class="spread"><span>{{ $t('Bandwidth this month') }}</span><span>{{ mb(ov.usage.bandwidth_mb) }} / {{ pkg?.bandwidth_mb ? mb(pkg.bandwidth_mb) : $t('Unlimited') }}</span></div>
+            <Meter :used="ov.usage.bandwidth_mb" :total="lim(pkg?.bandwidth_mb || 0)" />
+          </div>
           <div v-if="ov.usage && pkg?.inodes" class="rail-meter">
             <div class="spread"><span>{{ $t('Files') }}</span><span>{{ ov.usage.inodes.toLocaleString() }} / {{ pkg.inodes.toLocaleString() }}</span></div>
             <Meter :used="ov.usage.inodes" :total="pkg.inodes" />

@@ -155,6 +155,70 @@ async fn user_usage(name: &str) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+const LOG_DIR: &str = "/var/log/nginx/litepanel";
+/// Most one scan reads from one log; the rest waits for the next round.
+const SCAN_MAX: u64 = 256 * 1024 * 1024;
+
+/// Bytes sent per site and month, from `pos` on. Returns {domain: {inode, offset, months: {"2026-12": bytes}}}.
+/// A new inode or a shorter file means the log was rotated: reading starts at 0 again.
+fn traffic_scan(pos: Vec<(String, u64, u64)>) -> Value {
+    use std::io::{BufRead, Read, Seek, SeekFrom};
+    use std::os::unix::fs::MetadataExt;
+    let mut out = serde_json::Map::new();
+    for (d, inode, offset) in pos {
+        if d.is_empty() || d.contains("..") || !d.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+            continue;
+        }
+        let path = format!("{LOG_DIR}/{d}.access.log");
+        let Ok(mut f) = std::fs::File::open(&path) else { continue };
+        let Ok(md) = f.metadata() else { continue };
+        let start = if md.ino() != inode || md.len() < offset { 0 } else { offset };
+        if f.seek(SeekFrom::Start(start)).is_err() {
+            continue;
+        }
+        let mut rd = std::io::BufReader::new(f.take(SCAN_MAX));
+        let mut months: std::collections::BTreeMap<String, u64> = Default::default();
+        let mut used = 0u64;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            match rd.read_until(b'\n', &mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if line.last() != Some(&b'\n') {
+                        break; // half-written line: read it next time
+                    }
+                    used += n as u64;
+                    if let Some((m, b)) = parse_log_line(&String::from_utf8_lossy(&line)) {
+                        *months.entry(m).or_default() += b;
+                    }
+                }
+            }
+        }
+        out.insert(d, json!({ "inode": md.ino(), "offset": start + used, "months": months }));
+    }
+    Value::Object(out)
+}
+
+/// ("2026-12", bytes) from a combined-format line:
+/// `1.2.3.4 - - [02/Dec/2026:01:18:03 +0000] "GET / HTTP/1.1" 200 612 "-" "ua"`
+fn parse_log_line(l: &str) -> Option<(String, u64)> {
+    let t = l.split_once('[')?.1;
+    let (stamp, rest) = t.split_once(']')?;
+    let mut sp = stamp.split(|c| c == '/' || c == ':');
+    sp.next()?;
+    let mon = sp.next()?;
+    let year = sp.next()?;
+    let mi = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|m| *m == mon)? + 1;
+    // After the quoted request: status, then bytes.
+    let after = rest.trim_start().strip_prefix('"')?;
+    let end = after.find("\" ")?;
+    let mut f = after[end + 2..].split_whitespace();
+    f.next()?;
+    let bytes: u64 = f.next()?.parse().ok()?;
+    Some((format!("{year}-{mi:02}"), bytes))
+}
+
 /// Jobs a person starts and may stop. Hooks, account creation, the firewall and
 /// litePanel's own update always run to the end.
 fn cancellable(req: &Req) -> bool {
@@ -350,6 +414,16 @@ async fn handle(req: Req) -> Resp {
         Req::AddonResources => addons::resources(),
         Req::AddonTools => addons::file_tools(),
         Req::UserUsage { name } => user_usage(&name).await,
+        Req::UsageAll { names } => {
+            let mut out = serde_json::Map::new();
+            for n in names {
+                if let Ok(v) = user_usage(&n).await {
+                    out.insert(n, v);
+                }
+            }
+            Ok(Value::Object(out))
+        }
+        Req::TrafficScan { pos } => Ok(tokio::task::spawn_blocking(move || traffic_scan(pos)).await.unwrap_or(Value::Null)),
         Req::AddonResList { addon, res, user, domains, limits } => {
             match if user.is_empty() { Ok(()) } else { managed(&user).await } {
                 Ok(()) => addons::res_list(&addon, &res, &user, &domains, &limits).await,
@@ -1195,6 +1269,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn log_lines() {
+        let l = r#"1.2.3.4 - - [02/Dec/2026:01:18:03 +0000] "GET /a b HTTP/1.1" 200 612 "-" "ua""#;
+        assert_eq!(parse_log_line(l), Some(("2026-12".into(), 612)));
+        assert_eq!(parse_log_line(r#"x - - [02/Dec/2026:01:18:03 +0000] "-" 400 0 "-" "-""#), Some(("2026-12".into(), 0)));
+        assert_eq!(parse_log_line("garbage"), None);
+    }
 
     #[test]
     fn risky_updates() {

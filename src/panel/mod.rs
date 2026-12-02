@@ -15,6 +15,7 @@ pub mod system;
 pub mod tasks;
 pub mod terminal;
 pub mod transfer;
+pub mod usage;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::{header, request::Parts, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -430,6 +431,7 @@ pub async fn run() -> Result<(), String> {
     let tls_cfg = acme::tls_config(&db).await;
     let app = App { db: db.clone(), tls: tls_cfg.is_some(), limiter: Arc::new(Mutex::new(HashMap::new())) };
     tokio::spawn(auth::cleanup_loop(db.clone()));
+    tokio::spawn(usage::usage_loop(db.clone()));
 
     let svc = router(app).into_make_service_with_connect_info::<SocketAddr>();
     match tls_cfg {
