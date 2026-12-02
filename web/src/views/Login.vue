@@ -43,7 +43,7 @@ async function submit() {
 <template>
   <div class="login">
     <section class="login-brand" aria-hidden="true">
-      <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo lg" /><template v-else><span class="mark"><Logo :size="32" /></span>{{ brand.name || $t('litePanel') }}</template></div>
+      <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo lg" /><template v-else-if="brand.name"><span class="mark"><Logo :size="32" /></span>{{ brand.name }}</template><Logo v-else variant="full" tone="white" :size="40" /></div>
       <div>
         <h1>{{ $t('Your server, light and fast.') }}</h1>
         <p>{{ $t('Accounts, websites, mail and DNS from one small panel. Everything else is an addon.') }}</p>
@@ -52,7 +52,7 @@ async function submit() {
     </section>
     <div class="login-side">
       <form class="login-card form" @submit.prevent="submit">
-        <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else><Logo />{{ brand.name || $t('litePanel') }}</template></div>
+        <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="brand.name"><Logo />{{ brand.name }}</template><Logo v-else variant="full" :size="32" /></div>
         <div>
           <h2>{{ $t('Sign in') }}</h2>
           <p class="muted m0">{{ $t('Use your account.') }}</p>

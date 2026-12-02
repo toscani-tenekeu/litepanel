@@ -137,7 +137,7 @@ function answer(v: boolean) {
       <button v-if="!immersive" class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
       <!-- The main views have no sidebar: their tiles are the menu. The brand leads home. -->
       <template v-else>
-        <router-link to="/" class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else><Logo :size="26" /><span>{{ brand.name || $t('litePanel') }}</span></template></router-link>
+        <router-link to="/" class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="brand.name"><Logo :size="26" /><span>{{ brand.name }}</span></template><Logo v-else variant="full" :size="26" /></router-link>
         <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><Icon name="chevron" :size="14" class="crumb-sep" /><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
       </template>
       <button class="head-search" data-no-busy :aria-label="$t('Search')" @click="searching = true">
@@ -194,12 +194,12 @@ function answer(v: boolean) {
           <div v-if="grp.title" class="group">{{ $t(grp.title) }}</div>
           <router-link v-for="i in grp.items" :key="i.to" :to="i.to" :title="$t(i.label)"
             :class="{ active: isActive(i.to) }">
-            <FeatureIcon :look="lookFor((i as any).key || i.to, i.icon, (i as any).logo)" :size="14" tile /><span>{{ $t(i.label) }}</span>
+            <FeatureIcon :look="lookFor((i as any).key || i.to, i.icon, (i as any).logo)" :size="14" bare /><span>{{ $t(i.label) }}</span>
             <button v-if="i.to === '/tasks' && tasks.running.length" class="nav-count" :title="$t('See and stop running tasks')" @click.prevent.stop="taskPanel = !taskPanel">{{ tasks.running.length }}</button>
           </router-link>
         </template>
       </nav>
-      <router-link to="/" class="side-brand" :title="brand.name || 'litePanel'"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else><Logo :size="24" /><span>{{ brand.name || $t('litePanel') }}</span></template></router-link>
+      <router-link to="/" class="side-brand" :title="brand.name || 'litePanel'"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="brand.name"><Logo :size="24" /><span>{{ brand.name }}</span></template><template v-else><Logo variant="full" :size="24" class="logo-full" /><Logo :size="24" class="logo-mark" /></template></router-link>
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">
