@@ -35,7 +35,8 @@ echo "== $PRETTY_NAME"
 
 # 1. Install, timed.
 start=$(date +%s.%N)
-LP_BINARY=$BIN_SRC bash "$INSTALL" > /tmp/install.log 2>&1 || { cat /tmp/install.log; fail "install.sh failed"; }
+# The test signs in as admin, so skip the setup wizard and create the admin directly.
+LP_NO_WIZARD=1 LP_BINARY=$BIN_SRC bash "$INSTALL" > /tmp/install.log 2>&1 || { cat /tmp/install.log; fail "install.sh failed"; }
 secs=$(awk -v a="$start" -v b="$(date +%s.%N)" 'BEGIN {printf "%.1f", b - a}')
 printf 'ok   install took %.1f s (budget %s s)\n' "$secs" "$MAX_INSTALL_S"
 awk -v a="$secs" -v b="$MAX_INSTALL_S" 'BEGIN {exit !(a > b)}' && fail "install took ${secs}s"
