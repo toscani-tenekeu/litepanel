@@ -51,7 +51,7 @@ const owner = computed(() => (manager.value ? form.value.user_id : session.user?
 const parents = computed(() => list.value.filter((d) => d.kind === 'domain' && d.user_id === owner.value))
 
 function open() {
-  form.value = { kind: 'domain', name: '', parent_id: null, user_id: users.value[0]?.id ?? null }
+  form.value = { kind: 'domain', name: '', parent_id: null, user_id: Number(qroute.query.user) || (users.value[0]?.id ?? null) }
   show.value = true
 }
 

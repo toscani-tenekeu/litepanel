@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import FeatureIcon from '../components/FeatureIcon.vue'
 import { lookFor } from '../look'
-import { session, get, post, attempt, toast, date, confirmAction } from '../api'
+import { session, get, post, attempt, toast, date, confirmAction, loadSession } from '../api'
 
 // One domain and everything about it, like DirectAdmin's domain view: its status at a
 // glance, every tool that applies to it, then its certificate, apps, email and DNS.
 const route = useRoute()
+const router = useRouter()
 const name = computed(() => String(route.params.name))
 const dom = ref<any>(null)
 const others = ref<string[]>([])
@@ -23,6 +24,7 @@ const visits = ref<any>(null)
 const busy = ref(false)
 const loading = ref(true)
 const has = (addon: string, id: string) => session.pages.some((p: any) => p.addon === addon && p.id === id)
+const canLoginAs = computed(() => session.user?.role !== 'reseller' || session.policies?.reseller_login_as !== false)
 const isUser = computed(() => session.user?.role === 'user')
 const scheme = computed(() => (ssl.value?.status === 'Active' ? 'https' : 'http'))
 const quiet = <T,>(p: Promise<T>) => p.catch(() => null as T)
@@ -65,6 +67,15 @@ async function load() {
 }
 onMounted(load)
 watch(name, load)
+
+async function loginAs() {
+  const o = dom.value.owner
+  if (!(await confirmAction('Log in as', `Open ${o}'s panel? You act as this account (it is recorded in Activity) until you go back.`, 'Log in as'))) return
+  if (await attempt(() => post(`/accounts/${dom.value.user_id}/login-as`))) {
+    await loadSession()
+    router.push(`/domains/${name.value}`)
+  }
+}
 
 async function copyName() {
   try { await navigator.clipboard.writeText(name.value); toast('Copied') } catch { toast('Could not copy', 'error') }
@@ -141,7 +152,13 @@ const tools = computed(() =>
     </div>
 
     <div v-if="!dom && !loading" class="note warn">{{ $t('This domain was not found.') }}</div>
-    <div v-else-if="dom && !isUser" class="note">{{ $t('This domain belongs to {0}. Use "Log in as" on the account to manage its website, email and DNS.', [dom.owner]) }}</div>
+    <template v-else-if="dom && !isUser">
+    <div class="note">{{ $t('This domain belongs to {0}. Use "Log in as" on the account to manage its website, email and DNS.', [dom.owner]) }}</div>
+    <div class="row mt-4">
+      <router-link class="btn" :to="`/accounts/${dom.user_id}`"><Icon name="user" :size="15" />{{ $t('Open account {0}', [dom.owner]) }}</router-link>
+      <button v-if="canLoginAs" class="btn" @click="loginAs"><Icon name="login" :size="15" />{{ $t('Log in as {0}', [dom.owner]) }}</button>
+    </div>
+    </template>
 
     <template v-else-if="dom">
       <!-- status at a glance -->

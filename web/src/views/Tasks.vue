@@ -2,11 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Modal from '../components/Modal.vue'
 import Icon from '../components/Icon.vue'
-import { get, post, date, attempt, confirmAction } from '../api'
+import { get, post, date, attempt, confirmAction, session } from '../api'
 import { refreshRunning } from '../tasks'
 
 // Every long job, its state and how long it took. Running ones can be stopped.
 const list = ref<any[]>([])
+const isAdmin = computed(() => session.user?.role === 'admin')
 const open = ref<any>(null)
 const now = ref(Date.now() / 1000)
 let timer = 0
@@ -53,12 +54,12 @@ async function stop(t: any) {
   <div class="card flush">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>{{ $t('Task') }}</th><th>{{ $t('Status') }}</th><th>{{ $t('Started by') }}</th><th>{{ $t('Started') }}</th><th>{{ $t('Duration') }}</th><th></th></tr></thead>
+        <thead><tr><th>{{ $t('Task') }}</th><th>{{ $t('Status') }}</th><th v-if="isAdmin">{{ $t('Started by') }}</th><th>{{ $t('Started') }}</th><th>{{ $t('Duration') }}</th><th></th></tr></thead>
         <tbody>
           <tr class="pointer" v-for="t in list" :key="t.id" @click="show(t)">
             <td><b>{{ t.title }}</b></td>
             <td><span class="badge" :class="cls(t.status)"><span v-if="t.status === 'running'" class="spin" style="width: 10px; height: 10px" />{{ $t(t.status) }}</span></td>
-            <td>{{ t.created_by }}</td>
+            <td v-if="isAdmin">{{ t.created_by }}</td>
             <td class="muted small">{{ date(t.created_at) }}</td>
             <td class="muted small">{{ took(t) }}</td>
             <td class="actions">
