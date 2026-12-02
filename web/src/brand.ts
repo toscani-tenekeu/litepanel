@@ -16,6 +16,8 @@ const EMPTY: Brand = { name: '', logo: '', logo_dark: '', favicon: '', favicon_d
 export const brand = reactive<Brand>({ ...EMPTY })
 
 // The logo for the current theme: the dark one in dark mode when there is one.
+// A custom name replaces the wordmark; the product's own name keeps the logo.
+export const customName = computed(() => (brand.name && brand.name.trim().toLowerCase() !== 'litepanel' ? brand.name : ''))
 export const brandLogo = computed(() => (isDark.value && brand.logo_dark) || brand.logo)
 
 // The browser tab icon follows the theme too; without one, the panel's own stays.

@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="72" height="72" alt="litePanel logo">
-
-# litePanel
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg"><img src="docs/brand/logo-light.svg" alt="litePanel" height="48"></picture>
 
 **A fast, lightweight, open-source web control panel for Linux servers.**
 
