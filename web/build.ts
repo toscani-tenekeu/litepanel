@@ -1,7 +1,7 @@
 // Builds the web interface with Bun: compiles .vue files, splits code per
 // page, minifies, and writes gzipped copies that the Rust binary embeds.
 import { parse, compileScript } from '@vue/compiler-sfc'
-import { rmSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs'
+import { rmSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync, cpSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BunPlugin } from 'bun'
 
@@ -68,7 +68,7 @@ const fonts =
   face('IBM Plex Mono', '400', 'IBMPlexMono-Regular-Latin1.woff2')
 
 // Icons (web/public): the SVG favicon, a 32px PNG and the 180px apple-touch-icon.
-for (const f of readdirSync('public')) writeFileSync(join(out, f), readFileSync(join('public', f)))
+cpSync('public', out, { recursive: true })
 writeFileSync(
   join(out, 'index.html'),
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +

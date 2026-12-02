@@ -676,8 +676,20 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 .login-brand .brand { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-lg); font-weight: 600; }
 .login-brand .brand .mark { display: grid; place-items: center; width: 3rem; height: 3rem; background: var(--white); }
 .login-brand .brand .mark:has(.brand-logo) { width: auto; height: auto; background: none; }
-.login-brand h1 { font-size: var(--fs-5xl); line-height: 1.2; max-width: 26rem; }
+.login-brand { gap: var(--sp-6); }
+.login-brand h1 { font-size: var(--fs-4xl); line-height: 1.2; max-width: 28rem; }
 .login-brand p { color: var(--side-muted); max-width: 26rem; margin: var(--sp-4) 0 0; }
+/* Showcase: screenshots fade into each other; the frame runs off the panel's right edge. */
+.showcase { margin-right: -3rem; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); justify-content: center; }
+.showcase-frame { position: relative; aspect-ratio: 16 / 10; max-height: 100%; border: 1px solid color-mix(in srgb, var(--side-text) 35%, transparent); border-right: 0; border-radius: var(--r-lg) 0 0 var(--r-lg); overflow: hidden; background: var(--layer); }
+.showcase-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; transition: opacity var(--slow) var(--ease); }
+.showcase-frame img.on { opacity: 1; }
+.showcase-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding-right: 3rem; color: var(--side-muted); }
+.showcase .dots { display: flex; gap: var(--sp-2); }
+.showcase .dots button { width: 0.5rem; height: 0.5rem; padding: 0; border: 0; border-radius: var(--r-full); background: color-mix(in srgb, var(--side-text) 35%, transparent); cursor: pointer; transition: background-color var(--fast) var(--ease); }
+.showcase .dots button.on { background: var(--side-text); }
+.login-points { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.login-points li { display: flex; align-items: center; gap: var(--sp-3); }
 .login-side { display: grid; place-items: center; padding: var(--sp-6) var(--sp-4); }
 .login-card { width: 100%; max-width: 24rem; animation: fade var(--slow) var(--ease-out) both; }
 .login-card > .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: var(--fs-md); margin-bottom: var(--sp-6); }

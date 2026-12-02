@@ -391,6 +391,8 @@ async fn static_files(method: Method, uri: Uri) -> Response {
     };
     let cache = if spa || name == "/index.html" {
         "no-cache"
+    } else if name.starts_with("/showcase/") {
+        "public, max-age=86400"
     } else {
         "public, max-age=31536000, immutable"
     };
