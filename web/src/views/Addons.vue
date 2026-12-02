@@ -111,6 +111,8 @@ async function install(a: any) {
 function size(n: number) {
   return n > 1024 ? (n / 1024).toFixed(0) + ' KB' : n + ' B'
 }
+// Official addons say so in quiet text; others show their publisher.
+const by = (a: any) => a.publisher || (a.official || a.registry === 'official' ? 'litePanel' : '')
 </script>
 
 <template>
@@ -132,7 +134,7 @@ function size(n: number) {
     <div v-else class="grid g2">
       <div v-for="a in installed" :key="a.id" class="card addon pointer" @click="router.push(`/addons/${a.id}`)">
         <div class="spread">
-          <div class="row"><FeatureIcon :look="markOf(a)" :size="28" /><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.publisher"> · {{ $t('by {0}', [a.publisher]) }}</template><template v-else-if="a.category"> · {{ $t(a.category) }}</template></div></div></div>
+          <div class="row"><FeatureIcon :look="markOf(a)" :size="28" /><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="by(a)"> · {{ $t('by {0}', [by(a)]) }}</template><template v-else-if="a.category"> · {{ $t(a.category) }}</template></div></div></div>
           <span class="badge" :class="a.enabled ? 'ok' : ''">{{ a.enabled ? $t('On') : $t('Off') }}</span>
         </div>
         <p class="muted m0 mt-3">{{ $t(a.description) }}</p>
@@ -154,7 +156,7 @@ function size(n: number) {
     <div v-else class="grid g2">
       <div v-for="a in catalog" :key="a.registry + '/' + a.id" class="card addon">
         <div class="spread">
-          <div class="row"><FeatureIcon :look="markOf(a)" :size="28" /><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.publisher"> · {{ $t('by {0}', [a.publisher]) }}</template><template v-else-if="a.category"> · {{ $t(a.category) }}</template> · {{ size(a.size) }}</div></div></div>
+          <div class="row"><FeatureIcon :look="markOf(a)" :size="28" /><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="by(a)"> · {{ $t('by {0}', [by(a)]) }}</template><template v-else-if="a.category"> · {{ $t(a.category) }}</template> · {{ size(a.size) }}</div></div></div>
           <span v-if="byId[a.id] && !sameSource(a)" class="badge">{{ $t('Installed from another source') }}</span>
           <template v-else-if="byId[a.id]">
             <button v-if="newer(a.version, byId[a.id].version)" class="btn sm primary" :disabled="!!busy" @click="confirm = a"><span v-if="busy === a.id" class="spin" />{{ $t('Update to {0}', [a.version]) }}</button>

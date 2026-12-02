@@ -205,6 +205,8 @@ export default {
  "Local": "Local",
  "Localhost cannot be blocked": "Localhost ne peut pas être bloqué",
  "Log in as": "Se connecter en tant que",
+ "Open account {0}": "Ouvrir le compte {0}",
+ "Log in as {0}": "Se connecter en tant que {0}",
  "Log in as this account": "Se connecter en tant que ce compte",
  "Logs": "Journaux",
  "Long jobs such as updates and certificates.": "Les travaux longs, comme les mises à jour et les certificats.",
