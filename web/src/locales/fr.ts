@@ -1014,4 +1014,10 @@ export default {
   'Use the default one again?': 'Revenir à celle par défaut ?',
   'The picture must be 256 KB or less': "L'image doit faire 256 Ko au maximum",
   'A logo replaces the panel name in the menu, so include the name in it.': 'Un logo remplace le nom du panel dans le menu : incluez-y le nom.',
+  "Change package": "Changer de package",
+  "Reset password": "Réinitialiser le mot de passe",
+  "More actions": "Plus d'actions",
+  "No account matches your search.": "Aucun compte ne correspond à la recherche.",
+  "via {0}": "via {0}",
+  "Given out by the packages of your accounts.": "Attribué par les packages de vos comptes.",
 } as Record<string, string>
