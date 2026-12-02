@@ -246,29 +246,29 @@ Leave an inline `style` only for a value that comes from data (a meter width, a 
 
 ## Logo
 
-The mark is a brand-blue rounded tile (a panel) holding a white rail and two server bays, with one round light under them: "light" plus "panel/server". The wordmark sets "lite" in a light stroke and "Panel" in a bold one. All shapes are hand-drawn paths; no font is needed. Sources are in `docs/brand/`.
+The logo is "Window P": a pure typographic wordmark, "litePanel", in squared letters (square dot on the i, square-cornered strokes). The P is brand blue and its counter is a square window, a nod to a panel. That P on its own is the mark and the favicon. All shapes are paths; no font is needed. Sources are in `docs/brand/`.
 
 | File | Use |
 |---|---|
-| `logo-light.svg` | mark + wordmark on a light background (blue mark, `#161616` text) |
-| `logo-dark.svg` | mark + wordmark on a dark background (blue mark, white text) |
-| `mark.svg` | the mark alone: favicon, small spaces (white glyph on blue tile) |
-| `mark-white.svg` | white tile, glyph cut out: for the brand-blue panel (sign-in, setup) |
+| `logo-light.svg` | wordmark on a light background (letters `#161616`, P `#0f62fe`) |
+| `logo-dark.svg` | wordmark on a dark background (letters white, P `#4589ff`; the file has no background) |
+| `mark.svg` | the blue P alone: favicon, rails, small spaces |
+| `mark-white.svg` | a white P: for the brand-blue panel (sign-in, setup) |
 
-In the app use `components/Logo.vue` (`variant="full" | "mark"`, `size` = height in px, `tone="white"` on blue). It follows the theme through `--brand`, `--on-brand` and `--text`. The favicon and the 32px and 180px PNGs are in `web/public`. A custom brand logo or name replaces the logo (nothing else changes).
+In the app use `components/Logo.vue` (`variant="full" | "mark"`, `size` = height in px, `tone="white"` on blue, `plain` for a white P). The letters follow `--text`; the P follows `--logo-p` (`#4589ff` in dark mode, otherwise `--brand`; a custom brand colour replaces it). The favicon (`favicon.svg`, which switches to the lighter blue on dark tabs) and the 32px and 180px PNGs (transparent, and white for the touch icon) are in `web/public`. A custom brand logo or name replaces the logo (nothing else changes).
 
-- Clear space: keep at least a quarter of the mark's height free on every side (8px around a 32px mark).
-- Minimum size: the full logo 20px high (about 94px wide), the mark 16px.
-- Colours: tile `#0f62fe` (`--brand`), glyph white, text `#161616` on light and `#ffffff` on dark. White tile on the brand-blue panel.
+- Clear space: keep at least the width of the P's stem (a quarter of the mark's height) free on every side.
+- Minimum size: the wordmark 20px high (about 94px wide), the mark 16px.
+- Colours: letters `#161616` on light and `#ffffff` on dark; P `#0f62fe` on light and `#4589ff` on dark. All white on the brand-blue panel.
 
 Do
-- Use the full logo where there is room, the mark alone in a rail or a tab.
-- Keep the mark and the wordmark at the proportions in the files.
+- Use the wordmark where there is room, the P alone in a rail or a tab.
+- Keep the letters and the P at the proportions in the files, and keep the window open (it must show the background).
 
 Don't
 - Don't add a gradient, shadow or glow, outline, or rotate or stretch it.
-- Don't recolour it outside the combinations above, or put the blue mark on a photo or a busy background.
-- Don't retype the name in another font next to the mark.
+- Don't recolour it outside the combinations above, or put the blue P on a photo or a busy background.
+- Don't put the P in a tile, and don't retype the name in another font.
 
 ## Do and don't
 

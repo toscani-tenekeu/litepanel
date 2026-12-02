@@ -16,6 +16,8 @@ const EMPTY: Brand = { name: '', logo: '', logo_dark: '', favicon: '', favicon_d
 export const brand = reactive<Brand>({ ...EMPTY })
 
 // The logo for the current theme: the dark one in dark mode when there is one.
+// A custom name replaces the wordmark; the product's own name keeps the logo.
+export const customName = computed(() => (brand.name && brand.name.trim().toLowerCase() !== 'litepanel' ? brand.name : ''))
 export const brandLogo = computed(() => (isDark.value && brand.logo_dark) || brand.logo)
 
 // The browser tab icon follows the theme too; without one, the panel's own stays.
@@ -39,7 +41,7 @@ function applyFavicon() {
 }
 watch(isDark, applyFavicon)
 
-const VARS = ['--on-brand', '--brand', '--brand-hover', '--brand-active', '--side', '--side-hover', '--side-active', '--side-text', '--side-muted', '--side-line']
+const VARS = ['--on-brand', '--brand', '--brand-hover', '--brand-active', '--logo-p', '--side', '--side-hover', '--side-active', '--side-text', '--side-muted', '--side-line']
 
 // Light colours get dark text in the sidebar, dark ones white text.
 export function isLight(hex: string) {
@@ -61,6 +63,7 @@ export function applyBrand(b: Partial<Brand> | null | undefined) {
     const light = isLight(c)
     root.setProperty('--brand', c)
     root.setProperty('--on-brand', light ? '#161616' : '#ffffff')
+    root.setProperty('--logo-p', c)
     root.setProperty('--brand-hover', `color-mix(in srgb, ${c} 85%, black)`)
     root.setProperty('--brand-active', `color-mix(in srgb, ${c} 65%, black)`)
     root.setProperty('--side', c)

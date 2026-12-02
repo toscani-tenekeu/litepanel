@@ -1,29 +1,34 @@
 <script setup lang="ts">
-// The litePanel logo (source files in docs/brand). Flat, hand-drawn paths, no font needed.
-// variant "full": the mark and the name "litePanel"; "mark": the mark alone.
-// size: the height in px. tone "white": for the blue sign-in panel (white mark, white name).
-// plain: the glyph alone, for a blue background.
+// The litePanel logo "Window P" (source files in docs/brand). Squared letters drawn as paths, no font needed.
+// variant "full": the wordmark "litePanel"; "mark": the blue P with its square window, alone.
+// size: the height in px. tone "white": for the blue sign-in panel (all white).
+// plain: the P in white, for a blue background.
 const props = withDefaults(defineProps<{ variant?: 'full' | 'mark'; size?: number; plain?: boolean; tone?: 'auto' | 'white' }>(), {
   variant: 'mark',
   size: 28,
   tone: 'auto',
 })
 const full = props.variant === 'full'
-const w = full ? 149 : 32
 const white = props.tone === 'white'
-const tile = white ? 'var(--white)' : 'var(--brand)'
-const glyph = white ? 'var(--side)' : 'var(--on-brand)'
+// the letters follow --text, the P follows --logo-p (the lighter blue in dark mode, the custom colour when one is set)
 const text = white ? 'var(--side-text)' : 'var(--text)'
+const p = white ? 'var(--side-text)' : props.plain ? 'var(--white)' : 'var(--logo-p, var(--brand))'
+const box = full ? { x: 0, y: 5, w: 179, h: 38 } : { x: 4, y: 2, w: 24, h: 28 }
 </script>
 
 <template>
-  <svg :width="(props.size * w) / 32" :height="props.size" :viewBox="`0 0 ${w} 32`" class="logo" role="img" aria-label="litePanel">
-    <path v-if="!props.plain" :style="{ fill: tile }" d="M7 0h18a7 7 0 0 1 7 7v18a7 7 0 0 1-7 7H7a7 7 0 0 1-7-7V7a7 7 0 0 1 7-7z" />
-    <path :style="{ fill: props.plain ? 'var(--white)' : glyph }" d="M8 6h4v20H8zM15 6h9v6h-9zM15 14h9v6h-9zM17 22a2 2 0 1 1 0 4a2 2 0 0 1 0-4z" />
-    <g v-if="full" :style="{ color: text }">
-      <path fill="none" stroke="currentColor" stroke-width="2.2" d="M46.1 5V25M52 12V25M57.9 8.5V25M55.3 13.1H61.6M65.3 18.5H76.1A5.4 5.4 0 1 0 74.71 22.11" />
-      <circle cx="52" cy="8.4" r="1.36" fill="currentColor" />
-      <path fill="none" stroke="currentColor" stroke-width="3.5" d="M83.55 6V25M83.55 7.75H87.15A4.25 4.25 0 0 1 87.15 16.25H83.55M98.1 18.5A4.75 4.75 0 1 1 107.6 18.5A4.75 4.75 0 1 1 98.1 18.5ZM107.6 12V25M114.3 25V17.85A4.1 4.1 0 0 1 122.5 17.85V25M114.3 12V25M129.2 18.5H138.7A4.75 4.75 0 1 0 137.48 21.68M145.4 5V25" />
+  <svg :width="(props.size * box.w) / box.h" :height="props.size" :viewBox="`${box.x} ${box.y} ${box.w} ${box.h}`" class="logo" role="img" aria-label="litePanel">
+    <path v-if="!full" :style="{ fill: p }" fill-rule="evenodd" d="M4 2H20.5A7.5 7.5 0 0 1 28 9.5V15.5A7.5 7.5 0 0 1 20.5 23H11.5V30H4ZM11.5 8.5V16.5H20V8.5Z" />
+    <g v-else transform="translate(0 2)" fill="none" stroke-width="6">
+      <g :style="{ stroke: text, fill: 'none' }">
+        <path d="M3 4V40M14.8 15V40M28.3 8V40M22 18H37" />
+        <path d="M42.4 27.5H58.4V22A4 4 0 0 0 54.4 18H46.4A4 4 0 0 0 42.4 22V33A4 4 0 0 0 46.4 37H61.4" />
+        <path d="M112.8 22A4 4 0 0 0 108.8 18H100.8A4 4 0 0 0 96.8 22V33A4 4 0 0 0 100.8 37H108.8A4 4 0 0 0 112.8 33M112.8 15V40" />
+        <path d="M123 15V40M123 37V22A4 4 0 0 1 127 18H135A4 4 0 0 1 139 22V40" />
+        <path d="M149.2 27.5H165.2V22A4 4 0 0 0 161.2 18H153.2A4 4 0 0 0 149.2 22V33A4 4 0 0 0 153.2 37H168.2M175.4 4V40" />
+        <rect x="11.2" y="5.1" width="7.2" height="7.2" stroke="none" :style="{ fill: text }" />
+      </g>
+      <path d="M68.6 40V7H81.6A5 5 0 0 1 86.6 12V20A5 5 0 0 1 81.6 25H68.6" :style="{ stroke: p }" />
     </g>
   </svg>
 </template>

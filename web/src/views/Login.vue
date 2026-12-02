@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick, onMounted } from 'vue'
-import { brand, brandLogo, applyBrand } from '../brand'
+import { brand, brandLogo, customName, applyBrand } from '../brand'
 import { useRouter } from 'vue-router'
 import Logo from '../components/Logo.vue'
 import Icon from '../components/Icon.vue'
@@ -43,7 +43,7 @@ async function submit() {
 <template>
   <div class="signin-page">
       <form class="signin form" @submit.prevent="submit">
-        <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="brand.name"><Logo />{{ brand.name }}</template><Logo v-else variant="full" :size="32" /></div>
+        <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="customName"><Logo />{{ brand.name }}</template><Logo v-else variant="full" :size="32" /></div>
         <div>
           <h2>{{ $t('Sign in') }}</h2>
           <p class="muted m0">{{ $t('Use your account.') }}</p>
