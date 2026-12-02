@@ -945,7 +945,6 @@ export default {
   'Your allocation': 'Votre allocation',
   'Disk given out': 'Disque attribué',
   'Bandwidth given out': 'Bande passante attribuée',
-  'Live': 'En direct',
   'Load': 'Charge',
   'Network': 'Réseau',
   'Version': 'Version',

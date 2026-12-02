@@ -138,7 +138,7 @@ async function copy(text: string) {
           <div class="rail-row"><span>CPU</span><span>{{ ov.host?.cpus }} × {{ (ov.host?.cpu_model || '').replace(/\(.*?\)/g, '').trim() }}</span></div>
         </div>
         <div class="rail-sec">
-          <h3>{{ $t('Live') }}</h3>
+          <h3>{{ $t('Usage') }}</h3>
           <div class="rail-meter"><div class="spread"><span>CPU</span><span>{{ s ? s.cpu.toFixed(1) + '%' : '-' }}</span></div><Meter :used="s?.cpu || 0" :total="100" /></div>
           <div class="rail-meter"><div class="spread"><span>{{ $t('Memory') }}</span><span>{{ s ? `${bytes(s.mem_used)} / ${bytes(s.mem_total)}` : '-' }}</span></div><Meter :used="s?.mem_used || 0" :total="s?.mem_total || 0" /></div>
           <div class="rail-meter"><div class="spread"><span>{{ $t('Disk') }}</span><span>{{ s ? `${bytes(s.disk_used)} / ${bytes(s.disk_total)}` : '-' }}</span></div><Meter :used="s?.disk_used || 0" :total="s?.disk_total || 0" /></div>
