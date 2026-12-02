@@ -2,11 +2,12 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
+import { useRoute } from 'vue-router'
 import { get, post, attempt, confirmAction } from '../api'
 
 const list = ref<any[]>([])
 const q = ref('')
-const filter = ref('active')
+const filter = ref(['failed', 'all'].includes(String(useRoute().query.filter)) ? String(useRoute().query.filter) : 'active')
 const busy = ref('')
 const logs = ref<{ unit: string; text: string } | null>(null)
 

@@ -7,6 +7,7 @@ pub mod acme;
 pub mod auth;
 pub mod brand;
 pub mod db;
+pub mod dnscheck;
 pub mod domains;
 pub mod files;
 pub mod redirect;
@@ -316,6 +317,7 @@ pub fn router(app: App) -> Router {
         .route("/api/packages/{id}", put(accounts::update_package).delete(accounts::delete_package))
         .route("/api/domains", get(domains::list).post(domains::create))
         .route("/api/domains/{id}", delete(domains::remove))
+        .route("/api/domains/{id}/check", get(dnscheck::check))
         .route("/api/overview", get(system::overview))
         .route("/api/stats", get(system::stats))
         .route("/api/stats/stream", get(system::stream))

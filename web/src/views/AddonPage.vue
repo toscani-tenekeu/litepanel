@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import FeatureIcon from '../components/FeatureIcon.vue'
 import BrandIcon from '../components/BrandIcon.vue'
@@ -13,6 +13,7 @@ import { session, get, post, del, attempt, confirmAction, loadSession, toast } f
 // A page an addon offers to hosting accounts, drawn from its manifest:
 // a table, a create form and row actions.
 const route = useRoute()
+const router = useRouter()
 const addon = String(route.params.addon)
 const res = String(route.params.res)
 const page = computed(() => session.pages.find((p: any) => p.addon === addon && p.id === res))
@@ -22,6 +23,40 @@ const error = ref('')
 const form = ref<{ title: string; fields: any[]; values: Record<string, any>; submit: (v: any) => Promise<any> } | null>(null)
 const busy = ref(false)
 const message = ref('')
+
+// The domain this page was opened from (?domain=), the search and the sort; all kept in the URL.
+const ctx = computed(() => String(route.query.domain || ''))
+const q = ref(String(route.query.q || ''))
+const sort = ref(String(route.query.sort || ''))
+const desc = ref(route.query.dir === 'desc')
+function sync() {
+  const query: Record<string, any> = { ...route.query, q: q.value || undefined, sort: sort.value || undefined, dir: sort.value && desc.value ? 'desc' : undefined }
+  router.replace({ query })
+}
+const setCtx = (d: string) => router.replace({ query: { ...route.query, domain: d || undefined } })
+function sortBy(k: string) {
+  if (sort.value === k) desc.value = !desc.value
+  else { sort.value = k; desc.value = false }
+  sync()
+}
+// A row belongs to a domain when a domain field equals it, or any value equals it, ends with .name or @name.
+const inDomain = (r: any, d: string) => {
+  if (r.domain != null && String(r.domain) === d) return true
+  return Object.values(r).some((v) => {
+    if (typeof v !== 'string') return false
+    const x = v.replace(/\.$/, '').toLowerCase()
+    return x === d || x.endsWith(`.${d}`) || x.endsWith(`@${d}`)
+  })
+}
+const shown = computed(() => {
+  let l = rows.value || []
+  if (ctx.value) l = l.filter((r) => inDomain(r, ctx.value.toLowerCase()))
+  const n = q.value.trim().toLowerCase()
+  if (n) l = l.filter((r) => (page.value?.columns || []).some((c: any) => String(r[c.key] ?? '').toLowerCase().includes(n)))
+  const k = sort.value
+  if (k) l = [...l].sort((a, b) => String(a[k] ?? '').localeCompare(String(b[k] ?? ''), undefined, { numeric: true }) * (desc.value ? -1 : 1))
+  return l
+})
 
 async function load() {
   loading.value = true
@@ -41,7 +76,7 @@ onMounted(async () => {
 
 function defaults(fields: any[]) {
   const v: Record<string, any> = {}
-  for (const f of fields) v[f.key] = f.default ?? (f.type === 'bool' ? false : f.type === 'domain' ? page.value?.domains?.[0] ?? '' : '')
+  for (const f of fields) v[f.key] = f.default ?? (f.type === 'bool' ? false : f.type === 'domain' ? (ctx.value && page.value?.domains?.includes(ctx.value) ? ctx.value : page.value?.domains?.[0] ?? '') : '')
   return v
 }
 
@@ -150,13 +185,17 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
       <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ $tl(message) }}</pre>
       <button class="btn sm ghost icon" @click="message = ''"><Icon name="x" :size="14" /></button>
     </div>
+    <div class="row mb-4">
+      <input v-model="q" class="search" type="search" :placeholder="$t('Search')" :aria-label="$t('Search')" @input="sync" />
+      <span v-if="ctx" class="badge brand">{{ $t('Showing {0}', [ctx]) }} · <a href="#" @click.prevent="setCtx('')">{{ $t('Show all') }}</a></span>
+    </div>
     <div class="card flush">
       <div v-if="error" class="note bad" style="margin: 14px 18px">{{ $tl(error) }}</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th v-for="c in page.columns" :key="c.key">{{ $t(c.label) }}</th><th></th></tr></thead>
+          <thead><tr><th v-for="c in page.columns" :key="c.key" class="pointer" :aria-sort="sort === c.key ? (desc ? 'descending' : 'ascending') : 'none'" @click="sortBy(c.key)">{{ $t(c.label) }}<span v-if="sort === c.key"> {{ desc ? '▼' : '▲' }}</span></th><th></th></tr></thead>
           <tbody>
-            <tr v-for="r in rows" :key="r.id">
+            <tr v-for="r in shown" :key="r.id">
               <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
                 <span v-if="c.logo && logoFor(String(r[c.key] || '').split(' ')[0])" class="row gap-2 nowrap"><BrandIcon :name="String(r[c.key]).split(' ')[0]" :size="18" /><b v-if="i === 0">{{ r[c.key] }}</b><template v-else>{{ r[c.key] }}</template></span>
                 <span v-else-if="tone(r[c.key])" class="badge" :class="tone(r[c.key])">{{ r[c.key] }}</span>
@@ -173,7 +212,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
           </tbody>
         </table>
         <div v-if="loading" class="empty"><span class="spin" /></div>
-        <div v-else-if="!rows.length && !error" class="empty">{{ $t('Nothing here yet.') }}</div>
+        <div v-else-if="!shown.length && !error" class="empty">{{ rows.length ? $t('Nothing matches.') : $t('Nothing here yet.') }}</div>
       </div>
     </div>
     <p class="muted small">{{ $t('Provided by the {0} addon.', [$t(page.addon_name)]) }}</p>

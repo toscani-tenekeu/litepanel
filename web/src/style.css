@@ -552,6 +552,8 @@ input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--brand); 
 .dot { width: 8px; height: 8px; border-radius: var(--r-full); display: inline-block; background: var(--helper); }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
+.dot.warn { background: var(--warn-fill); }
+.attention { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-5); }
 /* larger status dot (domain pages) and the terminal's connection dot */
 .dh-dot { width: 10px; height: 10px; margin-top: 6px; flex-shrink: 0; border-radius: var(--r-full); background: var(--muted); }
 .dh-dot.ok { background: var(--ok); }
