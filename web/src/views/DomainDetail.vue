@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import FeatureIcon from '../components/FeatureIcon.vue'
 import { lookFor } from '../look'
+import { t } from '../i18n'
 import { session, get, post, attempt, toast, date, confirmAction } from '../api'
 
 // One domain and everything about it, like DirectAdmin's domain view: its status at a
@@ -24,7 +25,9 @@ const busy = ref(false)
 const loading = ref(true)
 const has = (addon: string, id: string) => session.pages.some((p: any) => p.addon === addon && p.id === id)
 const isUser = computed(() => session.user?.role === 'user')
-const scheme = computed(() => (ssl.value?.status === 'Active' ? 'https' : 'http'))
+// Expiring still serves HTTPS and renews by itself: it counts as secure.
+const secure = computed(() => ssl.value?.status === 'Active' || ssl.value?.status === 'Expiring')
+const scheme = computed(() => (secure.value ? 'https' : 'http'))
 const quiet = <T,>(p: Promise<T>) => p.catch(() => null as T)
 
 async function load() {
@@ -66,12 +69,34 @@ async function load() {
 onMounted(load)
 watch(name, load)
 
+// Connection check: where the name points, its name servers, why HTTPS waits.
+const conn = ref<any>(null)
+const checking = ref(false)
+async function check() {
+  if (!dom.value) return
+  checking.value = true
+  try { conn.value = await get(`/domains/${dom.value.id}/check`) } catch (e: any) { toast(e.message, 'error') }
+  checking.value = false
+}
+watch(() => dom.value?.id, (id) => { conn.value = null; if (id && isUser.value) check() })
+const here = computed(() => conn.value?.a_here === true)
+const httpsLine = computed(() => {
+  if (secure.value) return { tone: 'ok', text: t('HTTPS: issued') }
+  const err = ssl.value?.error || ssl.value?.last_error
+  if (err) return { tone: 'bad', text: t('HTTPS: failed: {0}', [err]) }
+  if (conn.value && !here.value) return { tone: 'warn', text: t('HTTPS: waiting for DNS') }
+  return { tone: 'warn', text: t('HTTPS: not issued yet, use Get a certificate') }
+})
+async function copyText(v: string) {
+  try { await navigator.clipboard.writeText(v); toast('Copied') } catch { toast('Could not copy', 'error') }
+}
+
 async function copyName() {
   try { await navigator.clipboard.writeText(name.value); toast('Copied') } catch { toast('Could not copy', 'error') }
 }
 
 async function getCert() {
-  if (!(await confirmAction(ssl.value?.status === 'Active' ? 'Renew certificate' : 'Get a certificate', `Ask Let's Encrypt for a certificate for ${name.value}? It must point to this server. Let's Encrypt limits how often a name can be renewed, so do it only when needed: it also renews by itself.`, ssl.value?.status === 'Active' ? 'Renew' : 'Get it'))) return
+  if (!(await confirmAction(secure.value ? 'Renew certificate' : 'Get a certificate', `Ask Let's Encrypt for a certificate for ${name.value}? It must point to this server. Let's Encrypt limits how often a name can be renewed, so do it only when needed: it also renews by itself.`, secure.value ? 'Renew' : 'Get it'))) return
   busy.value = true
   try {
     const r = await post(`/pages/ssl/certs/${encodeURIComponent(name.value)}/issue`, { inputs: {} })
@@ -92,6 +117,9 @@ const runs = computed(() =>
   app.value ? `${app.value.app} ${app.value.version || ''}`.trim() : run.value ? run.value.runtime : git.value ? 'Git deploy' : 'Your own files',
 )
 const sslTone = computed(() => (ssl.value?.status === 'Active' ? 'ok' : ssl.value?.status === 'Expired' ? 'bad' : 'warn'))
+
+// Addon pages keep this domain as their context.
+const toolTo = (to: string) => (to.startsWith('/p/') ? `${to}?domain=${encodeURIComponent(name.value)}` : to)
 
 // Every tool that applies to a domain, when the account has it.
 const tools = computed(() =>
@@ -148,7 +176,7 @@ const tools = computed(() =>
       <div class="dh-stats">
         <div v-if="has('ssl', 'certs')" class="dh-stat">
           <span class="dh-dot" :class="sslTone" />
-          <div><div class="muted small">HTTPS</div><b>{{ ssl?.status === 'Active' ? $t('Secure') : $t(ssl?.status || 'None') }}</b>
+          <div><div class="muted small">HTTPS</div><b>{{ secure ? $t('Secure') : $t(ssl?.status || 'None') }}</b>
             <div v-if="ssl?.expires" class="muted small">{{ $t('until {0}', [ssl.expires]) }}</div></div>
         </div>
         <div class="dh-stat">
@@ -169,7 +197,7 @@ const tools = computed(() =>
 
       <!-- tools -->
       <div class="dh-tools">
-        <router-link v-for="t in tools" :key="t.to" :to="t.to" class="dh-tool">
+        <router-link v-for="t in tools" :key="t.to" :to="toolTo(t.to)" class="dh-tool">
           <FeatureIcon :look="lookFor(t.key)" :size="30" />
           <span>{{ $t(t.label) }}</span>
         </router-link>
@@ -177,23 +205,44 @@ const tools = computed(() =>
 
       <!-- details -->
       <div class="grid g2 dh-cards">
+        <div v-if="dom.kind !== 'alias'" class="card">
+          <div class="spread"><h2><Icon name="dns" /> {{ $t('Connection') }}</h2>
+            <button class="btn sm" :disabled="checking" @click="check"><span v-if="checking" class="spin" /><Icon v-else name="refresh" :size="15" />{{ $t('Check again') }}</button></div>
+          <template v-if="conn">
+            <p v-if="conn.lookup_failed" class="muted">{{ $t('The public DNS could not be reached. Try again in a moment.') }}</p>
+            <template v-else>
+              <div class="row gap-2 nowrap"><span class="dot" :class="here ? 'ok' : 'bad'" />{{ here ? $t('Points to this server') : conn.a.length ? $t('Points to {0} (not here)', [conn.a.join(', ')]) : $t('Does not point anywhere yet') }}</div>
+              <div v-if="conn.www.length || here" class="row gap-2 nowrap"><span class="dot" :class="conn.www_here ? 'ok' : 'warn'" />{{ conn.www_here ? $t('www points to this server') : $t('www does not point to this server') }}</div>
+              <div v-if="conn.aaaa.length" class="row gap-2 nowrap muted small"><span class="dot" />{{ $t('IPv6 (AAAA): {0}', [conn.aaaa.join(', ')]) }}</div>
+              <div class="row gap-2 nowrap"><span class="dot" :class="conn.ns_here ? 'ok' : 'warn'" />{{ conn.ns_here ? $t('Name servers: ours ({0})', [conn.ns.join(', ')]) : conn.ns.length ? $t('Name servers: elsewhere ({0})', [conn.ns.join(', ')]) : $t('Name servers: not found') }}</div>
+            </template>
+            <div class="row gap-2 nowrap"><span class="dot" :class="httpsLine.tone" />{{ httpsLine.text }}</div>
+            <template v-if="!conn.lookup_failed && !here">
+              <p class="muted small">{{ $t('At your registrar, set either these name servers, or one A record.') }}</p>
+              <div v-for="n in conn.ns_ours" :key="n" class="row gap-2"><code>{{ n }}</code><button class="btn sm icon ghost" :title="$t('Copy')" @click="copyText(n)"><Icon name="copy" :size="14" /></button></div>
+              <div v-if="conn.server_ip" class="row gap-2"><span class="muted small">A</span><code>{{ conn.server_ip }}</code><button class="btn sm icon ghost" :title="$t('Copy')" @click="copyText(conn.server_ip)"><Icon name="copy" :size="14" /></button></div>
+            </template>
+          </template>
+          <div v-else class="empty"><span class="spin" /></div>
+        </div>
+
         <div v-if="has('ssl', 'certs')" class="card">
           <div class="spread"><h2><Icon name="lock" /> {{ $t('SSL certificate') }}</h2>
             <span class="badge" :class="{ ok: ssl?.status === 'Active', bad: ssl?.status === 'Expired', warn: ssl && ssl.status !== 'Active' && ssl.status !== 'Expired' }">{{ $t(ssl?.status || 'None') }}</span></div>
-          <p v-if="ssl?.status === 'Active'" class="muted">{{ $t('Valid until {0}. It renews by itself.', [ssl.expires]) }}<br><span class="small">{{ ssl.names }}</span></p>
+          <p v-if="secure" class="muted">{{ $t('Valid until {0}. It renews by itself.', [ssl.expires]) }}<br><span class="small">{{ ssl.names }}</span></p>
           <p v-else class="muted">{{ $t('Visitors get a warning without one. It is free and renews by itself.') }}</p>
-          <button class="btn sm" :disabled="busy" @click="getCert"><span v-if="busy" class="spin" /><Icon v-else name="refresh" :size="15" />{{ $t(ssl?.status === 'Active' ? 'Renew now' : 'Get a certificate') }}</button>
+          <button class="btn sm" :disabled="busy" @click="getCert"><span v-if="busy" class="spin" /><Icon v-else name="refresh" :size="15" />{{ $t(secure ? 'Renew now' : 'Get a certificate') }}</button>
         </div>
 
         <div class="card">
           <div class="spread"><h2><Icon name="apps" /> {{ $t('On this domain') }}</h2></div>
           <template v-if="app">
             <p><b>{{ app.app }} {{ app.version }}</b> <span class="muted">· {{ $t('database {0}', [app.database || '-']) }}</span></p>
-            <router-link class="btn sm" to="/p/apps/apps">{{ $t('Manage the app') }}</router-link>
+            <router-link class="btn sm" :to="toolTo('/p/apps/apps')">{{ $t('Manage the app') }}</router-link>
           </template>
           <template v-else-if="run">
             <p><b>{{ run.runtime }}</b> · {{ run.folder }} · <span class="badge" :class="run.status === 'Running' ? 'ok' : 'warn'">{{ $t(run.status) }}</span></p>
-            <router-link class="btn sm" :to="has('runtimes', 'apps') ? '/p/runtimes/apps' : String(run.runtime).startsWith('Python') ? '/p/runtimes/python' : '/p/runtimes/node'">{{ $t('Manage the app') }}</router-link>
+            <router-link class="btn sm" :to="toolTo(has('runtimes', 'apps') ? '/p/runtimes/apps' : String(run.runtime).startsWith('Python') ? '/p/runtimes/python' : '/p/runtimes/node')">{{ $t('Manage the app') }}</router-link>
           </template>
           <template v-else-if="git">
             <p><b>Git</b> · {{ git.url }} ({{ git.branch }})<br><span class="muted small">{{ git.commit }}</span></p>
@@ -202,14 +251,14 @@ const tools = computed(() =>
           <template v-else>
             <p class="muted">{{ $t('Your website files, served from sites/{0}/public.', [name]) }}</p>
             <div class="row">
-              <router-link v-if="has('apps', 'apps')" class="btn sm" to="/p/apps/apps">{{ $t('Install an app') }}</router-link>
-              <router-link v-if="has('git', 'repos')" class="btn sm" to="/p/git/repos">{{ $t('Deploy from Git') }}</router-link>
+              <router-link v-if="has('apps', 'apps')" class="btn sm" :to="toolTo('/p/apps/apps')">{{ $t('Install an app') }}</router-link>
+              <router-link v-if="has('git', 'repos')" class="btn sm" :to="toolTo('/p/git/repos')">{{ $t('Deploy from Git') }}</router-link>
             </div>
           </template>
         </div>
 
         <div v-if="has('mail', 'mailboxes')" class="card">
-          <div class="spread"><h2><Icon name="mail" /> {{ $t('Email') }}</h2><router-link class="btn sm" to="/p/mail/mailboxes"><Icon name="plus" :size="15" />{{ $t('New email account') }}</router-link></div>
+          <div class="spread"><h2><Icon name="mail" /> {{ $t('Email') }}</h2><router-link class="btn sm" :to="toolTo('/p/mail/mailboxes')"><Icon name="plus" :size="15" />{{ $t('New email account') }}</router-link></div>
           <table v-if="mail.length"><tbody>
             <tr v-for="m in mail" :key="m.id"><td><Icon name="mail" :size="15" class="muted" /> {{ m.address }}</td><td class="muted small ta-r">{{ m.used }} / {{ m.quota }}</td></tr>
           </tbody></table>
@@ -217,7 +266,7 @@ const tools = computed(() =>
         </div>
 
         <div v-if="has('dns', 'dns')" class="card">
-          <div class="spread"><h2><Icon name="dns" /> {{ $t('DNS records') }}</h2><router-link class="btn sm" to="/p/dns/dns">{{ $t('Edit records') }}</router-link></div>
+          <div class="spread"><h2><Icon name="dns" /> {{ $t('DNS records') }}</h2><router-link class="btn sm" :to="toolTo('/p/dns/dns')">{{ $t('Edit records') }}</router-link></div>
           <table v-if="dns.length"><tbody>
             <tr v-for="r in dns.slice(0, 8)" :key="r.id"><td style="width: 4rem"><span class="badge">{{ r.type }}</span></td><td class="small">{{ r.name }}</td><td class="mono small long">{{ r.content }}</td></tr>
           </tbody></table>

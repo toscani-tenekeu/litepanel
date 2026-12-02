@@ -27,9 +27,37 @@ onMounted(async () => {
     es = new EventSource('/api/stats/stream')
     es.onmessage = (e) => (s.value = JSON.parse(e.data))
     get('/panel/version').then((v) => (panel.value = v)).catch(() => {})
+    loadAttention()
   }
 })
 onBeforeUnmount(() => es?.close())
+
+// Needs attention (admin): what is wrong, from the APIs the other pages already use.
+type Item = { tone: 'bad' | 'warn'; text: string; to: string }
+const att = ref<Item[] | null>(null)
+const quiet = <T,>(p: Promise<T>) => p.catch(() => null as T)
+async function loadAttention() {
+  const [svc, tk, up, certs] = await Promise.all([quiet(get('/services')), quiet(get('/tasks')), quiet(get('/updates')), quiet(get('/pages/ssl/certs'))])
+  const l: Item[] = []
+  const failed = (Array.isArray(svc) ? svc : []).filter((x: any) => x.active === 'failed').length
+  if (failed) l.push({ tone: 'bad', text: t(failed > 1 ? '{0} services failed' : '{0} service failed', [failed]), to: '/services?filter=failed' })
+  const day = Date.now() / 1000 - 86400
+  const bad = (Array.isArray(tk) ? tk : []).filter((x: any) => x.status === 'failed' && (x.finished_at || x.created_at) > day).length
+  if (bad) l.push({ tone: 'bad', text: t(bad > 1 ? '{0} tasks failed in the last 24 hours' : '{0} task failed in the last 24 hours', [bad]), to: '/tasks' })
+  const pk = up?.packages?.length || 0
+  if (pk) l.push({ tone: 'warn', text: t(pk > 1 ? '{0} system updates waiting' : '{0} system update waiting', [pk]), to: '/updates' })
+  const cs = (Array.isArray(certs) ? certs : []).filter((x: any) => x.status === 'Expired' || x.status === 'Expiring')
+  if (cs.length) l.push({ tone: cs.some((x: any) => x.status === 'Expired') ? 'bad' : 'warn', text: t(cs.length > 1 ? '{0} certificates expiring or expired' : '{0} certificate expiring or expired', [cs.length]), to: '/domains' })
+  att.value = l
+}
+const diskHigh = computed(() => (s.value?.disk_total ? pct(s.value.disk_used, s.value.disk_total) : 0))
+const attention = computed<Item[]>(() => {
+  if (!att.value) return []
+  const l = [...att.value]
+  if (diskHigh.value > 85) l.push({ tone: diskHigh.value > 95 ? 'bad' : 'warn', text: t('Disk is {0}% full', [diskHigh.value]), to: '/files' })
+  if (panel.value?.newer) l.push({ tone: 'warn', text: t('litePanel {0} is available', [panel.value.latest]), to: '/updates' })
+  return l
+})
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
 // The tools: every group of the menu but the home itself.
@@ -154,6 +182,10 @@ async function copy(text: string) {
       </template>
     </template>
 
+    <div v-if="attention.length" class="card attention">
+      <h2>{{ $t('Needs attention') }}</h2>
+      <router-link v-for="a in attention" :key="a.text" :to="a.to" class="rail-row c-inherit"><span class="row gap-2 nowrap"><span class="dot" :class="a.tone" />{{ a.text }}</span><Icon name="chevron" :size="14" /></router-link>
+    </div>
     <div v-if="role === 'admin'" class="ov-strip">
       <div><b>{{ ov.users }}</b><span>{{ $t('Hosting accounts') }}</span></div>
       <div><b>{{ ov.resellers }}</b><span>{{ $t('Resellers') }}</span></div>

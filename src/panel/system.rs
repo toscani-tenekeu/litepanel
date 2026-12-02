@@ -102,7 +102,7 @@ fn snapshot(prev: &Sample, cur: &Sample) -> Value {
 }
 
 /// The server's main IPv4 address (the one used to reach the internet).
-async fn server_ip() -> Option<String> {
+pub(super) async fn server_ip() -> Option<String> {
     let o = tokio::process::Command::new("ip").args(["-4", "route", "get", "1.1.1.1"]).output().await.ok()?;
     let t = String::from_utf8_lossy(&o.stdout);
     let mut it = t.split_whitespace();
