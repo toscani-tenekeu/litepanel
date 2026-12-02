@@ -114,10 +114,10 @@ async function loginAs() {
     </div>
 
     <div v-if="a.role === 'user'" class="card flush mt-4">
-      <div class="card-head"><h2>{{ $t('Domains') }}</h2><span class="muted small">{{ domains.length }}</span></div>
+      <div class="card-head"><h2>{{ $t('Domains') }}</h2><span class="muted small">{{ domains.length }}</span><button class="btn sm" @click="router.push(`/domains?new=1&user=${id}`)"><Icon name="plus" :size="15" />{{ $t('Add domain') }}</button></div>
       <table>
         <tbody>
-          <tr v-for="d in domains" :key="d.id"><td><b>{{ d.name }}</b></td><td><span class="badge">{{ $t(d.kind) }}</span></td><td class="muted small">{{ date(d.created_at) }}</td></tr>
+          <tr v-for="d in domains" :key="d.id" class="pointer" @click="router.push(`/domains/${d.name}`)"><td><b>{{ d.name }}</b></td><td><span class="badge">{{ $t(d.kind) }}</span></td><td class="muted small">{{ date(d.created_at) }}</td></tr>
         </tbody>
       </table>
       <div v-if="!domains.length" class="empty">{{ $t('No domains yet.') }}</div>

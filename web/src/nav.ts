@@ -32,7 +32,7 @@ export const navGroups = computed<NavGroup[]>(() => {
     const page = (p: any) => ({ to: `/p/${p.addon}/${p.id}`, label: p.label, icon: p.icon || 'puzzle', key: `${p.addon}/${p.id}`, logo: p.logo })
     const userPages = session.pages.filter((p: any) => p.scope !== 'admin')
     const of = (...cats: string[]) => userPages.filter((p: any) => cats.includes(p.category)).map(page)
-    const known = ['Web', 'Mail', 'Databases', 'Files', 'Security', 'Containers', 'Monitoring']
+    const known = ['Web', 'Mail', 'Databases', 'Files', 'Security', 'Containers', 'Monitoring', 'Backups', 'Server']
     const groups: [string, NavItem[]][] = [
       ['Websites', [
         { to: '/domains', label: 'Domains', icon: 'globe' },
@@ -41,8 +41,9 @@ export const navGroups = computed<NavGroup[]>(() => {
       ]],
       ['Email', of('Mail')],
       ['Databases', of('Databases')],
-      ['Files and backups', of('Files')],
+      ['Files and backups', of('Files', 'Backups')],
       ['Security', of('Security', 'Monitoring')],
+      ['Access', of('Server')],
       ['Servers', of('Containers')],
       ['More', userPages.filter((p: any) => !known.includes(p.category)).map(page)],
     ]

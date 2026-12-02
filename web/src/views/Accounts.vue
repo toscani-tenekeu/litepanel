@@ -165,7 +165,7 @@ async function remove(a: any) {
         <span class="muted small acc-date" :data-l="$t('Created')" :title="date(a.created_at)">{{ when(a.created_at) }}</span>
         <div class="acc-act" @click.stop>
           <template v-if="a.id !== session.user?.id">
-            <button v-if="canLoginAs" class="btn ghost sm" @click="loginAs(a)" :title="$t('Log in as this account')"><Icon name="login" :size="15" />{{ $t('Log in as') }}</button>
+            <button v-if="canLoginAs" class="btn sm" @click="loginAs(a)" :title="$t('Log in as this account')"><Icon name="login" :size="15" />{{ $t('Log in as') }}</button>
             <div class="menu-wrap">
               <button class="btn ghost icon sm" :aria-label="$t('More actions')" :aria-expanded="menu === a.id" @click="menu = menu === a.id ? null : a.id"><Icon name="more" :size="16" /></button>
               <div v-if="menu === a.id" class="menu">
