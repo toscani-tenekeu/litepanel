@@ -11,7 +11,7 @@ One 8 MB binary · under 10 MB of RAM · admin, reseller and user levels · ever
 [![Vue 3](https://img.shields.io/badge/frontend-Vue%203-41b883)](https://vuejs.org)
 [![SQLite](https://img.shields.io/badge/database-SQLite-0f80cc)](https://sqlite.org)
 
-<img src="docs/screenshots/dashboard.png" alt="litePanel dashboard" width="900">
+<img src="docs/screenshots/dashboard.png" alt="litePanel home page of a hosting account" width="900">
 
 </div>
 
@@ -68,7 +68,8 @@ Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`), `L
 <td><img src="docs/screenshots/nodejs.png" alt="Node.js apps"></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/screenshots/mongodb.png" alt="MongoDB databases"></td>
+<td><img src="docs/screenshots/mongodb.png" alt="MongoDB databases"></td>
+<td><img src="docs/screenshots/login.png" alt="Sign in"></td>
 </tr>
 </table>
 
