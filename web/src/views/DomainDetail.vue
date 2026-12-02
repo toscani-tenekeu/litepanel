@@ -66,6 +66,10 @@ async function load() {
 onMounted(load)
 watch(name, load)
 
+async function copyName() {
+  try { await navigator.clipboard.writeText(name.value); toast('Copied') } catch { toast('Could not copy', 'error') }
+}
+
 async function getCert() {
   if (!(await confirmAction(ssl.value?.status === 'Active' ? 'Renew certificate' : 'Get a certificate', `Ask Let's Encrypt for a certificate for ${name.value}? It must point to this server. Let's Encrypt limits how often a name can be renewed, so do it only when needed: it also renews by itself.`, ssl.value?.status === 'Active' ? 'Renew' : 'Get it'))) return
   busy.value = true
@@ -116,19 +120,22 @@ const tools = computed(() =>
   <div class="dh">
     <div class="dh-top">
       <div class="dh-id">
-        <div class="dh-mark"><Icon name="globe" :size="40" /></div>
-        <div>
+        <div class="dh-mark"><Icon name="globe" :size="28" /></div>
+        <div class="dh-text">
           <div class="muted small"><router-link to="/domains">{{ $t('Domains') }}</router-link> /</div>
-          <h1>{{ name }}</h1>
-          <div v-if="dom" class="row small" style="gap: 6px">
-            <span class="badge" :class="dom.kind === 'domain' ? 'brand' : ''">{{ $t(dom.kind) }}</span>
-            <span v-if="dom.parent" class="muted">{{ $t('of {0}', [dom.parent]) }}</span>
-            <span class="muted">· {{ $t('added {0}', [date(dom.created_at)]) }}</span>
+          <div class="dh-title">
+            <h1 :title="name">{{ name }}</h1>
+            <a class="btn ghost icon sm" :href="`${scheme}://${name}/`" target="_blank" rel="noopener" :title="$t('Open the site')" :aria-label="$t('Open the site')"><Icon name="external" :size="16" /></a>
+            <button class="btn ghost icon sm" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copyName"><Icon name="copy" :size="16" /></button>
+          </div>
+          <div v-if="dom" class="dh-meta small muted">
+            <span class="dh-kind"><span class="dot" :class="dom.kind === 'domain' ? 'ok' : ''" />{{ $t(dom.kind) }}</span>
+            <span v-if="dom.parent">{{ $t('of {0}', [dom.parent]) }}</span>
+            <span>{{ $t('added {0}', [date(dom.created_at)]) }}</span>
           </div>
         </div>
       </div>
       <div class="row">
-        <a class="btn" :href="`${scheme}://${name}/`" target="_blank" rel="noopener"><Icon name="globe" />{{ $t('Open the site') }}</a>
         <router-link v-if="isUser && session.user?.system_user && !session.features_off?.includes('files')" class="btn primary" :to="`/files?path=${encodeURIComponent(`sites/${name}/public`)}`"><Icon name="folder" />{{ $t('Website files') }}</router-link>
       </div>
     </div>
