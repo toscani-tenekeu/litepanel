@@ -26,6 +26,8 @@ pub const EVENTS: &[&str] = &[
     "account.unsuspended",
     "account.deleted",
     "account.package_changed",
+    // Features turned on or off for an account (own choice, package, or reseller above).
+    "account.features_changed",
     "domain.added",
     "domain.removed",
     "server.hostname_changed",

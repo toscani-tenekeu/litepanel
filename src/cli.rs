@@ -72,9 +72,18 @@ pub fn reset_password(username: &str, disable_2fa: bool) -> Result<(), String> {
     Ok(())
 }
 
-pub fn accounts() -> Result<(), String> {
+pub fn accounts(args: &[String]) -> Result<(), String> {
     let db = open()?;
     let conn = db.get();
+    if args.first().map(String::as_str) == Some("--features") {
+        // For addon scripts: "username status off1,off2" for every system account.
+        let mut st = conn.prepare("SELECT id, username, status FROM users WHERE system_user = 1 ORDER BY username").map_err(|e| e.to_string())?;
+        let rows: Vec<(i64, String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|e| e.to_string())?.flatten().collect();
+        for (id, name, status) in rows {
+            println!("{name} {status} {}", crate::panel::accounts::features_off(&conn, id).join(","));
+        }
+        return Ok(());
+    }
     let mut st = conn
         .prepare("SELECT u.username, u.role, u.status, COALESCE(p.name, ''), COALESCE(r.username, '') FROM users u LEFT JOIN packages p ON p.id = u.package_id LEFT JOIN users r ON r.id = u.parent_id ORDER BY u.role, u.username")
         .map_err(|e| e.to_string())?;

@@ -105,6 +105,28 @@ fn check_addon_limits(own: &Package, theirs: &BTreeMap<String, i64>, labels: &BT
     Ok(())
 }
 
+/// Tells addons the effective off-list of these accounts (and, for a reseller, of every
+/// account it created, since they inherit from it). System accounts only.
+fn emit_features(conn: &Connection, ids: &[i64]) {
+    let mut all: Vec<i64> = Vec::new();
+    for id in ids {
+        all.push(*id);
+        if let Ok(mut st) = conn.prepare("SELECT id FROM users WHERE parent_id = ?1") {
+            if let Ok(rows) = st.query_map([id], |r| r.get::<_, i64>(0)) {
+                all.extend(rows.flatten());
+            }
+        }
+    }
+    all.sort();
+    all.dedup();
+    for id in all {
+        let row: Option<(String, i64)> = conn.query_row("SELECT username, system_user FROM users WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten();
+        if let Some((username, 1)) = row {
+            addons::emit("account.features_changed", json!({ "username": username, "home": addons::home(&username), "off": features_off(conn, id) }));
+        }
+    }
+}
+
 /// "vps, docker" -> ["vps", "docker"]: trimmed, valid ids only, no repeats.
 pub fn parse_off(s: &str) -> Vec<String> {
     let mut v: Vec<String> = s
@@ -374,6 +396,10 @@ pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i
         .map_err(|e| if e.to_string().contains("UNIQUE") { bad("A package with this name already exists") } else { ApiError::from(e) })?;
         let mut st = conn.prepare("SELECT username, system_user FROM users WHERE package_id = ?1")?;
         let rows = st.query_map([id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)))?.collect::<Result<_, _>>()?;
+        if p.off.join(",") != parse_off(&b2.off.join(",")).join(",") {
+            let ids: Vec<i64> = conn.prepare("SELECT id FROM users WHERE package_id = ?1")?.query_map([id], |r| r.get(0))?.flatten().collect();
+            emit_features(&conn, &ids);
+        }
         rows
     };
     // Apply the new limits to every system account on this package.
@@ -629,7 +655,14 @@ pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Jso
     }
     if let Some(off) = &b.off {
         // Only ever removes features: what is off above stays off whatever is sent.
-        app.db.get().execute("UPDATE users SET off = ?1 WHERE id = ?2", params![parse_off(&off.join(",")).join(","), id])?;
+        let new = parse_off(&off.join(",")).join(",");
+        let conn = app.db.get();
+        let old: String = conn.query_row("SELECT off FROM users WHERE id = ?1", [id], |r| r.get(0)).unwrap_or_default();
+        let changed = new != parse_off(&old).join(",");
+        conn.execute("UPDATE users SET off = ?1 WHERE id = ?2", params![new, id])?;
+        if changed {
+            emit_features(&conn, &[id]);
+        }
     }
     if let Some(email) = &b.email {
         let email = email.trim();
@@ -665,6 +698,7 @@ pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Jso
             warning = apply_limits(&app.db, &target.username, Some(pid)).await.map_err(agent_err)?;
             let limits = load_package(&app.db.get(), pid)?.map(|p| pkg_json(&p)).unwrap_or(Value::Null);
             addons::emit("account.package_changed", json!({ "username": target.username, "home": addons::home(&target.username), "package": limits }));
+            emit_features(&app.db.get(), &[id]);
         }
         auth.audit(&app.db, "package_change", &target.username);
     }

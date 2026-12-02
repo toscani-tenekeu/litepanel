@@ -109,6 +109,7 @@ Both processes come from the same binary.
 ```
 litepanel status                      panel and agent status
 litepanel accounts                    list accounts
+litepanel accounts --features         "name status off-list" per account (for addon scripts)
 litepanel create-admin <name>         new admin, prints its password
 litepanel reset-password <name>       new random password [--disable-2fa]
 litepanel addon list                  installed addons
