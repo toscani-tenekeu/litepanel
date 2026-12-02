@@ -84,7 +84,7 @@ async function remove(p: any) {
 
     <div class="dom-grid">
       <div v-for="p in shown" :key="p.id" class="dom-card pkg-card">
-        <div class="spread" style="align-items: flex-start">
+        <div class="spread ai-start">
           <div><div class="dom-name">{{ p.name }}</div>
             <div class="muted small">{{ $t(p.kind === 'reseller' ? 'Reseller package' : 'User package') }}<template v-if="isAdmin"> · {{ p.owner || $t('admin') }}</template> · {{ $t('{0} accounts', [p.users]) }}</div></div>
           <div v-if="canEdit" class="row" style="gap: 2px; flex-wrap: nowrap">

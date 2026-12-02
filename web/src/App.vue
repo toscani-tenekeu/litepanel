@@ -218,7 +218,7 @@ function answer(v: boolean) {
 
   <SearchPalette v-if="searching && session.user" @close="searching = false" />
   <Modal v-if="ask.open" :title="ask.title" @close="answer(false)">
-    <p style="margin: 0">{{ ask.text }}</p>
+    <p class="m0">{{ ask.text }}</p>
     <template #foot>
       <button class="btn" @click="answer(false)">{{ $t('Cancel') }}</button>
       <button class="btn danger solid" @click="answer(true)">{{ ask.action }}</button>

@@ -76,7 +76,7 @@ fn main() {
             Some(u) => cli::reset_password(u, args.iter().any(|a| a == "--disable-2fa")),
             None => Err("usage: litepanel reset-password <username> [--disable-2fa]".into()),
         },
-        "accounts" => cli::accounts(),
+        "accounts" => cli::accounts(&args[1..]),
         "domains" => cli::domains(),
         "quotas" => cli::quotas(),
         "addon" => rt().block_on(cli::addon(&args[1..])),

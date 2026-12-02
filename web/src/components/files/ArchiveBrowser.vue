@@ -62,8 +62,8 @@ async function extract(all: boolean) {
           <tbody>
             <tr v-for="it in shown" :key="it.name" class="fx-row" @click="toggle(it.name)">
               <td style="width: 32px"><input type="checkbox" :checked="picked.has(it.name)" @click.stop="toggle(it.name)" /></td>
-              <td><span class="row" style="gap: 8px; flex-wrap: nowrap"><FileIcon :name="it.name" :dir="it.dir" :size="20" /><span class="mono small">{{ it.name }}</span></span></td>
-              <td class="muted small" style="text-align: right">{{ it.dir ? '' : bytes(it.size) }}</td>
+              <td><span class="row gap-2 nowrap"><FileIcon :name="it.name" :dir="it.dir" :size="20" /><span class="mono small">{{ it.name }}</span></span></td>
+              <td class="muted small ta-r">{{ it.dir ? '' : bytes(it.size) }}</td>
             </tr>
           </tbody>
         </table>

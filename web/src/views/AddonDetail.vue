@@ -113,7 +113,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
         <div v-if="a.services.length" class="card">
           <h2>{{ $t('Services') }}</h2>
           <div v-for="s in a.services" :key="s.unit" class="spread" style="padding: 6px 0">
-            <span class="row mono" style="gap: 8px"><span class="dot" :class="{ ok: s.active === 'active', bad: s.active === 'failed' }" />{{ s.unit }}</span>
+            <span class="row mono gap-2"><span class="dot" :class="{ ok: s.active === 'active', bad: s.active === 'failed' }" />{{ s.unit }}</span>
             <span class="muted small">{{ s.active }}</span>
           </div>
         </div>
@@ -136,7 +136,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
   </template>
 
   <Modal v-if="out" :title="out.title" wide @close="out = null">
-    <div v-if="!out.ok" class="note bad" style="margin-bottom: 12px">{{ $t('The script reported an error.') }}</div>
+    <div v-if="!out.ok" class="note bad mb-3">{{ $t('The script reported an error.') }}</div>
     <pre>{{ $tl(out.text) }}</pre>
   </Modal>
 </template>

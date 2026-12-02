@@ -121,23 +121,23 @@ async function reboot() {
 
   <div class="stack">
     <div v-if="running" class="note row"><span class="spin" />{{ $t('{0}... this can take a few minutes.', [task.title]) }}</div>
-    <div v-else-if="task?.status === 'failed'" class="note bad"><b>{{ $t('{0} failed.', [task.title]) }}</b><pre style="margin-top: 8px">{{ task.log }}</pre></div>
+    <div v-else-if="task?.status === 'failed'" class="note bad"><b>{{ $t('{0} failed.', [task.title]) }}</b><pre class="mt-2">{{ task.log }}</pre></div>
     <div v-if="data?.reboot_required" class="note warn spread"><span>{{ $t('A reboot is needed to finish installing updates.') }}</span><button class="btn sm" @click="reboot"><Icon name="power" :size="15" />{{ $t('Reboot') }}</button></div>
     <div v-if="data?.repo_changes?.length" class="note warn">
       <b>{{ $t('A package source changed.') }}</b> {{ $t('This often means it was moved or is no longer maintained. Check that you still trust it.') }}
-      <ul style="margin: 8px 0 0; padding-left: 18px"><li v-for="c in data.repo_changes" :key="c" class="small">{{ c }}</li></ul>
+      <ul class="m0 mt-2 list-pad"><li v-for="c in data.repo_changes" :key="c" class="small">{{ c }}</li></ul>
     </div>
 
     <div v-if="switching" class="note warn row"><span class="spin" />{{ $t('Switching litePanel to {0}. The panel restarts; this page reloads by itself.', [switching]) }}</div>
     <div class="card spread">
       <div>
-        <h2 style="margin: 0">{{ $t('litePanel {0}', [panel?.current || '…']) }}</h2>
+        <h2 class="m0">{{ $t('litePanel {0}', [panel?.current || '…']) }}</h2>
         <div class="muted small">
           <template v-if="panel?.error">{{ $t('Could not check for a new version.') }}</template>
           <template v-else-if="panel?.newer">{{ $t('Version {0} is available.', [panel.latest]) }} <a :href="`https://github.com/toscani-tenekeu/litepanel/releases/tag/v${panel.latest}`" target="_blank" rel="noopener">{{ $t('What changed') }}</a></template>
           <template v-else-if="panel">{{ $t('This is the latest version.') }}</template>
         </div>
-        <div v-if="panel?.major && panel?.newer" class="small" style="color: var(--warn)">{{ $t('This is a new major version. Read what changed before updating.') }}</div>
+        <div v-if="panel?.major && panel?.newer" class="small c-warn">{{ $t('This is a new major version. Read what changed before updating.') }}</div>
       </div>
       <div class="row">
         <select v-if="panel?.rollback?.length" class="rollback-pick" @change="($event.target as HTMLSelectElement).value && (panelAsk = { mode: 'rollback', version: ($event.target as HTMLSelectElement).value }); ($event.target as HTMLSelectElement).value = ''">
@@ -161,9 +161,9 @@ async function reboot() {
         <div class="table-wrap">
           <table>
             <tbody>
-              <tr v-for="p in risky" :key="p.name" style="cursor: pointer" @click="toggle(p.name)">
-                <td style="width: 36px"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
-                <td><b class="mono">{{ p.name }}</b><div class="small" style="color: var(--warn)">{{ $t(p.risk) }}</div></td>
+              <tr class="pointer" v-for="p in risky" :key="p.name" @click="toggle(p.name)">
+                <td class="w-check"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
+                <td><b class="mono">{{ p.name }}</b><div class="small c-warn">{{ $t(p.risk) }}</div></td>
                 <td class="muted mono small">{{ p.from || '' }}</td>
                 <td class="mono small">{{ p.version }}</td>
               </tr>
@@ -180,8 +180,8 @@ async function reboot() {
           <table>
             <tbody>
               <tr v-for="p in blocked" :key="p.name">
-                <td style="width: 36px"><Icon name="lock" :size="16" /></td>
-                <td><b class="mono">{{ p.name }}</b><div class="small" style="color: var(--bad)">{{ $t(p.blocked) }}</div></td>
+                <td class="w-check"><Icon name="lock" :size="16" /></td>
+                <td><b class="mono">{{ p.name }}</b><div class="small c-bad">{{ $t(p.blocked) }}</div></td>
                 <td class="muted mono small">{{ p.from || '' }}</td>
                 <td class="mono small">{{ p.version }}</td>
               </tr>
@@ -199,8 +199,8 @@ async function reboot() {
           <table>
             <thead><tr><th></th><th>{{ $t('Package') }}</th><th>{{ $t('Installed') }}</th><th>{{ $t('New version') }}</th></tr></thead>
             <tbody>
-              <tr v-for="p in safe" :key="p.name" style="cursor: pointer" @click="toggle(p.name)">
-                <td style="width: 36px"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
+              <tr class="pointer" v-for="p in safe" :key="p.name" @click="toggle(p.name)">
+                <td class="w-check"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
                 <td class="mono">{{ p.name }}</td>
                 <td class="muted mono small">{{ p.from || '-' }}</td>
                 <td class="mono small">{{ p.version }}</td>
@@ -215,11 +215,11 @@ async function reboot() {
 
   <Modal v-if="review" :title="$t('Install risky updates?')" @close="review = false">
     <div class="stack">
-      <p style="margin: 0">{{ $t(pickedRisky.length === 1 ? 'You selected {0} update that can restart services or cut off access:' : 'You selected {0} updates that can restart services or cut off access:', [pickedRisky.length]) }}</p>
+      <p class="m0">{{ $t(pickedRisky.length === 1 ? 'You selected {0} update that can restart services or cut off access:' : 'You selected {0} updates that can restart services or cut off access:', [pickedRisky.length]) }}</p>
       <div class="note warn">
         <div v-for="p in pickedRisky" :key="p.name" style="margin-bottom: 6px"><b class="mono">{{ p.name }}</b><div class="small">{{ $t(p.risk) }}</div></div>
       </div>
-      <p class="muted small" style="margin: 0">{{ $t('Make sure you have a backup or snapshot, and a way to reach the server if SSH stops working (for example your provider\'s console).') }}</p>
+      <p class="muted small m0">{{ $t('Make sure you have a backup or snapshot, and a way to reach the server if SSH stops working (for example your provider\'s console).') }}</p>
       <label class="check"><input type="checkbox" v-model="understood" />{{ $t('I understand the risk and want to continue') }}</label>
       <label class="field"><span>{{ $t('Your password, to confirm') }}</span><input v-model="password" type="password" autocomplete="current-password" /></label>
     </div>
@@ -231,7 +231,7 @@ async function reboot() {
 
   <Modal v-if="panelAsk" :title="panelAsk.mode === 'update' ? $t('Update litePanel to {0}?', [panelAsk.version]) : $t('Roll back litePanel to {0}?', [panelAsk.version])" @close="panelAsk = null">
     <form id="pw" class="form" @submit.prevent="switchPanel">
-      <p style="margin: 0">{{ panelAsk.mode === 'update' ? $t('The panel downloads the new version, checks it, keeps the current one for a rollback, and restarts (a few seconds). Accounts, sites and addons are not touched.') : $t('The panel goes back to {0} and restarts. The version running now is kept, so you can come back to it.', [panelAsk.version]) }}</p>
+      <p class="m0">{{ panelAsk.mode === 'update' ? $t('The panel downloads the new version, checks it, keeps the current one for a rollback, and restarts (a few seconds). Accounts, sites and addons are not touched.') : $t('The panel goes back to {0} and restarts. The version running now is kept, so you can come back to it.', [panelAsk.version]) }}</p>
       <label class="field"><span>{{ $t('Your password, to confirm') }}</span><input v-model="panelPw" type="password" autocomplete="current-password" autofocus required /></label>
     </form>
     <template #foot>

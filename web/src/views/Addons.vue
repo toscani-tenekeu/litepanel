@@ -130,13 +130,13 @@ function size(n: number) {
       {{ $t('No addons yet.') }} <a href="#" @click.prevent="tab = 'catalog'">{{ $t('Browse the catalog') }}</a>.
     </div>
     <div v-else class="grid g2">
-      <div v-for="a in installed" :key="a.id" class="card addon" style="cursor: pointer" @click="router.push(`/addons/${a.id}`)">
+      <div v-for="a in installed" :key="a.id" class="card addon pointer" @click="router.push(`/addons/${a.id}`)">
         <div class="spread">
           <div class="row"><FeatureIcon :look="markOf(a)" :size="28" /><div><b>{{ $t(a.name) }}</b><div class="muted small">{{ a.version }}<template v-if="a.publisher"> · {{ $t('by {0}', [a.publisher]) }}</template><template v-else-if="a.category"> · {{ $t(a.category) }}</template></div></div></div>
           <span class="badge" :class="a.enabled ? 'ok' : ''">{{ a.enabled ? $t('On') : $t('Off') }}</span>
         </div>
-        <p class="muted" style="margin: 12px 0 0">{{ $t(a.description) }}</p>
-        <div class="row small" style="margin-top: 12px">
+        <p class="muted m0 mt-3">{{ $t(a.description) }}</p>
+        <div class="row small mt-3">
           <span v-for="s in a.services" :key="s.unit" class="row" style="gap: 6px"><span class="dot" :class="{ ok: s.active === 'active', bad: s.active === 'failed' }" />{{ s.unit }}</span>
           <span v-if="updateFor(a)" class="badge brand">{{ $t('Update available') }}</span>
           <span v-if="a.registry && a.registry !== 'official'" class="badge warn">{{ registries.find((r) => r.id === a.registry)?.name || a.registry }}</span>
@@ -147,7 +147,7 @@ function size(n: number) {
   </template>
 
   <template v-else-if="tab === 'catalog'">
-    <div v-for="e in catalogProblems" :key="e.registry" class="note warn" style="margin-bottom: 12px">{{ $t('Could not read {0}: {1}', [e.name, $t(e.error)]) }}</div>
+    <div v-for="e in catalogProblems" :key="e.registry" class="note warn mb-3">{{ $t('Could not read {0}: {1}', [e.name, $t(e.error)]) }}</div>
     <div v-if="loadingCatalog" class="card empty"><span class="spin" /> {{ $t('Loading the catalog...') }}</div>
     <div v-else-if="catalogError" class="note bad">{{ catalogError }}</div>
     <div v-else-if="catalog && !catalog.length" class="card empty">{{ $t('The catalog is empty.') }}</div>
@@ -163,15 +163,15 @@ function size(n: number) {
           <button v-else-if="a.compatible" class="btn sm primary" :disabled="!!busy" @click="confirm = a"><span v-if="busy === a.id" class="spin" /><Icon v-else name="download" :size="15" />{{ $t('Install') }}</button>
           <span v-else class="badge warn">{{ $t('Not for this system') }}</span>
         </div>
-        <p class="muted" style="margin: 12px 0 0">{{ $t(a.description) }}</p>
-        <p v-if="!a.official" class="small" style="margin: 8px 0 0"><span class="badge warn">{{ $t('From {0}', [a.registry_name]) }}</span></p>
-        <p v-if="a.requires?.length" class="small muted" style="margin: 8px 0 0">{{ $t('Needs {0}', [a.requires.map(nameOf).join(', ')]) }}</p>
+        <p class="muted m0 mt-3">{{ $t(a.description) }}</p>
+        <p v-if="!a.official" class="small m0 mt-2"><span class="badge warn">{{ $t('From {0}', [a.registry_name]) }}</span></p>
+        <p v-if="a.requires?.length" class="small muted m0 mt-2">{{ $t('Needs {0}', [a.requires.map(nameOf).join(', ')]) }}</p>
       </div>
     </div>
   </template>
 
   <template v-if="tab === 'catalogs'">
-    <div class="card flush" style="margin-bottom: 16px">
+    <div class="card flush mb-4">
       <div class="table-wrap">
         <table>
           <thead><tr><th>{{ $t('Name') }}</th><th>{{ $t('Address') }}</th><th>{{ $t('Signing key') }}</th><th>{{ $t('Installed') }}</th><th></th></tr></thead>
@@ -187,7 +187,7 @@ function size(n: number) {
         </table>
       </div>
     </div>
-    <form class="card form" style="max-width: 640px" @submit.prevent="addRegistry">
+    <form class="card form maxw-form" @submit.prevent="addRegistry">
       <b>{{ $t('Add a source') }}</b>
       <div class="note warn small">{{ $t('Addons run as root. Only add sources from publishers you trust: litePanel does not review their addons.') }}</div>
       <label class="field"><span>{{ $t('Name') }}</span><input v-model="newReg.name" required maxlength="60" :placeholder="$t('Example Hosting addons')" /></label>
@@ -201,10 +201,10 @@ function size(n: number) {
 
   <Modal v-if="confirm" :title="$t(byId[confirm.id] ? 'Update {0}' : 'Install {0}', [$t(confirm.name)])" @close="confirm = null">
     <div class="stack">
-      <p style="margin: 0">{{ $t(confirm.description) }}</p>
+      <p class="m0">{{ $t(confirm.description) }}</p>
       <div v-if="confirm.permissions?.length">
         <div class="small" style="font-weight: 600; margin-bottom: 6px">{{ $t('This addon will:') }}</div>
-        <ul style="margin: 0; padding-left: 18px"><li v-for="p in confirm.permissions" :key="p">{{ $t(p) }}</li></ul>
+        <ul class="m0 list-pad"><li v-for="p in confirm.permissions" :key="p">{{ $t(p) }}</li></ul>
       </div>
       <div v-if="missing(confirm).length" class="note">{{ $t('{0} will be installed first.', [missing(confirm).map(nameOf).join(', ')]) }}</div>
       <div v-if="confirm.official" class="note small">{{ $t('Addons run with full root access on this server. This one comes from the signed litePanel registry{0}.', [confirm.author ? $t(', by {0}', [confirm.author]) : '']) }}</div>

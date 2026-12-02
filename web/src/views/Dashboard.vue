@@ -69,7 +69,7 @@ async function copy(text: string) {
       <template v-if="role === 'user'">
         <div class="rail-sec">
           <div class="rail-id"><span class="rail-avatar">{{ initials }}</span><div><b>{{ session.user?.username }}</b><span class="muted small">{{ pkg ? $t('Package {0}', [pkg.name]) : $t('No package') }}</span></div></div>
-          <router-link v-if="ov.main_domain" :to="`/domains/${ov.main_domain}`" class="rail-row" style="color: inherit"><span>{{ $t('Main domain') }}</span><span>{{ ov.main_domain }}</span></router-link>
+          <router-link v-if="ov.main_domain" :to="`/domains/${ov.main_domain}`" class="rail-row c-inherit"><span>{{ $t('Main domain') }}</span><span>{{ ov.main_domain }}</span></router-link>
         </div>
         <div class="rail-sec">
           <h3>{{ $t('Usage') }}</h3>
@@ -148,8 +148,8 @@ async function copy(text: string) {
         <div class="rail-sec">
           <h3>litePanel</h3>
           <div class="rail-row"><span>{{ $t('Version') }}</span><span>{{ session.version }}</span></div>
-          <router-link v-if="panel?.newer" to="/updates" class="rail-row" style="color: inherit"><span>{{ $t('Update') }}</span><span class="badge brand">{{ panel.latest }}</span></router-link>
-          <router-link to="/tasks" class="rail-row" style="color: inherit"><span>{{ $t('Running tasks') }}</span><span>{{ tasks.running.length }}</span></router-link>
+          <router-link v-if="panel?.newer" to="/updates" class="rail-row c-inherit"><span>{{ $t('Update') }}</span><span class="badge brand">{{ panel.latest }}</span></router-link>
+          <router-link to="/tasks" class="rail-row c-inherit"><span>{{ $t('Running tasks') }}</span><span>{{ tasks.running.length }}</span></router-link>
         </div>
       </template>
     </template>

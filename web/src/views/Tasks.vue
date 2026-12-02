@@ -55,7 +55,7 @@ async function stop(t: any) {
       <table>
         <thead><tr><th>{{ $t('Task') }}</th><th>{{ $t('Status') }}</th><th>{{ $t('Started by') }}</th><th>{{ $t('Started') }}</th><th>{{ $t('Duration') }}</th><th></th></tr></thead>
         <tbody>
-          <tr v-for="t in list" :key="t.id" style="cursor: pointer" @click="show(t)">
+          <tr class="pointer" v-for="t in list" :key="t.id" @click="show(t)">
             <td><b>{{ t.title }}</b></td>
             <td><span class="badge" :class="cls(t.status)"><span v-if="t.status === 'running'" class="spin" style="width: 10px; height: 10px" />{{ $t(t.status) }}</span></td>
             <td>{{ t.created_by }}</td>
