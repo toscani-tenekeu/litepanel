@@ -128,7 +128,7 @@ fn session_cookie(app: &App, token: &str, max_age: i64) -> HeaderValue {
     .unwrap()
 }
 
-fn new_session(app: &App, user_id: i64, impersonator: Option<i64>, ip: &str, ua: &str) -> Result<HeaderValue, ApiError> {
+pub fn new_session(app: &App, user_id: i64, impersonator: Option<i64>, ip: &str, ua: &str) -> Result<HeaderValue, ApiError> {
     let token = hex(&random_bytes::<32>());
     let t = now();
     app.db.get().execute(
@@ -138,15 +138,18 @@ fn new_session(app: &App, user_id: i64, impersonator: Option<i64>, ip: &str, ua:
     Ok(session_cookie(app, &token, 30 * 24 * 3600))
 }
 
-fn with_cookie(body: Value, cookie: HeaderValue) -> Response {
+pub fn with_cookie(body: Value, cookie: HeaderValue) -> Response {
     let mut res = Json(body).into_response();
     res.headers_mut().insert(SET_COOKIE, cookie);
     res
 }
 
 /// Counts failed sign-ins; returns true when the key is locked.
-fn limited(app: &App, key: &str, fail: bool) -> bool {
-    const MAX: u32 = 10;
+pub fn limited(app: &App, key: &str, fail: bool) -> bool {
+    limited_at(app, key, fail, 10)
+}
+
+pub fn limited_at(app: &App, key: &str, fail: bool, max: u32) -> bool {
     const WINDOW: i64 = 15 * 60;
     let mut m = app.limiter.lock().unwrap_or_else(|e| e.into_inner());
     let t = now();
@@ -157,7 +160,7 @@ fn limited(app: &App, key: &str, fail: bool) -> bool {
     if fail {
         e.0 += 1;
     }
-    e.0 >= MAX
+    e.0 >= max
 }
 
 #[derive(Deserialize)]

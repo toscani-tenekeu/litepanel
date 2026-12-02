@@ -25,9 +25,9 @@ On a fresh server, as root:
 curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/install.sh | bash
 ```
 
-It takes a few seconds and prints the panel address and the `admin` password. You can also install the `.deb` or `.rpm` from the [latest release](https://github.com/toscani-tenekeu/litepanel/releases/latest) with `apt install ./litepanel_*.deb` or `dnf install ./litepanel-*.rpm`. Then:
+It takes a few seconds and prints a one-time setup link (valid 24 hours; get a new one with `litepanel setup-link`). The setup wizard creates your admin account, names the server, and offers to adopt what already runs (web server, database, mail, DNS, firewall) or skip it. Set `LP_NO_WIZARD=1` to skip the wizard and get an `admin` account with a random password instead. You can also install the `.deb` or `.rpm` from the [latest release](https://github.com/toscani-tenekeu/litepanel/releases/latest) with `apt install ./litepanel_*.deb` or `dnf install ./litepanel-*.rpm`. Then:
 
-1. **Sign in** at `http://<server-ip>:8899/`.
+1. **Open the setup link** the installer printed, and follow the wizard. Later, sign in at `http://<server-ip>:8899/`.
 2. **Name the server.** Point a name like `panel.example.com` to the server, set it as the hostname in **Settings** and turn on HTTPS there.
 3. **Add what you need** from **Addons → Catalog**: nginx, PHP and MariaDB for websites, DNS server, Mail and Webmail. Each addon installs what it needs by itself.
 4. **Create a package and an account**, then add the account's domain. Its website, DNS zone and certificate are made for you.
@@ -35,7 +35,7 @@ It takes a few seconds and prints the panel address and the `admin` password. Yo
 Open these ports at your provider if it has a firewall: `8899` (panel), `80`, `443`, `53` TCP/UDP, and `25 465 587 993 995` for mail.
 
 **Update** from **Updates** in the panel (with a rollback to the two previous versions), or run the install command again.
-Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`).
+Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`), `LP_NO_WIZARD=1`.
 
 **Systems:** Ubuntu 24.04+ (recommended), Debian 12/13, AlmaLinux 9/10, Rocky Linux 9/10. x86_64.
 
@@ -109,6 +109,7 @@ Both processes come from the same binary.
 ```
 litepanel status                      panel and agent status
 litepanel accounts                    list accounts
+litepanel setup-link                  new one-time setup link (before the first admin exists)
 litepanel accounts --features         "name status off-list" per account (for addon scripts)
 litepanel create-admin <name>         new admin, prints its password
 litepanel reset-password <name>       new random password [--disable-2fa]

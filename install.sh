@@ -5,6 +5,8 @@
 #   LP_PORT=8899          panel port
 #   LP_BINARY=/path       install this binary instead of downloading the latest release
 #   LP_VERSION=v0.1.0     install a given release instead of the latest
+#   LP_NO_WIZARD=1        skip the setup wizard: create the admin now and print its password
+#   LP_ADMIN_USER=name    same, with this admin username (default "admin")
 set -euo pipefail
 
 REPO="toscani-tenekeu/litepanel"
@@ -257,8 +259,13 @@ for _ in $(seq 1 25); do
   sleep 0.2
 done
 admin_out=""
+setup_out=""
 if ! runuser -u litepanel -- "$BIN" accounts 2>/dev/null | awk 'NR>1 && $2=="admin"' | grep -q .; then
-  admin_out="$(runuser -u litepanel -- "$BIN" create-admin admin)"
+  if [ -n "${LP_NO_WIZARD:-}" ] || [ -n "${LP_ADMIN_USER:-}" ]; then
+    admin_out="$(runuser -u litepanel -- "$BIN" create-admin "${LP_ADMIN_USER:-admin}")"
+  else
+    setup_out="$(runuser -u litepanel -- "$BIN" setup-link)"
+  fi
 fi
 
 # The address to show at the end; a missing "ip" or "hostname -I" must not stop the install.
@@ -267,7 +274,12 @@ ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src
 
 echo
 say "litePanel $("$BIN" version | awk '{print $2}') is installed."
-echo "    Open: http://${ip:-your-server-ip}:${PORT}/"
+if [ -n "$setup_out" ]; then
+  echo "$setup_out" | sed 's/^/    /'
+  echo "    Lost the link? Run: litepanel setup-link"
+else
+  echo "    Open: http://${ip:-your-server-ip}:${PORT}/"
+fi
 if [ -n "$admin_out" ]; then
   echo "$admin_out" | sed 's/^/    /'
   echo "    Save this password now. Reset it later with: litepanel reset-password admin"

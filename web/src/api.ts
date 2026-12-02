@@ -129,7 +129,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) {
     if (res.status === 401 && path !== '/auth/login') {
       session.user = null
-      if (location.pathname !== '/login') location.href = '/login'
+      if (location.pathname !== '/login' && !location.pathname.startsWith('/setup/')) location.href = '/login'
     }
     throw new ApiError(res.status, t(data?.error || `Request failed (${res.status})`))
   }

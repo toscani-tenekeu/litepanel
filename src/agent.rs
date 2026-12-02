@@ -292,6 +292,7 @@ async fn handle(req: Req) -> Resp {
             user_limits(&name, disk_mb, inodes, cpu_pct, ram_mb).await
         }
         Req::ServiceList => service_list().await,
+        Req::DetectServices => detect_services().await,
         Req::ServiceAction { unit, action } => service_action(&unit, &action).await,
         Req::ServiceLogs { unit, lines } => service_logs(&unit, lines).await,
         Req::FirewallStatus => firewall_status().await,
@@ -701,6 +702,36 @@ async fn service_list() -> Result<Value, String> {
         }));
     }
     Ok(Value::Array(list))
+}
+
+/// What the server already runs, grouped for the setup wizard. Only reads.
+async fn detect_services() -> Result<Value, String> {
+    // (kind, label, units, addon that manages it)
+    const DEFS: &[(&str, &str, &[&str], &str)] = &[
+        ("web", "nginx", &["nginx.service"], "nginx"),
+        ("web", "Apache", &["apache2.service", "httpd.service"], "apache"),
+        ("web", "LiteSpeed", &["lshttpd.service", "lsws.service", "openlitespeed.service"], "litespeed"),
+        ("web", "Caddy", &["caddy.service"], ""),
+        ("database", "MariaDB / MySQL", &["mariadb.service", "mysql.service", "mysqld.service"], "mariadb"),
+        ("database", "PostgreSQL", &["postgresql.service"], "postgresql"),
+        ("mail", "Postfix", &["postfix.service"], "mail"),
+        ("mail", "Exim", &["exim4.service"], ""),
+        ("mail", "Dovecot", &["dovecot.service"], "mail"),
+        ("dns", "PowerDNS", &["pdns.service"], "dns"),
+        ("dns", "BIND", &["named.service", "bind9.service"], ""),
+        ("firewall", "ufw", &["ufw.service"], "firewall"),
+        ("firewall", "firewalld", &["firewalld.service"], ""),
+        ("firewall", "nftables", &["nftables.service"], "firewall"),
+    ];
+    let files = run("systemctl", &["list-unit-files", "--type=service", "--no-legend", "--no-pager"]).await.unwrap_or_default();
+    let present: std::collections::HashSet<&str> = files.lines().filter_map(|l| l.split_whitespace().next()).collect();
+    let mut out = Vec::new();
+    for (kind, label, units, addon) in DEFS {
+        let Some(unit) = units.iter().find(|u| present.contains(**u)) else { continue };
+        let active = run("systemctl", &["is-active", unit]).await.map(|s| s.trim() == "active").unwrap_or(false);
+        out.push(json!({ "kind": kind, "name": label, "unit": unit, "active": active, "addon": addon }));
+    }
+    Ok(Value::Array(out))
 }
 
 async fn service_action(unit: &str, action: &str) -> Result<Value, String> {

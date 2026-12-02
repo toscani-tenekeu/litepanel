@@ -9,6 +9,7 @@ import { thumb } from './theme'
 
 const routes = [
   { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
+  { path: '/setup/:token', component: () => import('./views/Setup.vue'), meta: { public: true } },
   { path: '/', component: () => import('./views/Dashboard.vue'), meta: { immersive: true } },
   { path: '/accounts', component: () => import('./views/Accounts.vue'), meta: { roles: ['admin', 'reseller'], immersive: true } },
   { path: '/accounts/:id', component: () => import('./views/AccountDetail.vue'), meta: { roles: ['admin', 'reseller'] } },
