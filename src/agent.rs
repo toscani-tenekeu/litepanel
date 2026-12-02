@@ -812,7 +812,7 @@ async fn service_action(unit: &str, action: &str) -> Result<Value, String> {
     if !util::valid_unit(unit) {
         return Err("Invalid service name".into());
     }
-    if !["start", "stop", "restart", "reload", "enable", "disable"].contains(&action) {
+    if !["start", "stop", "restart", "reload", "enable", "disable", "reset-failed"].contains(&action) {
         return Err("Invalid action".into());
     }
     let own = unit.starts_with("litepanel");

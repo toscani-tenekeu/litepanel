@@ -61,11 +61,20 @@ async function showLogs(s: any) {
             <td><span class="badge" :class="s.enabled === 'enabled' ? 'ok' : ''">{{ s.enabled || '-' }}</span></td>
             <td class="actions">
               <button class="btn sm ghost" @click="showLogs(s)"><Icon name="file" :size="15" />{{ $t('Logs') }}</button>
-              <button v-if="s.active !== 'active'" class="btn sm" :disabled="!!busy" @click="act(s, 'start')"><Icon name="play" :size="14" />{{ $t('Start') }}</button>
-              <template v-else>
+              <!-- running: Restart + Stop. exited (oneshot): Run again. failed: Start, Restart, Reset failed. inactive: Start. -->
+              <template v-if="s.active === 'active' && s.sub === 'exited'">
+                <button class="btn sm" :disabled="!!busy" @click="act(s, 'restart')"><Icon name="refresh" :size="14" />{{ $t('Run again') }}</button>
+              </template>
+              <template v-else-if="s.active === 'active'">
                 <button class="btn sm" :disabled="!!busy" @click="act(s, 'restart')"><Icon name="refresh" :size="14" />{{ $t('Restart') }}</button>
                 <button v-if="!s.unit.startsWith('litepanel')" class="btn sm" :disabled="!!busy" @click="act(s, 'stop')"><Icon name="stop" :size="14" />{{ $t('Stop') }}</button>
               </template>
+              <template v-else-if="s.active === 'failed'">
+                <button class="btn sm" :disabled="!!busy" @click="act(s, 'start')"><Icon name="play" :size="14" />{{ $t('Start') }}</button>
+                <button class="btn sm" :disabled="!!busy" @click="act(s, 'restart')"><Icon name="refresh" :size="14" />{{ $t('Restart') }}</button>
+                <button class="btn sm ghost" :disabled="!!busy" @click="act(s, 'reset-failed')">{{ $t('Reset failed') }}</button>
+              </template>
+              <button v-else-if="s.active === 'inactive'" class="btn sm" :disabled="!!busy" @click="act(s, 'start')"><Icon name="play" :size="14" />{{ $t('Start') }}</button>
               <button v-if="s.enabled === 'disabled'" class="btn sm ghost" :disabled="!!busy" @click="act(s, 'enable')">{{ $t('Enable') }}</button>
               <button v-else-if="s.enabled === 'enabled' && !s.unit.startsWith('litepanel')" class="btn sm ghost" :disabled="!!busy" @click="act(s, 'disable')">{{ $t('Disable') }}</button>
             </td>

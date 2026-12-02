@@ -387,6 +387,8 @@ export default {
  "Source removed": "Source retirée",
  "Sources": "Sources",
  "Start": "Démarrer",
+ "Run again": "Relancer",
+ "Reset failed": "Réinitialiser l'échec",
  "Started": "Début",
  "Started by": "Lancée par",
  "State": "État",
