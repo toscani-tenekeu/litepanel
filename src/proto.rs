@@ -19,6 +19,8 @@ pub enum Req {
     UserUnsuspend { name: String },
     UserLimits { name: String, disk_mb: u64, inodes: u64, cpu_pct: u32, ram_mb: u64 },
     ServiceList,
+    /// Services the server already runs (web, database, mail, DNS, firewall), for the setup wizard.
+    DetectServices,
     ServiceAction { unit: String, action: String },
     ServiceLogs { unit: String, lines: u32 },
     FirewallStatus,

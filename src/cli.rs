@@ -54,6 +54,33 @@ pub fn create_admin(username: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Prints a new one-time setup link (valid 24 hours) while no admin exists.
+pub fn setup_link() -> Result<(), String> {
+    let db = open()?;
+    let conn = db.get();
+    if crate::panel::setup::admin_exists(&conn) {
+        return Err("an admin already exists; use reset-password to get back in".into());
+    }
+    let token = crate::panel::setup::make_token(&conn);
+    let tls = crate::panel::db::setting(&conn, "tls_enabled").as_deref() == Some("1");
+    let host = crate::panel::db::setting(&conn, "tls_domain").filter(|_| tls).unwrap_or_else(server_address);
+    println!(
+        "Open this link to set up litePanel (works once, valid 24 hours):\n  {}://{host}:{}/setup/{token}",
+        if tls { "https" } else { "http" },
+        crate::util::panel_port()
+    );
+    Ok(())
+}
+
+/// The server's main address, found without sending anything.
+fn server_address() -> String {
+    std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| s.connect("1.1.1.1:80").map(|_| s))
+        .and_then(|s| s.local_addr())
+        .map(|a| a.ip().to_string())
+        .unwrap_or_else(|_| "your-server-ip".into())
+}
+
 pub fn reset_password(username: &str, disable_2fa: bool) -> Result<(), String> {
     let db = open()?;
     let conn = db.get();

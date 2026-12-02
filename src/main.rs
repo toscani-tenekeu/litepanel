@@ -18,6 +18,7 @@ Services (started by systemd):
 
 Tools:
   create-admin <username>       Create an admin account and print its password
+  setup-link                    Print a new one-time link to the setup wizard (before the first admin exists)
   reset-password <username>     Set a new random password [--disable-2fa]
   accounts                      List accounts
   domains                       List domains: name kind parent owner status
@@ -70,6 +71,7 @@ fn main() {
             Some(u) => cli::create_admin(u),
             None => Err("usage: litepanel create-admin <username>".into()),
         },
+        "setup-link" => cli::setup_link(),
         "reset-password" => match args.get(1) {
             Some(u) => cli::reset_password(u, args.iter().any(|a| a == "--disable-2fa")),
             None => Err("usage: litepanel reset-password <username> [--disable-2fa]".into()),

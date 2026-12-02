@@ -10,6 +10,7 @@ pub mod db;
 pub mod domains;
 pub mod files;
 pub mod redirect;
+pub mod setup;
 pub mod system;
 pub mod tasks;
 pub mod terminal;
@@ -281,6 +282,9 @@ impl FromRequestParts<App> for Auth {
 pub fn router(app: App) -> Router {
     Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true, "version": VERSION })) }))
+        .route("/api/setup/check/{token}", get(setup::check))
+        .route("/api/setup/admin/{token}", post(setup::create_admin))
+        .route("/api/setup/detect", get(setup::detect))
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/return", post(auth::return_to_self))
