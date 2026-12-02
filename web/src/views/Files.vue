@@ -547,7 +547,7 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
     <!-- toolbar -->
     <div class="fx-bar">
       <div class="row fx-nav">
-        <button class="btn sm ghost icon" :title="$t('Back')" @click="router.back()"><Icon name="chevron" :size="16" style="transform: rotate(180deg)" /></button>
+        <button class="btn sm ghost icon" :title="$t('Back')" @click="router.back()"><Icon class="flip" name="chevron" :size="16" /></button>
         <button class="btn sm ghost icon" :title="$t('Forward')" @click="router.forward()"><Icon name="chevron" :size="16" /></button>
         <button class="btn sm ghost icon" :title="$t('Up')" :disabled="!path" @click="go(parent)"><Icon name="up" :size="16" /></button>
       </div>
@@ -599,7 +599,7 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
         <div v-if="uploads.length" class="uploads">
           <div v-for="(u, i) in uploads" :key="i" class="row small" style="justify-content: space-between">
             <span>{{ u.name }}</span>
-            <span v-if="u.error" style="color: var(--bad)">{{ u.error }}</span>
+            <span class="c-bad" v-if="u.error">{{ u.error }}</span>
             <span v-else class="muted">{{ u.pct }}%</span>
           </div>
         </div>
@@ -611,7 +611,7 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
             <thead><tr><th>{{ $t('Found') }}</th><th>{{ $t('Size') }}</th><th>{{ $t('Modified') }}</th></tr></thead>
             <tbody>
               <tr v-for="r in results" :key="r.path" class="fx-row" @dblclick="openResult(r)" @click="touch && openResult(r)">
-                <td><span class="row" style="gap: 8px; flex-wrap: nowrap"><FileIcon :name="r.path" :dir="r.dir" :size="22" /><span>{{ r.path }}</span></span></td>
+                <td><span class="row gap-2 nowrap"><FileIcon :name="r.path" :dir="r.dir" :size="22" /><span>{{ r.path }}</span></span></td>
                 <td class="muted small">{{ r.dir ? '' : bytes(r.size) }}</td>
                 <td class="muted small">{{ date(r.mtime) }}</td>
               </tr>
@@ -629,7 +629,7 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
                 <th class="sortable" @click="sortBy('name')">{{ $t('Name') }}<span v-if="sortKey === 'name'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
                 <th class="sortable" @click="sortBy('mtime')">{{ $t('Modified') }}<span v-if="sortKey === 'mtime'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
                 <th class="sortable" @click="sortBy('kind')">{{ $t('Type') }}<span v-if="sortKey === 'kind'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
-                <th class="sortable" style="text-align: right" @click="sortBy('size')">{{ $t('Size') }}<span v-if="sortKey === 'size'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
+                <th class="sortable ta-r" @click="sortBy('size')">{{ $t('Size') }}<span v-if="sortKey === 'size'">{{ sortDesc ? ' ↓' : ' ↑' }}</span></th>
                 <th>{{ $t('Mode') }}</th>
               </tr>
             </thead>
@@ -659,7 +659,7 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
                 </td>
                 <td class="muted small">{{ date(it.mtime) }}</td>
                 <td class="muted small">{{ kindLabel(it) }}</td>
-                <td class="muted small" style="text-align: right">{{ it.dir ? '' : bytes(it.size) }}</td>
+                <td class="muted small ta-r">{{ it.dir ? '' : bytes(it.size) }}</td>
                 <td class="mono muted small">{{ it.mode }}</td>
               </tr>
             </tbody>
@@ -720,9 +720,9 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
 
   <Modal v-if="zipping" :title="$t('Compress')" @close="zipping = null">
     <form id="zp" class="form" @submit.prevent="compress">
-      <p class="muted" style="margin: 0">{{ $t('{0} item(s) into one archive, in this folder.', [zipping.names.length]) }}</p>
+      <p class="muted m0">{{ $t('{0} item(s) into one archive, in this folder.', [zipping.names.length]) }}</p>
       <label class="field"><span>{{ $t('Archive name') }}</span>
-        <div class="row" style="flex-wrap: nowrap"><input v-model="zipping.name" autofocus required maxlength="200" />
+        <div class="row nowrap"><input v-model="zipping.name" autofocus required maxlength="200" />
           <select v-model="zipping.format" style="width: 8rem"><option v-for="f in formats" :key="f" :value="f">.{{ f }}</option></select></div>
       </label>
     </form>
@@ -753,7 +753,7 @@ const iconSize = computed(() => (view.value === 'grid' ? 56 : view.value === 'co
   </Modal>
 
   <Modal v-if="props_" :title="props_.name" @close="props_ = null">
-    <div class="row" style="gap: 16px; flex-wrap: nowrap; margin-bottom: 1rem">
+    <div class="row gap-4 nowrap mb-4">
       <FileIcon :name="props_.name" :dir="props_.dir" :link="props_.link" :size="64" />
       <div><b>{{ props_.name }}</b><div class="muted small">{{ kindLabel(props_) }}</div></div>
     </div>

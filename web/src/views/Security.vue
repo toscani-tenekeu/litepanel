@@ -72,7 +72,7 @@ async function deleteToken(t: any) {
     <button v-for="[k, l] in [['password', 'Password'], ['2fa', 'Two-factor'], ['sessions', 'Sessions'], ['tokens', 'API tokens']]" :key="k" :class="{ on: tab === k }" @click="tab = k">{{ $t(l) }}</button>
   </div>
 
-  <div v-if="tab === 'password'" class="grid g2" style="align-items: start">
+  <div v-if="tab === 'password'" class="grid g2 ai-start">
     <form class="card form" @submit.prevent="changePw">
       <h2>{{ $t('Change password') }}</h2>
       <label class="field"><span>{{ $t('Current password') }}</span><input v-model="cur" type="password" autocomplete="current-password" required /></label>
@@ -91,9 +91,9 @@ async function deleteToken(t: any) {
     </div>
   </div>
 
-  <div v-else-if="tab === '2fa'" class="card" style="max-width: 640px">
+  <div v-else-if="tab === '2fa'" class="card maxw-form">
     <template v-if="session.user?.totp_enabled">
-      <div class="note ok" style="margin-bottom: 16px">{{ $t('Two-factor sign-in is on. You need a code from your authenticator app to sign in.') }}</div>
+      <div class="note ok mb-4">{{ $t('Two-factor sign-in is on. You need a code from your authenticator app to sign in.') }}</div>
       <form class="form" @submit.prevent="disableTotp">
         <label class="field"><span>{{ $t('Password') }}</span><input v-model="offPw" type="password" required /><small>{{ $t('Enter your password to turn 2FA off.') }}</small></label>
         <div><button class="btn danger">{{ $t('Turn off 2FA') }}</button></div>
@@ -160,7 +160,7 @@ async function deleteToken(t: any) {
   </div>
 
   <Modal v-if="newToken" :title="$t('Your new token')" @close="newToken = ''">
-    <p style="margin-top: 0">{{ $t('Copy it now. It is shown only once.') }}</p>
+    <p class="mt-0">{{ $t('Copy it now. It is shown only once.') }}</p>
     <div class="secret">{{ newToken }}</div>
     <template #foot><button class="btn primary" @click="newToken = ''">{{ $t('Done') }}</button></template>
   </Modal>

@@ -114,7 +114,7 @@ async function confirmRemove() {
 
     <div class="dom-grid">
       <router-link v-for="d in rows" :key="d.id" :to="`/domains/${d.name}`" class="dom-card">
-        <div class="spread" style="align-items: flex-start">
+        <div class="spread ai-start">
           <div style="min-width: 0">
             <div class="dom-name"><span v-if="!manager" class="dh-dot inline" :class="certs[d.name] === 'Active' ? 'ok' : 'warn'" :title="certs[d.name] === 'Active' ? 'HTTPS' : $t('Not secure yet')" />{{ d.name }}</div>
             <div class="muted small">{{ $t(d.kind) }}<template v-if="d.parent"> · {{ $t('of {0}', [d.parent]) }}</template><template v-if="manager"> · {{ d.owner }}</template></div>
@@ -132,10 +132,10 @@ async function confirmRemove() {
 
   <Modal v-if="removing" :title="$t('Remove {0}', [removing.d.name])" @close="removing = null">
     <div class="form">
-      <p style="margin: 0">{{ $t('The domain stops answering: its site, certificate and DNS zone are removed.') }}<template v-if="removing.d.kind === 'domain'"> {{ $t('Its subdomains and aliases are removed too.') }}</template></p>
+      <p class="m0">{{ $t('The domain stops answering: its site, certificate and DNS zone are removed.') }}<template v-if="removing.d.kind === 'domain'"> {{ $t('Its subdomains and aliases are removed too.') }}</template></p>
       <label class="check"><input v-model="removing.files" type="checkbox" /><span><b>{{ $t('Also delete the site files') }}</b><small>{{ $t('Its folder in sites/. Unticked, the files stay in the home folder.') }}</small></span></label>
       <label class="check"><input v-model="removing.mail" type="checkbox" /><span><b>{{ $t('Also delete the email') }}</b><small>{{ $t('Every mailbox of this domain and the messages in it. Unticked, the messages stay in ~/mail.') }}</small></span></label>
-      <p v-if="removing.files || removing.mail" class="error-text" style="margin: 0">{{ $t('This cannot be undone.') }}</p>
+      <p v-if="removing.files || removing.mail" class="error-text m0">{{ $t('This cannot be undone.') }}</p>
     </div>
     <template #foot>
       <button class="btn" @click="removing = null">{{ $t('Cancel') }}</button>

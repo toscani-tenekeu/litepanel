@@ -192,7 +192,7 @@ async function undo() {
     <div class="stack">
       <div class="card spread">
         <div>
-          <h2 style="margin: 0">{{ $t('Firewall is {0}', [st.active ? $t('on') : $t('off')]) }}</h2>
+          <h2 class="m0">{{ $t('Firewall is {0}', [st.active ? $t('on') : $t('off')]) }}</h2>
           <div class="muted small">{{ $t('Always open: TCP {0} (SSH and the panel).', [always.join(', ')]) }}</div>
         </div>
         <label class="check"><input type="checkbox" v-model="enabled" />{{ $t('Turn on') }}</label>
@@ -232,7 +232,7 @@ async function undo() {
       <div class="grid g2">
         <div class="card">
           <h2>{{ $t('Open TCP ports') }}</h2>
-          <div class="row" style="margin-bottom: 12px">
+          <div class="row mb-3">
             <span v-for="g in groups(tcp)" :key="g.from" class="badge brand">{{ rangeLabel(g) }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" :aria-label="$t('Close')" @click="tcp = without(tcp, g)"><Icon name="x" :size="12" /></button></span>
             <span v-if="!tcp.length" class="muted small">{{ $t('No extra ports.') }}</span>
           </div>
@@ -243,7 +243,7 @@ async function undo() {
         </div>
         <div class="card">
           <h2>{{ $t('Open UDP ports') }}</h2>
-          <div class="row" style="margin-bottom: 12px">
+          <div class="row mb-3">
             <span v-for="g in groups(udp)" :key="g.from" class="badge brand">{{ rangeLabel(g) }}<button class="btn ghost sm icon" style="height: 18px; width: 18px" :aria-label="$t('Close')" @click="udp = without(udp, g)"><Icon name="x" :size="12" /></button></span>
             <span v-if="!udp.length" class="muted small">{{ $t('No UDP ports open.') }}</span>
           </div>
@@ -281,8 +281,8 @@ async function undo() {
         <ul style="margin: 6px 0 0; padding-left: 18px"><li v-for="r in review.risks" :key="r">{{ r }}</li></ul>
       </div>
       <div v-else class="note ok">{{ $t('Nothing running on this server is cut off by these rules.') }}</div>
-      <p v-for="n in review.notes" :key="n" class="muted" style="margin: 0">{{ n }}</p>
-      <p class="muted small" style="margin: 0">{{ $t('The rules are tried for a minute first. If you lose access, they undo themselves.') }}</p>
+      <p v-for="n in review.notes" :key="n" class="muted m0">{{ n }}</p>
+      <p class="muted small m0">{{ $t('The rules are tried for a minute first. If you lose access, they undo themselves.') }}</p>
     </div>
     <template #foot>
       <button class="btn" @click="review = null">{{ $t('Cancel') }}</button>

@@ -55,7 +55,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         <div v-else-if="kind === 'audio'" class="viewer-audio"><Icon name="file" :size="48" /><b>{{ name }}</b><audio :key="src" :src="src" controls autoplay /></div>
         <iframe v-else-if="kind === 'pdf'" :key="src" :src="src" class="viewer-pdf" :title="name" />
       </div>
-      <button v-if="names.length > 1" class="viewer-nav prev" :aria-label="$t('Previous')" @click="go(-1)"><Icon name="chevron" :size="22" style="transform: rotate(180deg)" /></button>
+      <button v-if="names.length > 1" class="viewer-nav prev" :aria-label="$t('Previous')" @click="go(-1)"><Icon class="flip" name="chevron" :size="22" /></button>
       <button v-if="names.length > 1" class="viewer-nav next" :aria-label="$t('Next')" @click="go(1)"><Icon name="chevron" :size="22" /></button>
     </div>
   </Teleport>
