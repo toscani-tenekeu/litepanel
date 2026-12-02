@@ -40,5 +40,5 @@ const label = (a: string) => a.replace(/_/g, ' ')
       <div v-if="!list.length" class="empty">{{ $t('Nothing yet.') }}</div>
     </div>
   </div>
-  <div v-if="more" style="margin-top: 12px"><button class="btn" @click="load(true)">{{ $t('Load more') }}</button></div>
+  <div class="mt-3" v-if="more"><button class="btn" @click="load(true)">{{ $t('Load more') }}</button></div>
 </template>

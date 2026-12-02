@@ -115,7 +115,7 @@ const iconFor = (dark: boolean) => (dark && f.value.favicon_dark) || f.value.fav
 
       <section class="card">
         <h2>{{ $t('Logos and icons') }}</h2>
-        <p class="muted small" style="margin: 0 0 1rem">{{ $t('PNG, JPEG, WebP, ICO or SVG, up to 256 KB. Without a dark version, the light one is used in both themes.') }} {{ $t('A logo replaces the panel name in the menu, so include the name in it.') }}</p>
+        <p class="muted small m0 mb-4">{{ $t('PNG, JPEG, WebP, ICO or SVG, up to 256 KB. Without a dark version, the light one is used in both themes.') }} {{ $t('A logo replaces the panel name in the menu, so include the name in it.') }}</p>
         <div class="bd-pics">
           <div v-for="p in pictures" :key="p.kind" class="bd-pic">
             <div class="bd-pic-view" :class="p.theme">
@@ -127,7 +127,7 @@ const iconFor = (dark: boolean) => (dark && f.value.favicon_dark) || f.value.fav
               <b>{{ $t(p.label) }}</b>
               <span class="muted small">{{ $t(p.hint) }}</span>
             </div>
-            <div class="row" style="gap: 4px; flex-wrap: nowrap">
+            <div class="row gap-1 nowrap">
               <button type="button" class="btn sm" @click="inputs[p.kind]?.click()"><Icon name="upload" :size="14" />{{ $t(f[p.kind] ? 'Replace' : 'Upload') }}</button>
               <button v-if="f[p.kind]" type="button" class="btn sm icon ghost danger" :title="$t('Remove')" @click="remove(p.kind)"><Icon name="trash" :size="14" /></button>
             </div>

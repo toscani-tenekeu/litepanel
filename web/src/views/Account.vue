@@ -25,7 +25,7 @@ async function saveEmail() {
     <router-link to="/security" class="btn"><Icon name="lock" />{{ $t('Security') }}</router-link>
   </div>
 
-  <div class="grid g2" style="align-items: start">
+  <div class="grid g2 ai-start">
     <div class="card">
       <h2><Icon name="user" /> {{ $t('Profile') }}</h2>
       <table class="kv"><tbody>

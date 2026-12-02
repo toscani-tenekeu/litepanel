@@ -143,7 +143,7 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
 
   <Modal v-if="created" :title="$t('Account created')" @close="created = null">
     <div class="stack">
-      <p style="margin: 0" v-if="created.password">{{ $t('Share these sign-in details with the account owner. The password is shown only once.') }}</p>
+      <p class="m0" v-if="created.password">{{ $t('Share these sign-in details with the account owner. The password is shown only once.') }}</p>
       <div v-if="created.password" class="secret">{{ $t('Username: {0}', [created.username]) }}<br />{{ $t('Password: {0}', [created.password]) }}</div>
       <div v-if="created.warning" class="note warn">{{ created.warning }}</div>
     </div>

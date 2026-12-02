@@ -204,7 +204,7 @@ const tools = computed(() =>
         <div v-if="has('mail', 'mailboxes')" class="card">
           <div class="spread"><h2><Icon name="mail" /> {{ $t('Email') }}</h2><router-link class="btn sm" to="/p/mail/mailboxes"><Icon name="plus" :size="15" />{{ $t('New email account') }}</router-link></div>
           <table v-if="mail.length"><tbody>
-            <tr v-for="m in mail" :key="m.id"><td><Icon name="mail" :size="15" class="muted" /> {{ m.address }}</td><td class="muted small" style="text-align: right">{{ m.used }} / {{ m.quota }}</td></tr>
+            <tr v-for="m in mail" :key="m.id"><td><Icon name="mail" :size="15" class="muted" /> {{ m.address }}</td><td class="muted small ta-r">{{ m.used }} / {{ m.quota }}</td></tr>
           </tbody></table>
           <p v-else class="muted">{{ $t('No email account on this domain yet.') }}</p>
         </div>

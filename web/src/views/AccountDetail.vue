@@ -113,7 +113,7 @@ async function loginAs() {
       </div>
     </div>
 
-    <div v-if="a.role === 'user'" class="card flush" style="margin-top: 16px">
+    <div v-if="a.role === 'user'" class="card flush mt-4">
       <div class="card-head"><h2>{{ $t('Domains') }}</h2><span class="muted small">{{ domains.length }}</span></div>
       <table>
         <tbody>
