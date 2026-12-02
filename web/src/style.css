@@ -274,6 +274,9 @@ a.nav-wait::after { content: ''; position: absolute; top: var(--sp-2); right: va
 .shell.auto .side:not(:hover) .pin span { opacity: 0; }
 .shell.auto .side:not(:hover) .pin { justify-content: center; padding: 0; }
 .shell.auto .side:not(:hover) .side-brand span { display: none; }
+.side-brand .logo-mark { display: none; }
+.shell.auto .side:not(:hover) .side-brand .logo-full { display: none; }
+.shell.auto .side:not(:hover) .side-brand .logo-mark { display: block; }
 .shell.auto .main { padding-left: var(--rail-w); }
 /* a floating sidebar is set apart by a thin border */
 .shell.auto .side:hover, .side.open, .shell.auto .side.open { border-right: 1px solid var(--border); }

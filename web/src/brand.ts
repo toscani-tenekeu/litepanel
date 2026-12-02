@@ -21,14 +21,21 @@ export const brandLogo = computed(() => (isDark.value && brand.logo_dark) || bra
 // The browser tab icon follows the theme too; without one, the panel's own stays.
 function applyFavicon() {
   const url = (isDark.value && brand.favicon_dark) || brand.favicon
-  let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')
-  if (!link) {
-    link = document.createElement('link')
+  let links = [...document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')]
+  if (!links.length) {
+    const link = document.createElement('link')
     link.rel = 'icon'
     document.head.appendChild(link)
+    links = [link]
   }
-  if (link.dataset.default === undefined) link.dataset.default = link.getAttribute('href') || ''
-  link.href = url || link.dataset.default
+  // the page declares an SVG and a PNG icon: a custom one replaces both
+  for (const link of links) {
+    if (link.dataset.default === undefined) link.dataset.default = link.getAttribute('href') || ''
+    link.href = url || link.dataset.default
+    if (url) link.removeAttribute('type')
+    else if (link.dataset.default.endsWith('.svg')) link.type = 'image/svg+xml'
+    else if (link.dataset.default.endsWith('.png')) link.type = 'image/png'
+  }
 }
 watch(isDark, applyFavicon)
 

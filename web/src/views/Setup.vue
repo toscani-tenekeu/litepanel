@@ -156,7 +156,7 @@ function open() {
 <template>
   <div class="login">
     <section class="login-brand" aria-hidden="true">
-      <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo lg" /><template v-else><span class="mark"><Logo :size="32" /></span>{{ brand.name || $t('litePanel') }}</template></div>
+      <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo lg" /><template v-else-if="brand.name"><span class="mark"><Logo :size="32" /></span>{{ brand.name }}</template><Logo v-else variant="full" tone="white" :size="40" /></div>
       <div>
         <h1>{{ $t('Set up your server.') }}</h1>
         <p>{{ $t('Create the admin account, pick what litePanel should look after, and you are done. Nothing that already runs is changed unless you say so.') }}</p>
@@ -165,7 +165,7 @@ function open() {
     </section>
     <div class="login-side">
       <div class="login-card setup-card">
-        <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else><Logo />{{ brand.name || $t('litePanel') }}</template></div>
+        <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="brand.name"><Logo />{{ brand.name }}</template><Logo v-else variant="full" :size="32" /></div>
 
         <div v-if="step === -1" class="muted row"><span class="spin" />{{ $t('Checking the setup link...') }}</div>
 
