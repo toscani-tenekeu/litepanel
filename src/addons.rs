@@ -28,6 +28,8 @@ pub const EVENTS: &[&str] = &[
     "account.package_changed",
     // Features turned on or off for an account (own choice, package, or reseller above).
     "account.features_changed",
+    // An account went over its monthly bandwidth limit (once per account and month).
+    "account.bandwidth_exceeded",
     "domain.added",
     "domain.removed",
     "server.hostname_changed",
