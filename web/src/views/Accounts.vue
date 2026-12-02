@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import Overview from '../components/layout/Overview.vue'
 import FeaturePicker from '../components/FeaturePicker.vue'
-import { session, get, post, attempt, loadSession, date, confirmAction } from '../api'
+import Meter from '../components/Meter.vue'
+import { session, get, post, patch, del, attempt, loadSession, date, ago, confirmAction, limit, mb, toast } from '../api'
+import { locale } from '../i18n'
 
 const router = useRouter()
 const isAdmin = computed(() => session.user?.role === 'admin')
@@ -27,11 +29,25 @@ async function load() {
 }
 // ?new=1 (from search): open the form at once.
 const qroute = useRoute()
-onMounted(async () => { await load(); if (qroute.query.new) open() })
+const closeMenu = (e: Event) => { if (!(e.target as HTMLElement).closest('.menu-wrap')) menu.value = null }
+onMounted(async () => { document.addEventListener('click', closeMenu); await load(); if (qroute.query.new) open() })
+onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 
-const rows = computed(() =>
-  list.value.filter((a) => (tab.value === 'all' || a.role === tab.value) && (!q.value || a.username.includes(q.value.toLowerCase()) || a.email.includes(q.value))),
-)
+const sort = ref<'username' | 'created_at' | 'domains'>('username')
+const asc = ref(true)
+function sortBy(k: typeof sort.value) {
+  if (sort.value === k) asc.value = !asc.value
+  else { sort.value = k; asc.value = k === 'username' }
+}
+const rows = computed(() => {
+  const n = q.value.toLowerCase()
+  const f = list.value.filter((a) => (tab.value === 'all' || a.role === tab.value) && (!n || a.username.includes(n) || (a.email || '').toLowerCase().includes(n)))
+  const d = asc.value ? 1 : -1
+  return f.sort((x, y) => d * (sort.value === 'username' ? x.username.localeCompare(y.username) : (x[sort.value] || 0) - (y[sort.value] || 0)))
+})
+// A reseller's own package, and what it has given out to its accounts.
+const own = computed(() => session.package)
+const given = (f: string) => list.value.reduce((n, a) => n + (packages.value.find((p) => p.id === a.package_id)?.[f] || 0), 0)
 const choices = computed(() => packages.value.filter((p) => p.kind === form.value.role && (isAdmin.value ? p.owner_id == null : true)))
 
 function open() {
@@ -60,7 +76,42 @@ async function loginAs(a: any) {
   }
 }
 
-const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'brand' : '')
+const initials = (n: string) => n.slice(0, 2).toUpperCase()
+const when = (ts: number) => (Date.now() / 1000 - ts < 30 * 86400 ? ago(ts) : new Date(ts * 1000).toLocaleDateString(locale(), { dateStyle: 'medium' }))
+
+// Row menu and the two small forms it opens.
+const menu = ref<number | null>(null)
+const sub = ref<{ kind: 'package' | 'password'; a: any } | null>(null)
+const newPkg = ref<number | null>(null)
+const newPass = ref('')
+const pkgChoices = computed(() => packages.value.filter((p) => sub.value && p.kind === sub.value.a.role && (isAdmin.value ? p.owner_id == null : true)))
+function openSub(kind: 'package' | 'password', a: any) {
+  menu.value = null
+  newPkg.value = a.package_id
+  newPass.value = ''
+  sub.value = { kind, a }
+}
+async function saveSub() {
+  const a = sub.value!.a
+  const body = sub.value!.kind === 'package' ? { package_id: newPkg.value } : { password: newPass.value }
+  let r: any
+  if (await attempt(async () => (r = await patch(`/accounts/${a.id}`, body)), 'Saved')) {
+    if (r?.warning) toast(r.warning, 'error')
+    sub.value = null
+    load()
+  }
+}
+async function toggle(a: any) {
+  menu.value = null
+  const s = a.status === 'active'
+  if (s && !(await confirmAction('Suspend account', `Suspend ${a.username}? They cannot sign in and their processes stop.${a.role === 'reseller' ? ' All accounts of this reseller are suspended too.' : ''}`, 'Suspend'))) return
+  if (await attempt(() => post(`/accounts/${a.id}/${s ? 'suspend' : 'unsuspend'}`), s ? 'Account suspended' : 'Account active again')) load()
+}
+async function remove(a: any) {
+  menu.value = null
+  if (!(await confirmAction('Delete account', `Delete ${a.username} and all its files and domains? This cannot be undone.`, 'Delete'))) return
+  if (await attempt(() => del(`/accounts/${a.id}`), 'Account deleted')) load()
+}
 </script>
 
 <template>
@@ -81,29 +132,54 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
         </button>
         <div class="rail-row"><span>{{ $t('Suspended') }}</span><span>{{ list.filter((a) => a.status === 'suspended').length }}</span></div>
       </div>
+      <div v-if="!isAdmin && own" class="rail-sec">
+        <h3>{{ $t('Your allocation') }}</h3>
+        <div class="rail-meter"><div class="spread"><span>{{ $t('Accounts') }}</span><span>{{ $t('{0} of {1}', [list.length, limit(own.max_users)]) }}</span></div><Meter :used="list.length" :total="own.max_users || 0" /></div>
+        <div class="rail-meter"><div class="spread"><span>{{ $t('Disk') }}</span><span>{{ mb(given('disk_mb')) }} / {{ mb(own.disk_mb) }}</span></div><Meter :used="given('disk_mb')" :total="own.disk_mb || 0" /></div>
+        <div class="rail-meter"><div class="spread"><span>{{ $t('Bandwidth') }}</span><span>{{ mb(given('bandwidth_mb')) }} / {{ mb(own.bandwidth_mb) }}</span></div><Meter :used="given('bandwidth_mb')" :total="own.bandwidth_mb || 0" /></div>
+        <div class="rail-meter"><div class="spread"><span>{{ $t('Domains') }}</span><span>{{ given('domains') }} / {{ limit(own.domains) }}</span></div><Meter :used="given('domains')" :total="own.domains || 0" /></div>
+        <small class="muted">{{ $t('Given out by the packages of your accounts.') }}</small>
+      </div>
     </template>
 
   <div class="card flush">
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>{{ $t('Username') }}</th><th>{{ $t('Role') }}</th><th>{{ $t('Package') }}</th><th v-if="isAdmin">{{ $t('Reseller') }}</th><th>{{ $t('Domains') }}</th><th>{{ $t('Status') }}</th><th>{{ $t('Created') }}</th><th></th></tr></thead>
-        <tbody>
-          <tr v-for="a in rows" :key="a.id">
-            <td><router-link :to="`/accounts/${a.id}`"><b>{{ a.username }}</b></router-link><div class="muted small">{{ a.email }}</div></td>
-            <td><span class="badge" :class="roleBadge(a.role)">{{ $t(a.role) }}</span></td>
-            <td>{{ a.package || '-' }}</td>
-            <td v-if="isAdmin">{{ a.parent || '-' }}</td>
-            <td>{{ a.domains }}</td>
-            <td><span class="badge" :class="a.status === 'active' ? 'ok' : 'warn'">{{ $t(a.status) }}</span></td>
-            <td class="muted small">{{ date(a.created_at) }}</td>
-            <td class="actions">
-              <button v-if="a.id !== session.user?.id && canLoginAs" class="btn sm" @click="loginAs(a)" :title="$t('Log in as this account')"><Icon name="login" :size="15" />{{ $t('Log in as') }}</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-if="!rows.length" class="empty">{{ $t('No accounts yet.') }}</div>
+    <div class="acc" :class="{ rs: !isAdmin }" v-if="rows.length">
+      <div class="acc-row acc-head">
+        <button class="acc-sort" :class="{ on: sort === 'username' }" @click="sortBy('username')">{{ $t('Account') }}<Icon v-if="sort === 'username'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
+        <span v-if="isAdmin">{{ $t('Role') }}</span>
+        <span>{{ $t('Package') }}</span>
+        <button class="acc-sort" :class="{ on: sort === 'domains' }" @click="sortBy('domains')">{{ $t('Domains') }}<Icon v-if="sort === 'domains'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
+        <span>{{ $t('Status') }}</span>
+        <button class="acc-sort" :class="{ on: sort === 'created_at' }" @click="sortBy('created_at')">{{ $t('Created') }}<Icon v-if="sort === 'created_at'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
+        <span></span>
+      </div>
+      <div v-for="a in rows" :key="a.id" class="acc-row pointer" @click="router.push(`/accounts/${a.id}`)">
+        <div class="acc-who">
+          <span class="acc-av">{{ initials(a.username) }}</span>
+          <div class="acc-name"><router-link :to="`/accounts/${a.id}`" @click.stop><b>{{ a.username }}</b></router-link><div class="muted small">{{ a.email || '-' }}</div></div>
+        </div>
+        <span v-if="isAdmin" class="acc-role">{{ $t(a.role) }}</span>
+        <div class="acc-pkg" :data-l="$t('Package')"><span>{{ a.package || '-' }}</span><div v-if="isAdmin && a.parent" class="muted small">{{ $t('via {0}', [a.parent]) }}</div></div>
+        <div class="acc-dom" :data-l="$t('Domains')"><span>{{ a.domains }}</span><div v-if="a.role === 'reseller'" class="muted small">{{ $t('{0} accounts', [a.users || 0]) }}</div></div>
+        <span class="badge" :class="a.status === 'active' ? 'ok' : 'warn'">{{ $t(a.status) }}</span>
+        <span class="muted small acc-date" :data-l="$t('Created')" :title="date(a.created_at)">{{ when(a.created_at) }}</span>
+        <div class="acc-act" @click.stop>
+          <template v-if="a.id !== session.user?.id">
+            <button v-if="canLoginAs" class="btn ghost sm" @click="loginAs(a)" :title="$t('Log in as this account')"><Icon name="login" :size="15" />{{ $t('Log in as') }}</button>
+            <div class="menu-wrap">
+              <button class="btn ghost icon sm" :aria-label="$t('More actions')" :aria-expanded="menu === a.id" @click="menu = menu === a.id ? null : a.id"><Icon name="more" :size="16" /></button>
+              <div v-if="menu === a.id" class="menu">
+                <button @click="toggle(a)"><Icon name="power" :size="16" />{{ a.status === 'active' ? $t('Suspend') : $t('Unsuspend') }}</button>
+                <button v-if="a.role !== 'admin'" @click="openSub('package', a)"><Icon name="package" :size="16" />{{ $t('Change package') }}</button>
+                <button @click="openSub('password', a)"><Icon name="key" :size="16" />{{ $t('Reset password') }}</button>
+                <button @click="remove(a)"><Icon name="trash" :size="16" />{{ $t('Delete') }}</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
     </div>
+    <div v-else class="empty">{{ list.length ? $t('No account matches your search.') : $t('No accounts yet.') }}</div>
   </div>
 
   </Overview>
@@ -138,6 +214,20 @@ const roleBadge = (r: string) => (r === 'admin' ? 'bad' : r === 'reseller' ? 'br
     <template #foot>
       <button class="btn" @click="show = false">{{ $t('Cancel') }}</button>
       <button class="btn primary" form="newacc" :disabled="busy"><span v-if="busy" class="spin" />{{ $t('Create account') }}</button>
+    </template>
+  </Modal>
+
+  <Modal v-if="sub" :title="sub.kind === 'package' ? $t('Change package') : $t('Reset password')" @close="sub = null">
+    <form id="subf" class="form" @submit.prevent="saveSub">
+      <p class="m0 muted">{{ sub.a.username }}</p>
+      <label v-if="sub.kind === 'package'" class="field"><span>{{ $t('Package') }}</span>
+        <select v-model="newPkg"><option v-for="p in pkgChoices" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+      <label v-else class="field"><span>{{ $t('New password') }}</span><input v-model="newPass" type="password" autocomplete="new-password" minlength="10" required />
+        <small>{{ $t('Setting a password signs the account out everywhere.') }}</small></label>
+    </form>
+    <template #foot>
+      <button class="btn" @click="sub = null">{{ $t('Cancel') }}</button>
+      <button class="btn primary" form="subf">{{ $t('Save') }}</button>
     </template>
   </Modal>
 
