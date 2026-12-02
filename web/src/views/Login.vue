@@ -41,17 +41,8 @@ async function submit() {
 </script>
 
 <template>
-  <div class="login">
-    <section class="login-brand" aria-hidden="true">
-      <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo lg" /><template v-else-if="brand.name"><span class="mark"><Logo :size="32" /></span>{{ brand.name }}</template><Logo v-else variant="full" tone="white" :size="40" /></div>
-      <div>
-        <h1>{{ $t('Your server, light and fast.') }}</h1>
-        <p>{{ $t('Accounts, websites, mail and DNS from one small panel. Everything else is an addon.') }}</p>
-      </div>
-      <div class="small" style="color: var(--side-muted)">{{ brand.name ? $t('Powered by litePanel') : 'litePanel' }}</div>
-    </section>
-    <div class="login-side">
-      <form class="login-card form" @submit.prevent="submit">
+  <div class="signin-page">
+      <form class="signin form" @submit.prevent="submit">
         <div class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="brand.name"><Logo />{{ brand.name }}</template><Logo v-else variant="full" :size="32" /></div>
         <div>
           <h2>{{ $t('Sign in') }}</h2>
@@ -73,6 +64,5 @@ async function submit() {
           <button type="button" class="btn ghost sm icon" @click="toggleTheme" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')"><Icon :name="isDark ? 'sun' : 'moon'" :size="16" /></button>
         </div>
       </form>
-    </div>
   </div>
 </template>
