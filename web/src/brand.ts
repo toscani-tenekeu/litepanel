@@ -39,7 +39,7 @@ function applyFavicon() {
 }
 watch(isDark, applyFavicon)
 
-const VARS = ['--on-brand', '--brand', '--brand-hover', '--brand-active', '--side', '--side-hover', '--side-active', '--side-text', '--side-muted', '--side-line']
+const VARS = ['--on-brand', '--brand', '--brand-hover', '--brand-active', '--logo-p', '--side', '--side-hover', '--side-active', '--side-text', '--side-muted', '--side-line']
 
 // Light colours get dark text in the sidebar, dark ones white text.
 export function isLight(hex: string) {
@@ -61,6 +61,7 @@ export function applyBrand(b: Partial<Brand> | null | undefined) {
     const light = isLight(c)
     root.setProperty('--brand', c)
     root.setProperty('--on-brand', light ? '#161616' : '#ffffff')
+    root.setProperty('--logo-p', c)
     root.setProperty('--brand-hover', `color-mix(in srgb, ${c} 85%, black)`)
     root.setProperty('--brand-active', `color-mix(in srgb, ${c} 65%, black)`)
     root.setProperty('--side', c)
