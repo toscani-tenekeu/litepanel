@@ -194,7 +194,7 @@ function answer(v: boolean) {
           <div v-if="grp.title" class="group">{{ $t(grp.title) }}</div>
           <router-link v-for="i in grp.items" :key="i.to" :to="i.to" :title="$t(i.label)"
             :class="{ active: isActive(i.to) }">
-            <FeatureIcon :look="lookFor((i as any).key || i.to, i.icon, (i as any).logo)" :size="14" tile /><span>{{ $t(i.label) }}</span>
+            <FeatureIcon :look="lookFor((i as any).key || i.to, i.icon, (i as any).logo)" :size="14" bare /><span>{{ $t(i.label) }}</span>
             <button v-if="i.to === '/tasks' && tasks.running.length" class="nav-count" :title="$t('See and stop running tasks')" @click.prevent.stop="taskPanel = !taskPanel">{{ tasks.running.length }}</button>
           </router-link>
         </template>
