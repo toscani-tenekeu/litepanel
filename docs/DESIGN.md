@@ -191,6 +191,10 @@ A note has a 3px coloured bar on the left and a tint of the same colour. Toasts 
 
 A pill with a thumb that slides under the chosen option (the `v-thumb` directive sets `--thumb-x` and `--thumb-w`). `.seg` is a small icon-only segmented control; `.chip` is a toggle filter.
 
+### Level switch
+
+A segmented control in the header (Admin | User, or Reseller | User) that moves between the manager level and the user's personal account. It is always visible, never hidden in a menu. The active level is highlighted with a 1px border; the other level has none. Labels are plain text, no icons.
+
 ### Menus
 
 ```html
