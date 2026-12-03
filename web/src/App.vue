@@ -6,6 +6,7 @@ import Logo from './components/Logo.vue'
 import FeatureIcon from './components/FeatureIcon.vue'
 import { lookFor } from './look'
 import { useNav } from './nav'
+import { t, lang } from './i18n'
 import { brand, brandLogo, customName } from './brand'
 import { tasks, work, stopAll, stopTask } from './tasks'
 import Modal from './components/Modal.vue'
@@ -106,6 +107,31 @@ const role = computed(() => session.user?.role)
 const immersive = computed(() => !!route.meta.immersive)
 const nav = useNav()
 
+// Breadcrumbs: Home > Section > Page. Every level links except the last; the page is named as its title is.
+const crumbs = computed<{ label: string; to?: string }[]>(() => {
+  const p = route.path
+  if (p === '/') return []
+  const home = { label: lang === 'fr' ? 'Accueil' : 'Home', to: '/' }
+  const m = p.match(/^\/p\/([^/]+)\/([^/]+)$/)
+  const page = m ? session.pages.find((x: any) => x.addon === m[1] && x.id === m[2]) : null
+  // A detail page sits under its list (Domains > lptest.kmerhosting.com).
+  const d = p.match(/^\/(domains|accounts|addons)\/(.+)$/)
+  if (d) {
+    const list = ({ domains: 'Domains', accounts: 'Accounts', addons: 'Addons' } as Record<string, string>)[d[1]]
+    return [home, { label: t(list), to: `/${d[1]}` }, { label: decodeURIComponent(d[2]) }]
+  }
+  for (const g of nav.value) {
+    const i = g.items.find((x) => x.to === p)
+    if (!i) continue
+    const out: { label: string; to?: string }[] = [home]
+    if (g.title && g.title !== i.label && g.items[0].to !== p) out.push({ label: t(g.title), to: g.items[0].to })
+    out.push({ label: t(i.label) })
+    return out
+  }
+  const label = page?.label || (p.startsWith('/p/') ? decodeURIComponent(p.split('/')[3] || '') : p.slice(1).replace(/^./, (c) => c.toUpperCase()))
+  return [home, { label: t(label) }]
+})
+
 async function logout() {
   await attempt(() => post('/auth/logout'))
   session.user = null
@@ -202,7 +228,7 @@ function answer(v: boolean) {
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">
-        <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><Icon name="chevron" :size="12" class="crumb-sep" /><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
+        <nav v-if="crumbs.length" class="crumbs" :aria-label="$t('Breadcrumb')"><template v-for="(c, n) in crumbs" :key="n"><Icon v-if="n" name="chevron" :size="12" class="crumb-sep" /><router-link v-if="c.to" :to="c.to" class="crumb-link">{{ c.label }}</router-link><span v-else class="crumb-here" aria-current="page">{{ c.label }}</span></template></nav>
         <div v-if="skeleton" class="skel-page" aria-busy="true" :aria-label="$t('Loading')">
           <div class="skel skel-title" /><div class="skel skel-line" />
           <div class="grid g4"><div v-for="n in 4" :key="n" class="skel skel-tile" /></div>

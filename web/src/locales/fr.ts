@@ -87,6 +87,7 @@ export default {
  "Bandwidth per month (MB)": "Bande passante par mois (Mo)",
  "Block": "Bloquer",
  "Blocked IP addresses": "Adresses IP bloquées",
+ "Breadcrumb": "Fil d'Ariane",
  "Browse the catalog": "Parcourir le catalogue",
  "CPU": "CPU",
  "CPU (% of one core)": "CPU (% d'un cœur)",

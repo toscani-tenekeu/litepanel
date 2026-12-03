@@ -193,9 +193,11 @@ kbd {
 .head-tasks .nav-count { margin: 0; }
 .shell.immersive .head { padding: 0 var(--sp-3) 0 var(--sp-4); gap: var(--sp-2); }
 /* page breadcrumbs, above the page title (also the file manager's path) */
-.crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
-.crumbs a { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.crumbs span { color: var(--muted); }
+.crumbs { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; min-width: 0; margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.crumbs a, .crumbs span { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumbs a { flex: 0 1 auto; max-width: 16rem; }
+.crumbs a:hover { color: var(--text); }
+.crumbs .crumb-here { flex: 0 1 auto; color: var(--text); }
 .crumbs .crumb-sep { color: var(--muted); opacity: 0.7; flex-shrink: 0; }
 /* domain switcher in the header */
 .domain-btn {
