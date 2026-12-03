@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { session, get, post, attempt, loadSession } from '../api'
+import { session, get, post, attempt } from '../api'
 import { useRouter } from 'vue-router'
 import Modal from './Modal.vue'
+import Icon from './Icon.vue'
 import { creating, managerRole, goUser, goManager } from '../level'
 
 const router = useRouter()
@@ -30,15 +31,14 @@ async function create() {
   busy.value = false
   if (!ok) return
   creating.value = false
-  await loadSession()
-  router.push('/')
+  window.location.assign('/')
 }
 </script>
 
 <template>
   <div class="level-switch" role="group" :aria-label="$t('Level')">
-    <button :class="{ on: !session.switched }" :aria-pressed="!session.switched" @click="goManager(router)">{{ $t(managerRole === 'reseller' ? 'Reseller' : 'Admin') }}</button>
-    <button :class="{ on: session.switched }" :aria-pressed="session.switched" @click="goUser(router)">{{ $t('User') }}</button>
+    <button :class="{ on: !session.switched }" :aria-pressed="!session.switched" :aria-label="$t(managerRole === 'reseller' ? 'Reseller' : 'Admin')" :title="$t(managerRole === 'reseller' ? 'Reseller' : 'Admin')" @click="goManager(router)"><Icon class="ls-icon" name="shield" :size="16" /><span class="ls-word">{{ $t(managerRole === 'reseller' ? 'Reseller' : 'Admin') }}</span></button>
+    <button :class="{ on: session.switched }" :aria-pressed="session.switched" :aria-label="$t('User')" :title="$t('User')" @click="goUser(router)"><Icon class="ls-icon" name="user" :size="16" /><span class="ls-word">{{ $t('User') }}</span></button>
   </div>
   <Modal v-if="creating" title="Create your personal account" @close="creating = false">
     <form id="personal-form" @submit.prevent="create">
