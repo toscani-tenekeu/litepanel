@@ -1,6 +1,7 @@
 import { applyBrand } from './brand'
 import { track, untrack, watchTasks } from './tasks'
-import { reactive } from 'vue'
+import { reactive, ref, watch, type Ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { t, tLines, locale, learn } from './i18n'
 
 export interface User {
@@ -216,19 +217,42 @@ export async function attempt(fn: () => Promise<unknown>, done?: string): Promis
   }
 }
 
+/** A ref kept in the address (?key=value) so a filter survives a reload and can be linked. Call it in setup. */
+export function inUrl<T extends string>(key: string, def: T, allowed?: readonly string[]): Ref<T> {
+  const route = useRoute()
+  const router = useRouter()
+  const v = String(route.query[key] ?? def)
+  const r = ref((!allowed || allowed.includes(v) ? v : def) as T) as Ref<T>
+  watch(r, (n) => router.replace({ query: { ...route.query, [key]: n === def ? undefined : n } }))
+  return r
+}
+
+/** Copies text to the clipboard and says so. */
+export async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast('Copied')
+  } catch {
+    toast('Could not copy', 'error')
+  }
+}
+
 // ---------- confirm dialog ----------
 
-export const ask = reactive<{ open: boolean; title: string; text: string; action: string; resolve: ((v: boolean) => void) | null }>({
+export const ask = reactive<{ open: boolean; title: string; text: string; action: string; danger: boolean; resolve: ((v: boolean) => void) | null }>({
   open: false,
   title: '',
   text: '',
   action: '',
+  danger: false,
   resolve: null,
 })
 
-export function confirmAction(title: string, text: string, action = 'Confirm'): Promise<boolean> {
+/** danger (default: the action is Delete, Stop, Suspend, Remove...) paints the confirm button red; pass false for a plain one. */
+export function confirmAction(title: string, text: string, action = 'Confirm', danger?: boolean): Promise<boolean> {
+  danger ??= /^(delete|stop|suspend|remove|reboot|disable|turn off|replace|sign out)/i.test(action)
   confirmOrigin = origin && performance.now() - origin.at < 600 ? origin.el : null
-  return new Promise((resolve) => Object.assign(ask, { open: true, title: t(title), text: t(text), action: t(action), resolve }))
+  return new Promise((resolve) => Object.assign(ask, { open: true, title: t(title), text: t(text), action: t(action), danger, resolve }))
 }
 
 // ---------- tasks ----------

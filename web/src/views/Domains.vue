@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import Overview from '../components/layout/Overview.vue'
@@ -8,11 +8,13 @@ import BrandIcon from '../components/BrandIcon.vue'
 import Meter from '../components/Meter.vue'
 import { session, get, post, del, attempt, confirmAction, date } from '../api'
 
+const router = useRouter()
 const manager = computed(() => session.user?.role !== 'user')
 const list = ref<any[]>([])
 const users = ref<any[]>([])
 const q = ref('')
 const show = ref(false)
+const adding = ref(false)
 const form = ref({ kind: 'domain', name: '', parent_id: null as number | null, user_id: null as number | null })
 
 // For an account: certificates and what runs on each domain, from the addons it has.
@@ -40,6 +42,7 @@ async function load() {
     ov.value = o
   }
 }
+const visit = (d: any) => window.open(`${certs.value[d.name] === 'Active' ? 'https' : 'http'}://${d.name}/`, '_blank', 'noopener')
 const count = (k: string) => list.value.filter((d) => d.kind === k).length
 const certCount = (st: string) => Object.values(certs.value).filter((x) => x === st).length
 // ?new=1 (from search): open the form at once.
@@ -60,9 +63,12 @@ async function create() {
   const body: any = { kind: f.kind, name: f.name }
   if (f.kind !== 'domain') body.parent_id = f.parent_id
   if (manager.value) body.user_id = f.user_id
-  if (await attempt(() => post('/domains', body), 'Domain added')) {
+  adding.value = true
+  const okd = await attempt(() => post('/domains', body), 'Domain added')
+  adding.value = false
+  if (okd) {
     show.value = false
-    load()
+    router.push(`/domains/${f.kind === 'subdomain' ? `${f.name}.${list.value.find((p) => p.id === f.parent_id)?.name}` : f.name}`)
   }
 }
 
@@ -119,7 +125,10 @@ async function confirmRemove() {
             <div class="dom-name"><span v-if="!manager" class="dh-dot inline" :class="certs[d.name] === 'Active' ? 'ok' : 'warn'" :title="certs[d.name] === 'Active' ? 'HTTPS' : $t('Not secure yet')" />{{ d.name }}</div>
             <div class="muted small">{{ $t(d.kind) }}<template v-if="d.parent"> · {{ $t('of {0}', [d.parent]) }}</template><template v-if="manager"> · {{ d.owner }}</template></div>
           </div>
+          <div class="row nowrap" style="gap: 2px">
+          <button class="btn sm icon ghost" :title="$t('Open the site')" :aria-label="$t('Open the site')" @click.prevent.stop="visit(d)"><Icon name="external" :size="15" /></button>
           <button class="btn sm icon ghost danger" :title="$t('Remove')" @click.prevent.stop="remove(d)"><Icon name="trash" :size="15" /></button>
+          </div>
         </div>
         <div v-if="!manager" class="dom-runs">
           <template v-if="runs[d.name]"><BrandIcon :name="runs[d.name].logo" :size="16" /><span>{{ runs[d.name].text }}</span></template>
@@ -127,7 +136,10 @@ async function confirmRemove() {
         </div>
       </router-link>
     </div>
-    <div v-if="!rows.length" class="empty">{{ $t('No domains yet.') }}</div>
+    <div v-if="!rows.length" class="empty">
+      <template v-if="list.length">{{ $t('No domain matches your search.') }}</template>
+      <template v-else>{{ $t('No domains yet.') }}<div class="mt-3"><button class="btn primary" @click="open"><Icon name="plus" />{{ $t('Add domain') }}</button></div></template>
+    </div>
   </Overview>
 
   <Modal v-if="removing" :title="$t('Remove {0}', [removing.d.name])" @close="removing = null">
@@ -171,7 +183,7 @@ async function confirmRemove() {
     </form>
     <template #foot>
       <button class="btn" @click="show = false">{{ $t('Cancel') }}</button>
-      <button class="btn primary" form="dom">{{ $t('Add') }}</button>
+      <button class="btn primary" form="dom" :disabled="adding"><span v-if="adding" class="spin" />{{ $t('Add') }}</button>
     </template>
   </Modal>
 </template>

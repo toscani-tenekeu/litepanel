@@ -8,7 +8,7 @@ import BrandIcon from '../components/BrandIcon.vue'
 import { lookFor } from '../look'
 import { logoFor } from '../logos'
 import Modal from '../components/Modal.vue'
-import { session, get, post, del, attempt, confirmAction, loadSession, toast } from '../api'
+import { session, get, post, del, attempt, confirmAction, loadSession, toast, copy } from '../api'
 
 // A page an addon offers to hosting accounts, drawn from its manifest:
 // a table, a create form and row actions.
@@ -23,6 +23,7 @@ const error = ref('')
 const form = ref<{ title: string; fields: any[]; values: Record<string, any>; submit: (v: any) => Promise<any> } | null>(null)
 const busy = ref(false)
 const message = ref('')
+const acting = ref('')
 
 // The domain this page was opened from (?domain=), the search and the sort; all kept in the URL.
 const ctx = computed(() => String(route.query.domain || ''))
@@ -113,11 +114,13 @@ const openUrl = computed(() => {
   const v = k && rows.value?.[0]?.[k]
   return isUrl(v) ? v : ''
 })
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); toast('Copied') } catch { toast('Could not copy', 'error') }
-}
 
 async function runAction(row: any, a: any) {
+  if (acting.value) return
+  acting.value = row.id + '/' + a.id
+  try { await runAction1(row, a) } finally { acting.value = '' }
+}
+async function runAction1(row: any, a: any) {
   // One-click sign-in: the tab opens now (browsers block it later), the address follows.
   if (a.open) {
     const w = window.open('about:blank', '_blank')
@@ -155,7 +158,7 @@ async function submit() {
 }
 
 async function remove(row: any) {
-  const text = page.value.delete_confirm || `Delete ${row.label || row.id}? This cannot be undone.`
+  const text = page.value.delete_confirm || t('Delete {0}? This cannot be undone.', [row.label || row.id])
   if (!(await confirmAction('Delete', text, 'Delete'))) return
   let r: any
   if (await attempt(async () => (r = await del(`/pages/${addon}/${res}/${encodeURIComponent(row.id)}`)), 'Deleted')) {
@@ -183,7 +186,10 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
     </div>
     <div v-if="message" class="note ok spread mb-4">
       <pre style="background: none; border: 0; padding: 0; margin: 0; color: inherit">{{ $tl(message) }}</pre>
-      <button class="btn sm ghost icon" @click="message = ''"><Icon name="x" :size="14" /></button>
+      <div class="row nowrap">
+        <button class="btn sm ghost icon" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copy(message)"><Icon name="copy" :size="14" /></button>
+        <button class="btn sm ghost icon" :aria-label="$t('Close')" @click="message = ''"><Icon name="x" :size="14" /></button>
+      </div>
     </div>
     <div class="row mb-4">
       <input v-model="q" class="search" type="search" :placeholder="$t('Search')" :aria-label="$t('Search')" @input="sync" />
@@ -193,7 +199,7 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
       <div v-if="error" class="note bad" style="margin: 14px 18px">{{ $tl(error) }}</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th v-for="c in page.columns" :key="c.key" class="pointer" :aria-sort="sort === c.key ? (desc ? 'descending' : 'ascending') : 'none'" @click="sortBy(c.key)">{{ $t(c.label) }}<span v-if="sort === c.key"> {{ desc ? '▼' : '▲' }}</span></th><th></th></tr></thead>
+          <thead><tr><th v-for="c in page.columns" :key="c.key" class="pointer" :aria-sort="sort === c.key ? (desc ? 'descending' : 'ascending') : 'none'" @click="sortBy(c.key)">{{ $t(c.label) }}<Icon v-if="sort === c.key" name="chevron" :size="14" class="sort-ico" :class="{ up: !desc }" /></th><th></th></tr></thead>
           <tbody>
             <tr v-for="r in shown" :key="r.id">
               <td v-for="(c, i) in page.columns" :key="c.key" :class="{ mono: i > 0 && String(r[c.key] ?? '').length > 24, long: String(r[c.key] ?? '').length > 60 }">
@@ -205,14 +211,14 @@ const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/
               </td>
               <td class="actions">
                 <router-link v-if="page.addon === 'vps'" class="btn sm primary" :to="`/terminal?target=vps:${r.id}`"><Icon name="terminal" :size="15" />{{ $t('Console') }}</router-link>
-                <button v-for="a in page.row_actions.filter((x: any) => shows(x, r))" :key="a.id" class="btn sm" :class="{ danger: a.danger, icon: a.icon, ghost: a.icon }" :title="$t(a.label)" :aria-label="$t(a.label)" @click="runAction(r, a)"><Icon v-if="a.icon" :name="a.icon" :size="16" /><template v-else>{{ $t(a.label) }}</template></button>
+                <button v-for="a in page.row_actions.filter((x: any) => shows(x, r))" :key="a.id" class="btn sm" :class="{ danger: a.danger, icon: a.icon, ghost: a.icon }" :disabled="!!acting" :title="$t(a.label)" :aria-label="$t(a.label)" @click="runAction(r, a)"><span v-if="acting === r.id + '/' + a.id" class="spin" /><Icon v-else-if="a.icon" :name="a.icon" :size="16" /><template v-else>{{ $t(a.label) }}</template></button>
                 <button v-if="page.can_delete && r.deletable !== false" class="btn sm ghost icon danger" :title="$t('Delete')" @click="remove(r)"><Icon name="trash" :size="15" /></button>
               </td>
             </tr>
           </tbody>
         </table>
         <div v-if="loading" class="empty"><span class="spin" /></div>
-        <div v-else-if="!shown.length && !error" class="empty">{{ rows.length ? $t('Nothing matches.') : $t('Nothing here yet.') }}</div>
+        <div v-else-if="!shown.length && !error" class="empty">{{ rows.length ? $t('Nothing matches.') : $t('Nothing here yet.') }}<div v-if="!rows.length && page.can_create" class="mt-3"><button class="btn primary" @click="openCreate"><Icon name="plus" />{{ $t(page.create_label || 'New') }}</button></div></div>
       </div>
     </div>
     <p class="muted small">{{ $t('Provided by the {0} addon.', [$t(page.addon_name)]) }}</p>

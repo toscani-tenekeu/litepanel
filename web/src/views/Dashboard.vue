@@ -6,7 +6,7 @@ import { logoFor } from '../logos'
 import Meter from '../components/Meter.vue'
 import Overview from '../components/layout/Overview.vue'
 import ToolGroups from '../components/layout/ToolGroups.vue'
-import { session, get, bytes, mb, limit, duration, toast } from '../api'
+import { session, get, bytes, mb, limit, duration, copy } from '../api'
 import { navGroups } from '../nav'
 import { brand } from '../brand'
 import { tasks } from '../tasks'
@@ -67,7 +67,7 @@ const status = computed<Record<string, string>>(() => {
   if (!o) return {}
   if (role.value === 'admin') return { '/accounts': t('{0} accounts', [o.users + o.resellers + o.admins]), '/domains': t('{0} domains', [o.domains]), '/packages': t('{0} packages', [o.packages]) }
   if (role.value === 'reseller') return { '/accounts': t('{0} accounts', [o.users]), '/domains': t('{0} domains', [o.domains]), '/packages': t('{0} packages', [o.packages]) }
-  return { '/domains': t('{0} domains', [o.domains + o.subdomains]) }
+  return { '/domains': t('{0} domains', [o.domains]) }
 })
 // The running distribution's logo (os-release ID; Rocky's ID is "rocky", RHEL's "rhel").
 const osLogo = computed(() => {
@@ -77,12 +77,6 @@ const osLogo = computed(() => {
 })
 const initials = computed(() => (session.user?.username || '?').slice(0, 2).toUpperCase())
 const lim = (n: number) => (n > 0 ? n : 0)
-async function copy(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast('Copied')
-  } catch {}
-}
 </script>
 
 <template>
@@ -125,9 +119,9 @@ async function copy(text: string) {
         </div>
         <div class="rail-sec">
           <h3>{{ $t('Server') }}</h3>
-          <div class="rail-row"><span>{{ $t('IP address') }}</span><span><a href="#" @click.prevent="copy(ov.ip)">{{ ov.ip || '-' }}</a></span></div>
+          <div class="rail-row"><span>{{ $t('IP address') }}</span><span>{{ ov.ip || '-' }}<button v-if="ov.ip" class="btn sm icon ghost copy-btn" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copy(ov.ip)"><Icon name="copy" :size="14" /></button></span></div>
           <div class="rail-row"><span>{{ $t('Server name') }}</span><span>{{ ov.hostname }}</span></div>
-          <div class="rail-row"><span>{{ $t('Name servers') }}</span><span>{{ ov.nameservers?.length ? ov.nameservers.join(', ') : ov.hostname }}</span></div>
+          <div class="rail-row"><span>{{ $t('Name servers') }}</span><span>{{ ov.nameservers?.length ? ov.nameservers.join(', ') : ov.hostname }}<button class="btn sm icon ghost copy-btn" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copy(ov.nameservers?.length ? ov.nameservers.join('\n') : ov.hostname)"><Icon name="copy" :size="14" /></button></span></div>
         </div>
       </template>
 
@@ -155,7 +149,7 @@ async function copy(text: string) {
         </div>
         <div class="rail-sec">
           <h3>{{ $t('Server') }}</h3>
-          <div class="rail-row"><span>{{ $t('IP address') }}</span><span><a href="#" @click.prevent="copy(ov.ip)">{{ ov.ip || '-' }}</a></span></div>
+          <div class="rail-row"><span>{{ $t('IP address') }}</span><span>{{ ov.ip || '-' }}<button v-if="ov.ip" class="btn sm icon ghost copy-btn" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copy(ov.ip)"><Icon name="copy" :size="14" /></button></span></div>
           <div class="rail-row"><span>{{ $t('Server name') }}</span><span>{{ ov.hostname }}</span></div>
         </div>
       </template>
@@ -164,7 +158,7 @@ async function copy(text: string) {
       <template v-else>
         <div class="rail-sec">
           <div class="rail-id"><span v-if="osLogo" class="rail-avatar os" :title="ov.host?.os"><BrandIcon :name="osLogo" :size="40" /></span><span v-else class="rail-avatar"><Icon name="server" :size="20" /></span><div><b>{{ ov.host?.hostname }}</b><span class="muted small">{{ ov.host?.os }}</span></div></div>
-          <div class="rail-row"><span>{{ $t('IP address') }}</span><span><a href="#" @click.prevent="copy(ov.ip)">{{ ov.ip || '-' }}</a></span></div>
+          <div class="rail-row"><span>{{ $t('IP address') }}</span><span>{{ ov.ip || '-' }}<button v-if="ov.ip" class="btn sm icon ghost copy-btn" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copy(ov.ip)"><Icon name="copy" :size="14" /></button></span></div>
           <div class="rail-row"><span>{{ $t('Kernel') }}</span><span>{{ ov.host?.kernel }}</span></div>
           <div class="rail-row"><span>{{ $t('Uptime') }}</span><span>{{ s ? duration(s.uptime) : '-' }}</span></div>
           <div class="rail-row"><span>CPU</span><span>{{ ov.host?.cpus }} × {{ (ov.host?.cpu_model || '').replace(/\(.*?\)/g, '').trim() }}</span></div>
@@ -191,17 +185,17 @@ async function copy(text: string) {
       <router-link v-for="a in attention" :key="a.text" :to="a.to" class="rail-row c-inherit"><span class="row gap-2 nowrap"><span class="dot" :class="a.tone" />{{ a.text }}</span><Icon name="chevron" :size="14" /></router-link>
     </div>
     <div v-if="role === 'admin'" class="ov-strip">
-      <div><b>{{ ov.users }}</b><span>{{ $t('Hosting accounts') }}</span></div>
-      <div><b>{{ ov.resellers }}</b><span>{{ $t('Resellers') }}</span></div>
-      <div><b>{{ ov.domains }}</b><span>{{ $t('Domains') }}</span></div>
-      <div><b>{{ ov.packages }}</b><span>{{ $t('Packages') }}</span></div>
-      <div><b>{{ ov.suspended }}</b><span>{{ $t('Suspended') }}</span></div>
+      <router-link to="/accounts?tab=user" class="c-inherit"><b>{{ ov.users }}</b><span>{{ $t('Hosting accounts') }}</span></router-link>
+      <router-link to="/accounts?tab=reseller" class="c-inherit"><b>{{ ov.resellers }}</b><span>{{ $t('Resellers') }}</span></router-link>
+      <router-link to="/domains" class="c-inherit"><b>{{ ov.domains }}</b><span>{{ $t('Domains') }}</span></router-link>
+      <router-link to="/packages" class="c-inherit"><b>{{ ov.packages }}</b><span>{{ $t('Packages') }}</span></router-link>
+      <router-link to="/accounts?tab=suspended" class="c-inherit"><b>{{ ov.suspended }}</b><span>{{ $t('Suspended') }}</span></router-link>
     </div>
     <div v-else-if="role === 'reseller'" class="ov-strip">
-      <div><b>{{ ov.users }}</b><span>{{ $t('Accounts') }}</span></div>
-      <div><b>{{ ov.domains }}</b><span>{{ $t('Domains') }}</span></div>
-      <div><b>{{ ov.packages }}</b><span>{{ $t('Packages') }}</span></div>
-      <div><b>{{ ov.suspended }}</b><span>{{ $t('Suspended') }}</span></div>
+      <router-link to="/accounts" class="c-inherit"><b>{{ ov.users }}</b><span>{{ $t('Accounts') }}</span></router-link>
+      <router-link to="/domains" class="c-inherit"><b>{{ ov.domains }}</b><span>{{ $t('Domains') }}</span></router-link>
+      <router-link to="/packages" class="c-inherit"><b>{{ ov.packages }}</b><span>{{ $t('Packages') }}</span></router-link>
+      <router-link to="/accounts?tab=suspended" class="c-inherit"><b>{{ ov.suspended }}</b><span>{{ $t('Suspended') }}</span></router-link>
     </div>
     <ToolGroups :groups="groups" :status="status" />
   </Overview>

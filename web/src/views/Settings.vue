@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { get, put, post, del, attempt, confirmAction, date } from '../api'
 
@@ -27,12 +28,12 @@ async function savePolicies() {
 }
 
 async function saveHost() {
-  if (!(await confirmAction('Change hostname', `Rename this server to ${hostname.value}? Mail, the DNS addon's name server and webmail follow the new name; it must point to this server, or mail from here may be refused.`, 'Rename'))) return
+  if (!(await confirmAction('Change hostname', t("Rename this server to {0}? Mail, the DNS addon's name server and webmail follow the new name; it must point to this server, or mail from here may be refused.", [hostname.value]), 'Rename'))) return
   attempt(() => put('/settings', { hostname: hostname.value }), 'Hostname changed')
 }
 
 async function savePort() {
-  if (!(await confirmAction('Change panel port', `The panel restarts on port ${port.value}. Make sure this port is reachable before you continue.`, 'Change port'))) return
+  if (!(await confirmAction('Change panel port', t('The panel restarts on port {0}. Make sure this port is reachable before you continue.', [port.value]), 'Change port'))) return
   if (await attempt(() => post('/settings/port', { port: port.value }))) {
     const url = `${location.protocol}//${location.hostname}:${port.value}/`
     setTimeout(() => (location.href = url), 2500)
@@ -46,7 +47,7 @@ async function follow(id: number) {
 }
 
 async function enableTls() {
-  if (!(await confirmAction('Turn on HTTPS', `Get a Let's Encrypt certificate for ${domain.value}? It must point to this server and port 80 must be open. The panel then restarts on HTTPS.`, 'Turn on'))) return
+  if (!(await confirmAction('Turn on HTTPS', t("Get a Let's Encrypt certificate for {0}? It must point to this server and port 80 must be open. The panel then restarts on HTTPS.", [domain.value]), 'Turn on'))) return
   let r: any
   if (await attempt(async () => (r = await post('/settings/tls', { domain: domain.value, email: email.value })))) follow(r.task)
 }

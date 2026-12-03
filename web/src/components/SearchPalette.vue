@@ -22,6 +22,9 @@ interface Hit { group: string; label: string; hint?: string; to?: string; run?: 
 const domains = ref<any[]>([])
 const accounts = ref<any[]>([])
 const packages = ref<any[]>([])
+// The last five domains and accounts opened from here, shown first when the box is empty.
+const RECENT = 'lp-recent'
+const recent = (): Omit<Hit, 'score'>[] => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]') } catch { return [] } }
 const manager = computed(() => session.user?.role !== 'user')
 
 onMounted(async () => {
@@ -68,8 +71,9 @@ const hits = computed<Hit[]>(() => {
   for (const p of packages.value) add({ group: 'Packages', label: p.name, hint: t(p.kind === 'reseller' ? 'Reseller package' : 'User package'), to: '/packages', icon: 'package' }, p.name)
   for (const a of actions.value) add(a, a.label)
   // Without a query: pages and actions only, in menu order.
-  const shown = n ? out.sort((a, b) => b.score - a.score) : out.filter((h) => h.group === 'Pages' || h.group === 'Actions')
-  const order = ['Pages', 'Domains', 'Accounts', 'Packages', 'Actions']
+  const rec = n ? [] : recent().filter((r) => r.to && (r.to.startsWith('/domains/') ? domains.value.some((d) => `/domains/${d.name}` === r.to) : accounts.value.some((a) => `/accounts/${a.id}` === r.to))).map((r) => ({ ...r, group: 'Recent', score: 1 }))
+  const shown = n ? out.sort((a, b) => b.score - a.score) : [...rec, ...out.filter((h) => h.group === 'Pages' || h.group === 'Actions')]
+  const order = ['Recent', 'Pages', 'Domains', 'Accounts', 'Packages', 'Actions']
   const top = n ? shown.slice(0, 40) : shown
   // Keep the best group first, then the usual order.
   const best = top[0]?.group
@@ -89,6 +93,10 @@ watch(q, () => (sel.value = 0))
 function go(h?: Hit) {
   if (!h) return
   emit('close')
+  if (h.group === 'Domains' || h.group === 'Accounts' || h.group === 'Recent') {
+    const { score: _s, run: _r, look: _l, ...keep } = h as any
+    try { localStorage.setItem(RECENT, JSON.stringify([keep, ...recent().filter((r) => r.to !== h.to)].slice(0, 5))) } catch {}
+  }
   if (h.run) h.run()
   else if (h.to) router.push(h.to)
 }

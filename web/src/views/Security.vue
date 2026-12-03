@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
@@ -23,8 +24,8 @@ async function loadLists() {
 onMounted(loadLists)
 
 async function changePw() {
-  if (!(await confirmAction('Change password', 'Change your password? You stay signed in here; every other session is signed out.', 'Change'))) return
   if (pw.value !== pw2.value) return attempt(() => Promise.reject(new Error('The new passwords do not match')))
+  if (!(await confirmAction('Change password', 'Change your password? You stay signed in here; every other session is signed out.', 'Change'))) return
   if (await attempt(() => post('/me/password', { current: cur.value, new: pw.value }), 'Password changed. Other sessions were signed out.')) {
     cur.value = pw.value = pw2.value = ''
     loadLists()
@@ -48,7 +49,7 @@ async function disableTotp() {
 }
 
 async function revoke(s: any) {
-  if (!(await confirmAction('Sign out this session', `Sign out ${s.user_agent || 'this device'} (${s.ip})? It has to sign in again.`, 'Sign out'))) return
+  if (!(await confirmAction('Sign out this session', t('Sign out {0} ({1})? It has to sign in again.', [s.user_agent || 'this device', s.ip]), 'Sign out'))) return
   if (await attempt(() => del(`/me/sessions/${s.id}`), 'Session signed out')) loadLists()
 }
 
@@ -60,9 +61,9 @@ async function createToken() {
     loadLists()
   }
 }
-async function deleteToken(t: any) {
-  if (!(await confirmAction('Delete token', `Delete the token ${t.name}? Anything using it stops working.`, 'Delete'))) return
-  if (await attempt(() => del(`/me/tokens/${t.id}`), 'Token deleted')) loadLists()
+async function deleteToken(tk: any) {
+  if (!(await confirmAction('Delete token', t('Delete the token {0}? Anything using it stops working.', [tk.name]), 'Delete'))) return
+  if (await attempt(() => del(`/me/tokens/${tk.id}`), 'Token deleted')) loadLists()
 }
 </script>
 

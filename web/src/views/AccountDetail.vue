@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import FeaturePicker from '../components/FeaturePicker.vue'
 import Meter from '../components/Meter.vue'
+import { t } from '../i18n'
 import { session, get, post, patch, del, attempt, confirmAction, loadSession, toast, date, mb, limit } from '../api'
 
 const route = useRoute()
@@ -17,6 +18,7 @@ const pkg = ref<number | null>(null)
 const domains = ref<any[]>([])
 const features = ref<any[]>([])
 const off = ref<string[]>([])
+const busy = ref(false)
 const canLoginAs = computed(() => session.user?.role !== 'reseller' || session.policies?.reseller_login_as !== false)
 
 async function load() {
@@ -43,7 +45,10 @@ async function save() {
   if (password.value) body.password = password.value
   if (pkg.value !== a.value.package_id) body.package_id = pkg.value
   if (a.value.role === 'user') body.off = off.value
-  if (await attempt(async () => (r = await patch(`/accounts/${id}`, body)), 'Saved')) {
+  busy.value = true
+  const okd = await attempt(async () => (r = await patch(`/accounts/${id}`, body)), 'Saved')
+  busy.value = false
+  if (okd) {
     if (r.warning) toast(r.warning, 'error')
     password.value = ''
     load()
@@ -52,17 +57,17 @@ async function save() {
 
 async function toggle() {
   const s = a.value.status === 'active'
-  if (s && !(await confirmAction('Suspend account', `Suspend ${a.value.username}? They cannot sign in and their processes stop.${a.value.role === 'reseller' ? ' All accounts of this reseller are suspended too.' : ''}`, 'Suspend'))) return
+  if (s && !(await confirmAction('Suspend account', t('Suspend {0}? They cannot sign in and their processes stop.', [a.value.username]) + (a.value.role === 'reseller' ? ' ' + t('All accounts of this reseller are suspended too.') : ''), 'Suspend'))) return
   if (await attempt(() => post(`/accounts/${id}/${s ? 'suspend' : 'unsuspend'}`), s ? 'Account suspended' : 'Account active again')) load()
 }
 
 async function remove() {
-  if (!(await confirmAction('Delete account', `Delete ${a.value.username} and all its files and domains? This cannot be undone.`, 'Delete'))) return
+  if (!(await confirmAction('Delete account', t('Delete {0} and all its files and domains? This cannot be undone.', [a.value.username]), 'Delete'))) return
   if (await attempt(() => del(`/accounts/${id}`), 'Account deleted')) router.push('/accounts')
 }
 
 async function loginAs() {
-  if (!(await confirmAction('Log in as', `Open ${a.value.username}'s panel? You act as this account (it is recorded in Activity) until you go back.`, 'Log in as'))) return
+  if (!(await confirmAction('Log in as', t("Open {0}'s panel? You act as this account (it is recorded in Activity) until you go back.", [a.value.username]), 'Log in as'))) return
   if (await attempt(() => post(`/accounts/${id}/login-as`))) {
     await loadSession()
     router.push('/')
@@ -100,7 +105,7 @@ async function loginAs() {
         </div>
         <label class="field"><span>{{ $t('New password') }}</span><input v-model="password" type="password" autocomplete="new-password" minlength="10" :placeholder="$t('Leave empty to keep')" />
           <small>{{ $t('Setting a password signs the account out everywhere.') }}</small></label>
-        <div><button class="btn primary">{{ $t('Save') }}</button></div>
+        <div><button class="btn primary" :disabled="busy"><span v-if="busy" class="spin" />{{ $t('Save') }}</button></div>
       </form>
 
       <div class="card" v-if="L">

@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
 import FeatureIcon from '../components/FeatureIcon.vue'
-import { get, post, del, attempt, toast, waitTask, newer, confirmAction } from '../api'
+import { get, post, del, attempt, toast, waitTask, newer, confirmAction, inUrl } from '../api'
 import { learn, t } from '../i18n'
 
 // An addon's mark: its product logo, else a coloured icon for its kind.
@@ -16,7 +16,7 @@ const KIND: Record<string, [string, string]> = {
 const markOf = (a: any) => ({ logo: a.logo, icon: KIND[a.category]?.[0] || 'puzzle', color: KIND[a.category]?.[1] || '#8250df' })
 
 const router = useRouter()
-const tab = ref<'installed' | 'catalog' | 'catalogs'>('installed')
+const tab = inUrl<'installed' | 'catalog' | 'catalogs'>('tab', 'installed', ['installed', 'catalog', 'catalogs'])
 const installed = ref<any[]>([])
 const catalog = ref<any[] | null>(null)
 const catalogError = ref('')
@@ -90,22 +90,30 @@ const sameSource = (c: any) => byId.value[c.id] && byId.value[c.id].registry ===
 const updates = computed(() => (catalog.value || []).filter((c) => sameSource(c) && newer(c.version, byId.value[c.id].version)))
 const updateFor = (a: any) => updates.value.find((c) => c.id === a.id)
 
-async function install(a: any) {
+async function install(a: any): Promise<boolean> {
   confirm.value = null
   busy.value = a.id
   let r: any
   if (!(await attempt(async () => (r = await post(`/addons/${a.id}/install`, { registry: a.registry }))))) {
     busy.value = ''
-    return
+    return false
   }
-  const t = await waitTask(r.task)
+  const job = await waitTask(r.task)
   busy.value = ''
-  if (t.status === 'done') {
-    toast(`${a.name} is installed`)
+  if (job.status === 'done') {
+    toast(t('{0} is installed', [a.name]))
     await loadInstalled()
-  } else {
-    log.value = { title: `${a.name} was not installed`, text: t.log }
+    return true
   }
+  log.value = { title: t('{0} was not installed', [a.name]), text: job.log }
+  return false
+}
+
+// Updates one at a time; the first that fails stops the queue and shows its log.
+async function updateAll() {
+  const todo = [...updates.value]
+  if (!(await confirmAction('Update all', t('Update {0}? They are installed one after the other.', [todo.map((a) => a.name).join(', ')]), 'Update all', false))) return
+  for (const a of todo) if (!(await install(a))) return
 }
 
 function size(n: number) {
@@ -118,7 +126,10 @@ const by = (a: any) => a.publisher || (a.official || a.registry === 'official' ?
 <template>
   <div class="page-head">
     <div><h1>{{ $t('Addons') }}</h1><p>{{ $t('Everything beyond the core is an addon. Install only what this server needs.') }}</p></div>
-    <button class="btn" @click="loadInstalled(); loadCatalog()"><Icon name="refresh" />{{ $t('Refresh') }}</button>
+    <div class="row">
+      <button v-if="updates.length > 1" class="btn primary" :disabled="!!busy" @click="updateAll"><Icon name="download" />{{ $t('Update all ({0})', [updates.length]) }}</button>
+      <button class="btn" @click="loadInstalled(); loadCatalog()"><Icon name="refresh" />{{ $t('Refresh') }}</button>
+    </div>
   </div>
 
   <div v-thumb class="tabs">
