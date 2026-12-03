@@ -142,7 +142,6 @@ body {
   transition: background-color var(--slow) var(--ease), color var(--slow) var(--ease);
 }
 a { color: var(--link); text-decoration: none; transition: color var(--fast) var(--ease); }
-a:hover { text-decoration: underline; }
 b, strong { font-weight: 600; }
 h1 { font-size: var(--fs-3xl); line-height: 1.29; margin: 0; font-weight: 400; }
 h2 { font-size: var(--fs-xl); line-height: 1.4; margin: 0 0 var(--sp-4); font-weight: 400; }
