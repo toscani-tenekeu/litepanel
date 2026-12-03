@@ -125,7 +125,7 @@ function move(d: number) {
             <span v-else class="sp-ico"><Icon :name="h.icon" :size="15" /></span>
             <span class="sp-label">{{ h.label }}</span>
             <span v-if="h.hint" class="sp-hint">{{ h.hint }}</span>
-            <Icon v-if="i === sel" name="arrow" :size="14" class="sp-go" />
+            <Icon v-if="i === sel" name="chevron" :size="14" class="sp-go" />
           </button>
         </section>
         <div v-if="!hits.length" class="sp-empty">{{ $t('Nothing found for "{0}".', [q]) }}</div>

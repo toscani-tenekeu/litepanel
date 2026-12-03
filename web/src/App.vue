@@ -138,7 +138,6 @@ function answer(v: boolean) {
       <!-- The main views have no sidebar: their tiles are the menu. The brand leads home. -->
       <template v-else>
         <router-link to="/" class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="customName"><Logo :size="26" /><span>{{ brand.name }}</span></template><Logo v-else variant="full" :size="26" /></router-link>
-        <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><Icon name="chevron" :size="14" class="crumb-sep" /><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
       </template>
       <button class="head-search" data-no-busy :aria-label="$t('Search')" @click="searching = true">
         <Icon name="search" :size="16" /><span>{{ $t('Search…') }}</span><kbd>{{ mac ? '⌘' : 'Ctrl' }} K</kbd>
@@ -168,7 +167,7 @@ function answer(v: boolean) {
           <router-link to="/account"><Icon name="user" />{{ $t('My account') }}</router-link>
           <router-link to="/security"><Icon name="lock" />{{ $t('Security') }}</router-link>
           <router-link to="/audit"><Icon name="history" />{{ $t('Activity') }}</router-link>
-          <a v-if="brand.help_url" :href="brand.help_url" target="_blank" rel="noopener"><Icon name="arrow" />{{ $t('Help') }}</a>
+          <a v-if="brand.help_url" :href="brand.help_url" target="_blank" rel="noopener"><Icon name="chevron" />{{ $t('Help') }}</a>
           <button @click="logout"><Icon name="logout" />{{ $t('Sign out') }}</button>
         </div>
       </div>
@@ -203,6 +202,7 @@ function answer(v: boolean) {
     </aside>
     <div class="main">
       <div class="content" :class="{ waiting: !ready }">
+        <nav v-if="route.path !== '/'" class="crumbs"><router-link to="/">{{ $t('Home') }}</router-link><Icon name="chevron" :size="12" class="crumb-sep" /><span>{{ $t(String(route.path.slice(1)).replace(/^./, (c) => c.toUpperCase())) }}</span></nav>
         <div v-if="skeleton" class="skel-page" aria-busy="true" :aria-label="$t('Loading')">
           <div class="skel skel-title" /><div class="skel skel-line" />
           <div class="grid g4"><div v-for="n in 4" :key="n" class="skel skel-tile" /></div>

@@ -192,12 +192,11 @@ kbd {
 .head-tasks { position: relative; width: auto; padding: 0 var(--sp-2); gap: 6px; display: inline-flex; align-items: center; }
 .head-tasks .nav-count { margin: 0; }
 .shell.immersive .head { padding: 0 var(--sp-3) 0 var(--sp-4); gap: var(--sp-2); }
-/* header breadcrumbs (also the file manager's path) */
-.crumbs { display: flex; align-items: center; gap: 6px; margin-left: 10px; padding-left: 14px; border-left: 1px solid var(--border); font-size: var(--fs-base); color: var(--muted); }
+/* page breadcrumbs, above the page title (also the file manager's path) */
+.crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
 .crumbs a { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.crumbs span { color: var(--text); font-weight: 500; }
+.crumbs span { color: var(--muted); }
 .crumbs .crumb-sep { color: var(--muted); opacity: 0.7; flex-shrink: 0; }
-@media (max-width: 700px) { .crumbs { display: none; } }
 /* domain switcher in the header */
 .domain-btn {
   display: inline-flex; align-items: center; gap: var(--sp-2); height: 2.25rem; padding: 0 0.875rem; margin-right: var(--sp-2); max-width: 18rem;

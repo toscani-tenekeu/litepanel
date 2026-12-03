@@ -99,7 +99,7 @@ async function confirmRemove() {
         <input v-model="q" class="search" :placeholder="$t('Search domains')" />
       </div>
       <div class="rail-sec">
-        <h3>{{ $t('Names') }}</h3>
+        <h3>{{ $t('Domains') }}</h3>
         <template v-if="!manager && ov?.package">
           <div class="rail-meter"><div class="spread"><span>{{ $t('Domains') }}</span><span>{{ count('domain') }} / {{ ov.package.domains || $t('Unlimited') }}</span></div><Meter :used="count('domain')" :total="ov.package.domains || 0" /></div>
           <div class="rail-meter"><div class="spread"><span>{{ $t('Subdomains') }}</span><span>{{ count('subdomain') }} / {{ ov.package.subdomains || $t('Unlimited') }}</span></div><Meter :used="count('subdomain')" :total="ov.package.subdomains || 0" /></div>

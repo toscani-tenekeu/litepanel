@@ -172,7 +172,7 @@ function open() {
         <div v-else-if="step === -2" class="form">
           <h2>{{ $t('Setup link') }}</h2>
           <div class="note bad">{{ $t(error) }}</div>
-          <router-link class="btn" to="/login">{{ $t('Sign in') }}<Icon name="arrow" /></router-link>
+          <router-link class="btn" to="/login">{{ $t('Sign in') }}<Icon name="chevron" /></router-link>
         </div>
 
         <template v-else>
@@ -190,7 +190,7 @@ function open() {
             <label class="field"><span>{{ $t('Password') }}</span><input v-model="password" type="password" autocomplete="new-password" minlength="10" required /><small>{{ $t('At least 10 characters.') }}</small></label>
             <label class="field"><span>{{ $t('Repeat the password') }}</span><input v-model="password2" type="password" autocomplete="new-password" required /></label>
             <div v-if="error" class="note bad">{{ $t(error) }}</div>
-            <button class="btn primary" :disabled="busy">{{ $t('Create the account') }}<span v-if="busy" class="spin" /><Icon v-else name="arrow" /></button>
+            <button class="btn primary" :disabled="busy">{{ $t('Create the account') }}<span v-if="busy" class="spin" /><Icon v-else name="chevron" /></button>
           </form>
 
           <form v-else-if="step === 1" class="form" @submit.prevent="saveHost">
@@ -205,7 +205,7 @@ function open() {
               <div class="note warn">{{ $t('{0} must already point to this server and port 80 must be open. The certificate is requested at the end, then the panel restarts on HTTPS.', [hostname]) }}</div>
             </template>
             <div v-if="error" class="note bad">{{ $t(error) }}</div>
-            <div class="setup-actions"><button class="btn primary" :disabled="busy">{{ $t('Continue') }}<span v-if="busy" class="spin" /><Icon v-else name="arrow" /></button></div>
+            <div class="setup-actions"><button class="btn primary" :disabled="busy">{{ $t('Continue') }}<span v-if="busy" class="spin" /><Icon v-else name="chevron" /></button></div>
           </form>
 
           <div v-else-if="step === 2" class="form">
@@ -230,7 +230,7 @@ function open() {
               </li>
             </ul>
             <div v-if="catalogError" class="note warn">{{ $t('The addon catalog could not be loaded ({0}). You can add addons later from the Addons page.', [catalogError]) }}</div>
-            <div class="setup-actions"><button class="btn primary" @click="step = 3">{{ $t('Continue') }}<Icon name="arrow" /></button></div>
+            <div class="setup-actions"><button class="btn primary" @click="step = 3">{{ $t('Continue') }}<Icon name="chevron" /></button></div>
           </div>
 
           <div v-else-if="step === 3" class="form">
@@ -249,7 +249,7 @@ function open() {
                 </label>
               </li>
             </ul>
-            <div class="setup-actions"><button class="btn primary" @click="finish">{{ $t('Finish setup') }}<Icon name="arrow" /></button></div>
+            <div class="setup-actions"><button class="btn primary" @click="finish">{{ $t('Finish setup') }}<Icon name="chevron" /></button></div>
           </div>
 
           <div v-else class="form">
@@ -269,7 +269,7 @@ function open() {
               </li>
             </ul>
             <div v-else class="note ok">{{ $t('No addons were selected.') }}</div>
-            <div class="setup-actions"><button class="btn primary" :disabled="working" @click="open">{{ $t('Open the panel') }}<span v-if="working" class="spin" /><Icon v-else name="arrow" /></button></div>
+            <div class="setup-actions"><button class="btn primary" :disabled="working" @click="open">{{ $t('Open the panel') }}<span v-if="working" class="spin" /><Icon v-else name="chevron" /></button></div>
           </div>
         </template>
 
