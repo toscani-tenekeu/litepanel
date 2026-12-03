@@ -165,7 +165,7 @@ function answer(v: boolean) {
       <button v-if="!immersive" class="head-btn menu-btn" @click="toggleMenu" :aria-label="$t('Menu')" :title="$t('Show or hide the menu')"><Icon :name="open ? 'x' : 'panel'" :size="20" /></button>
       <!-- The main views have no sidebar: their tiles are the menu. The brand leads home. -->
       <template v-else>
-        <router-link to="/" class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="customName"><Logo :size="26" /><span>{{ brand.name }}</span></template><Logo v-else variant="full" :size="26" /></router-link>
+        <router-link to="/" class="brand"><img v-if="brandLogo" :src="brandLogo" :alt="brand.name || 'litePanel'" class="brand-logo" /><template v-else-if="customName"><Logo :size="26" /><span>{{ brand.name }}</span></template><template v-else><Logo variant="full" :size="26" class="logo-full" /><Logo :size="26" class="logo-mark" /></template></router-link>
       </template>
       <button class="head-search" data-no-busy :aria-label="$t('Search')" @click="searching = true">
         <Icon name="search" :size="16" /><span>{{ $t('Search…') }}</span><kbd>{{ mac ? '⌘' : 'Ctrl' }} K</kbd>

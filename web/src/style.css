@@ -176,7 +176,22 @@ kbd {
 }
 .head .brand { display: flex; align-items: center; gap: 10px; padding: 0 var(--sp-2); font-weight: 600; font-size: var(--fs-md); color: var(--text); }
 .head .brand:hover { text-decoration: none; }
-.head .spacer { flex: 1; }
+.head .spacer { flex: 1; min-width: 0; }
+.head .brand { flex-shrink: 0; }
+.head .brand .logo-mark { display: none; }
+@media (max-width: 671px) {
+  .head, .shell.immersive .head { gap: 0; padding: 0 var(--sp-1); }
+  .head .brand { padding: 0 var(--sp-1); }
+  .head .brand .logo-full { display: none; }
+  .head .brand .logo-mark { display: block; }
+  .head .brand .brand-logo { max-width: 6rem; }
+  .head-search { margin-left: var(--sp-1); flex-shrink: 0; }
+  .head .menu-wrap { min-width: 0; }
+  .domain-btn { gap: var(--sp-1); padding: 0 var(--sp-2); margin-right: var(--sp-1); }
+  .domain-btn .chev { display: none; }
+  .level-switch, .running-chip { margin-right: var(--sp-1); }
+  .avatar { margin-left: 0; flex-shrink: 0; }
+}
 .head-btn {
   display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 0; border-radius: var(--r-full);
   background: transparent; color: var(--text); cursor: pointer;
@@ -207,7 +222,7 @@ kbd {
 .domain-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .domain-btn:hover, .domain-btn[aria-expanded='true'] { background: var(--layer-hover); }
 .domain-btn .chev { transform: rotate(90deg); color: var(--muted); }
-@media (max-width: 671px) { .domain-btn { max-width: 10rem; } }
+@media (max-width: 671px) { .domain-btn { max-width: 7rem; min-width: 0; } }
 /* level switch in the header: Admin | User */
 .level-switch { display: inline-flex; flex-shrink: 0; margin-right: var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--r-full); overflow: hidden; }
 .level-switch button { height: 2rem; padding: 0 var(--sp-3); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
