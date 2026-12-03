@@ -286,4 +286,5 @@ Don't
 - Don't append an "override" block at the end of the file; edit the original rule.
 - Don't add a scoped `<style>` block; the build refuses it.
 - Don't use a bright pill for a state, or colour alone.
+- Don't underline links or clickable items, on hover or anywhere else. Show they can be clicked with colour or the hover background.
 - Don't invent a radius or font size; if none fits, extend the scale here first.
