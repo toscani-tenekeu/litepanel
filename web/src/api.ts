@@ -20,6 +20,8 @@ export const session = reactive<{
   user: User | null
   package: any
   impersonator: { id: number; username: string; role: string } | null
+  personal?: { id: number; username: string } | null
+  switched?: boolean
   hostname: string
   version: string
   loaded: boolean
