@@ -986,7 +986,6 @@ export default {
   'Hosting accounts': "Comptes d'hébergement",
   'Copied': 'Copié',
   'Every website name: open one to manage its site, certificate, email and DNS.': 'Tous vos noms de sites : ouvrez-en un pour gérer son site, son certificat, ses emails et son DNS.',
-  'Names': 'Noms',
   'Not secure yet': 'Pas encore sécurisé',
   'User packages': 'Forfaits utilisateurs',
   'Reseller packages': 'Forfaits revendeurs',

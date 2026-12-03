@@ -58,7 +58,7 @@ async function submit() {
           <small>{{ $t('Open your authenticator app and enter the 6-digit code.') }}</small>
         </label>
         <div v-if="error" class="note bad">{{ $t(error) }}</div>
-        <button class="btn primary" :disabled="busy">{{ $t('Sign in') }}<span v-if="busy" class="spin" /><Icon v-else name="arrow" /></button>
+        <button class="btn primary" :disabled="busy">{{ $t('Sign in') }}<span v-if="busy" class="spin" /><Icon v-else name="chevron" /></button>
         <div class="lang-switch">
           <button v-for="(name, code) in languages" :key="code" type="button" class="btn ghost sm" :class="{ on: code === lang }" @click="code !== lang && setLanguage(code as Lang)">{{ name }}</button>
           <button type="button" class="btn ghost sm icon" @click="toggleTheme" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')"><Icon :name="isDark ? 'sun' : 'moon'" :size="16" /></button>
