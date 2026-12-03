@@ -30,19 +30,44 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
 }
 
-/// A random password made of easy-to-read characters.
+/// Shortest password the panel ever generates, whatever a caller asks for.
+pub const MIN_GENERATED_PASSWORD: usize = 24;
+
+/// A random password: easy-to-read letters and digits plus symbols that are safe to paste in a
+/// shell, a URL or a config file. It always holds a lowercase and an uppercase letter, a digit and
+/// a symbol, and is never shorter than MIN_GENERATED_PASSWORD.
 pub fn random_password(len: usize) -> String {
-    const CH: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let mut out = String::with_capacity(len);
-    while out.len() < len {
-        for b in random_bytes::<32>() {
-            // Rejection sampling keeps the distribution uniform.
-            if (b as usize) < 256 - 256 % CH.len() && out.len() < len {
-                out.push(CH[b as usize % CH.len()] as char);
+    const LOWER: &[u8] = b"abcdefghijkmnpqrstuvwxyz";
+    const UPPER: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const DIGIT: &[u8] = b"23456789";
+    const SYMBOL: &[u8] = b"!#%+-=@^_~";
+    const ALL: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!#%+-=@^_~";
+    let len = len.max(MIN_GENERATED_PASSWORD);
+    // One uniform pick from a set (rejection sampling keeps the distribution even).
+    fn pick(set: &[u8]) -> u8 {
+        loop {
+            for b in random_bytes::<32>() {
+                if (b as usize) < 256 - 256 % set.len() {
+                    return set[b as usize % set.len()];
+                }
             }
         }
     }
-    out
+    let mut out: Vec<u8> = vec![pick(LOWER), pick(UPPER), pick(DIGIT), pick(SYMBOL)];
+    while out.len() < len {
+        out.push(pick(ALL));
+    }
+    // Shuffle so the guaranteed classes are not always first (Fisher-Yates).
+    for i in (1..out.len()).rev() {
+        let j = loop {
+            let b = random_bytes::<1>()[0] as usize;
+            if b < 256 - 256 % (i + 1) {
+                break b % (i + 1);
+            }
+        };
+        out.swap(i, j);
+    }
+    String::from_utf8(out).unwrap_or_default()
 }
 
 const RESERVED: &[&str] = &[
@@ -163,7 +188,16 @@ mod tests {
         assert!(valid_ip("10.0.0.0/8"));
         assert!(valid_ip("2001:db8::1"));
         assert!(!valid_ip("10.0.0.0/33"));
-        assert_eq!(random_password(20).len(), 20);
+        assert_eq!(random_password(30).len(), 30);
+        // Never shorter than the minimum, and always every class of character.
+        for _ in 0..50 {
+            let p = random_password(8);
+            assert_eq!(p.len(), MIN_GENERATED_PASSWORD);
+            assert!(p.bytes().any(|b| b.is_ascii_lowercase()));
+            assert!(p.bytes().any(|b| b.is_ascii_uppercase()));
+            assert!(p.bytes().any(|b| b.is_ascii_digit()));
+            assert!(p.bytes().any(|b| b"!#%+-=@^_~".contains(&b)));
+        }
     }
 }
 
