@@ -156,7 +156,6 @@ const tools = computed(() =>
       <div class="dh-id">
         <div class="dh-mark"><Icon name="globe" :size="28" /></div>
         <div class="dh-text">
-          <div class="muted small"><router-link to="/domains">{{ $t('Domains') }}</router-link> /</div>
           <div class="dh-title">
             <h1 :title="name">{{ name }}</h1>
             <a class="btn ghost icon sm" :href="`${scheme}://${name}/`" target="_blank" rel="noopener" :title="$t('Open the site')" :aria-label="$t('Open the site')"><Icon name="external" :size="16" /></a>
@@ -187,13 +186,13 @@ const tools = computed(() =>
       <!-- status at a glance -->
       <div class="dh-stats">
         <div v-if="has('ssl', 'certs')" class="dh-stat">
-          <span class="dh-dot" :class="sslTone" />
-          <div><div class="muted small">HTTPS</div><b>{{ secure ? $t('Secure') : $t(ssl?.status || 'None') }}</b>
+          <span class="dh-dot" :class="loading ? '' : sslTone" />
+          <div><div class="muted small">HTTPS</div><b>{{ loading ? '…' : secure ? $t('Secure') : $t(ssl?.status || 'None') }}</b>
             <div v-if="ssl?.expires" class="muted small">{{ $t('until {0}', [ssl.expires]) }}</div></div>
         </div>
         <div class="dh-stat">
           <span class="dh-dot ok" />
-          <div><div class="muted small">{{ $t('Website') }}</div><b>{{ $t(runs) }}</b>
+          <div><div class="muted small">{{ $t('Website') }}</div><b>{{ loading ? '…' : $t(runs) }}</b>
             <div v-if="php" class="muted small">{{ php.version }}</div></div>
         </div>
         <div v-if="has('mail', 'mailboxes')" class="dh-stat">
