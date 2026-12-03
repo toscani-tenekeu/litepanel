@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import FeatureIcon from '../components/FeatureIcon.vue'
 import { lookFor } from '../look'
 import { t } from '../i18n'
-import { session, get, post, attempt, toast, date, confirmAction, loadSession } from '../api'
+import { session, get, post, attempt, copy, toast, date, confirmAction, loadSession } from '../api'
 
 // One domain and everything about it, like DirectAdmin's domain view: its status at a
 // glance, every tool that applies to it, then its certificate, apps, email and DNS.
@@ -89,24 +89,20 @@ const httpsLine = computed(() => {
   if (conn.value && !here.value) return { tone: 'warn', text: t('HTTPS: waiting for DNS') }
   return { tone: 'warn', text: t('HTTPS: not issued yet, use Get a certificate') }
 })
-async function copyText(v: string) {
-  try { await navigator.clipboard.writeText(v); toast('Copied') } catch { toast('Could not copy', 'error') }
-}
+// A DNS name as the zone shows it: @ for the domain itself, www for www.<domain>.
+const relName = (n: string) => (n === name.value ? '@' : n.endsWith('.' + name.value) ? n.slice(0, -name.value.length - 1) : n)
 async function loginAs() {
   const o = dom.value.owner
-  if (!(await confirmAction('Log in as', `Open ${o}'s panel? You act as this account (it is recorded in Activity) until you go back.`, 'Log in as'))) return
+  if (!(await confirmAction('Log in as', t("Open {0}'s panel? You act as this account (it is recorded in Activity) until you go back.", [o]), 'Log in as'))) return
   if (await attempt(() => post(`/accounts/${dom.value.user_id}/login-as`))) {
     await loadSession()
     router.push(`/domains/${name.value}`)
   }
 }
 
-async function copyName() {
-  try { await navigator.clipboard.writeText(name.value); toast('Copied') } catch { toast('Could not copy', 'error') }
-}
 
 async function getCert() {
-  if (!(await confirmAction(secure.value ? 'Renew certificate' : 'Get a certificate', `Ask Let's Encrypt for a certificate for ${name.value}? It must point to this server. Let's Encrypt limits how often a name can be renewed, so do it only when needed: it also renews by itself.`, secure.value ? 'Renew' : 'Get it'))) return
+  if (!(await confirmAction(secure.value ? 'Renew certificate' : 'Get a certificate', t("Ask Let's Encrypt for a certificate for {0}? It must point to this server. Let's Encrypt limits how often a name can be renewed, so do it only when needed: it also renews by itself.", [name.value]), secure.value ? 'Renew' : 'Get it'))) return
   busy.value = true
   try {
     const r = await post(`/pages/ssl/certs/${encodeURIComponent(name.value)}/issue`, { inputs: {} })
@@ -118,7 +114,7 @@ async function getCert() {
   load()
 }
 async function pull() {
-  if (!(await confirmAction('Pull now', `Update ${name.value} from its Git repository? Files you changed by hand in that folder are replaced by the repository's.`, 'Pull'))) return
+  if (!(await confirmAction('Pull now', t("Update {0} from its Git repository? Files you changed by hand in that folder are replaced by the repository's.", [name.value]), 'Pull'))) return
   if (await attempt(() => post(`/pages/git/repos/${encodeURIComponent(name.value)}/pull`, { inputs: {} }), 'Updated')) load()
 }
 
@@ -164,7 +160,7 @@ const tools = computed(() =>
           <div class="dh-title">
             <h1 :title="name">{{ name }}</h1>
             <a class="btn ghost icon sm" :href="`${scheme}://${name}/`" target="_blank" rel="noopener" :title="$t('Open the site')" :aria-label="$t('Open the site')"><Icon name="external" :size="16" /></a>
-            <button class="btn ghost icon sm" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copyName"><Icon name="copy" :size="16" /></button>
+            <button class="btn ghost icon sm" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copy(name)"><Icon name="copy" :size="16" /></button>
           </div>
           <div v-if="dom" class="dh-meta small muted">
             <span class="dh-kind"><span class="dot" :class="dom.kind === 'domain' ? 'ok' : ''" />{{ $t(dom.kind) }}</span>
@@ -235,8 +231,8 @@ const tools = computed(() =>
             <div class="row gap-2 nowrap"><span class="dot" :class="httpsLine.tone" />{{ httpsLine.text }}</div>
             <template v-if="!conn.lookup_failed && !here">
               <p class="muted small">{{ $t('At your registrar, set either these name servers, or one A record.') }}</p>
-              <div v-for="n in conn.ns_ours" :key="n" class="row gap-2"><code>{{ n }}</code><button class="btn sm icon ghost" :title="$t('Copy')" @click="copyText(n)"><Icon name="copy" :size="14" /></button></div>
-              <div v-if="conn.server_ip" class="row gap-2"><span class="muted small">A</span><code>{{ conn.server_ip }}</code><button class="btn sm icon ghost" :title="$t('Copy')" @click="copyText(conn.server_ip)"><Icon name="copy" :size="14" /></button></div>
+              <div v-for="n in conn.ns_ours" :key="n" class="row gap-2"><code>{{ n }}</code><button class="btn sm icon ghost" :title="$t('Copy')" @click="copy(n)"><Icon name="copy" :size="14" /></button></div>
+              <div v-if="conn.server_ip" class="row gap-2"><span class="muted small">A</span><code>{{ conn.server_ip }}</code><button class="btn sm icon ghost" :title="$t('Copy')" @click="copy(conn.server_ip)"><Icon name="copy" :size="14" /></button></div>
             </template>
           </template>
           <div v-else class="empty"><span class="spin" /></div>
@@ -245,7 +241,7 @@ const tools = computed(() =>
         <div v-if="has('ssl', 'certs')" class="card">
           <div class="spread"><h2><Icon name="lock" /> {{ $t('SSL certificate') }}</h2>
             <span class="badge" :class="{ ok: ssl?.status === 'Active', bad: ssl?.status === 'Expired', warn: ssl && ssl.status !== 'Active' && ssl.status !== 'Expired' }">{{ $t(ssl?.status || 'None') }}</span></div>
-          <p v-if="secure" class="muted">{{ $t('Valid until {0}. It renews by itself.', [ssl.expires]) }}<br><span class="small">{{ ssl.names }}</span></p>
+          <p v-if="secure" class="muted">{{ $t('Valid until {0}. It renews by itself.', [ssl.expires]) }}<br><span class="small trunc-line" :title="ssl.names">{{ ssl.names }}</span></p>
           <p v-else class="muted">{{ $t('Visitors get a warning without one. It is free and renews by itself.') }}</p>
           <button class="btn sm" :disabled="busy" @click="getCert"><span v-if="busy" class="spin" /><Icon v-else name="refresh" :size="15" />{{ $t(secure ? 'Renew now' : 'Get a certificate') }}</button>
         </div>
@@ -261,7 +257,7 @@ const tools = computed(() =>
             <router-link class="btn sm" :to="toolTo(has('runtimes', 'apps') ? '/p/runtimes/apps' : String(run.runtime).startsWith('Python') ? '/p/runtimes/python' : '/p/runtimes/node')">{{ $t('Manage the app') }}</router-link>
           </template>
           <template v-else-if="git">
-            <p><b>Git</b> · {{ git.url }} ({{ git.branch }})<br><span class="muted small">{{ git.commit }}</span></p>
+            <p class="trunc-line" :title="git.url"><b>Git</b> · {{ git.url }} ({{ git.branch }})</p><p class="muted small trunc-line">{{ git.commit }}</p>
             <button class="btn sm" @click="pull">{{ $t('Pull now') }}</button>
           </template>
           <template v-else>
@@ -284,7 +280,7 @@ const tools = computed(() =>
         <div v-if="has('dns', 'dns')" class="card">
           <div class="spread"><h2><Icon name="dns" /> {{ $t('DNS records') }}</h2><router-link class="btn sm" :to="toolTo('/p/dns/dns')">{{ $t('Edit records') }}</router-link></div>
           <table v-if="dns.length"><tbody>
-            <tr v-for="r in dns.slice(0, 8)" :key="r.id"><td style="width: 4rem"><span class="badge">{{ r.type }}</span></td><td class="small">{{ r.name }}</td><td class="mono small long">{{ r.content }}</td></tr>
+            <tr v-for="r in dns.slice(0, 8)" :key="r.id"><td style="width: 4rem"><span class="badge">{{ r.type }}</span></td><td class="small">{{ relName(r.name) }}</td><td class="mono small trunc" :title="r.content">{{ r.content }}</td><td class="ta-r"><button class="btn sm icon ghost" :title="$t('Copy')" :aria-label="$t('Copy')" @click="copy(r.content)"><Icon name="copy" :size="14" /></button></td></tr>
           </tbody></table>
           <p v-else class="muted">{{ $t('No DNS record here for this name.') }}</p>
           <p v-if="dns.length > 8" class="muted small">{{ $t('and {0} more', [dns.length - 8]) }}</p>

@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { t } from '../i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import FeatureIcon from '../components/FeatureIcon.vue'
 import Modal from '../components/Modal.vue'
 import { get, post, put, attempt, confirmAction, toast, waitTask, date } from '../api'
-import { learn } from '../i18n'
+import { learn, t } from '../i18n'
 
 const route = useRoute()
 const router = useRouter()
@@ -34,7 +33,7 @@ const schema = computed(() => a.value?.settings_schema || [])
 
 async function toggle() {
   const on = !a.value.enabled
-  if (!on && !(await confirmAction('Turn off addon', `Turn off ${a.value.name}? It stops reacting to accounts and domains.`, 'Turn off'))) return
+  if (!on && !(await confirmAction('Turn off addon', t('Turn off {0}? It stops reacting to accounts and domains.', [a.value.name]), 'Turn off'))) return
   busy.value = 'toggle'
   await attempt(() => post(`/addons/${id}/enable`, { enabled: on }), on ? 'Addon turned on' : 'Addon turned off')
   busy.value = ''
@@ -62,16 +61,16 @@ async function run(act: any) {
 }
 
 async function remove() {
-  if (!(await confirmAction('Remove addon', `Remove ${a.value.name}? Its uninstall script runs and its files are deleted.`, 'Remove'))) return
+  if (!(await confirmAction('Remove addon', t('Remove {0}? Its uninstall script runs and its files are deleted.', [a.value.name]), 'Remove'))) return
   busy.value = 'remove'
   let r: any
   if (!(await attempt(async () => (r = await post(`/addons/${id}/uninstall`))))) return (busy.value = '')
-  const t = await waitTask(r.task)
+  const job = await waitTask(r.task)
   busy.value = ''
-  if (t.status === 'done') {
-    toast(`${a.value.name} was removed`)
+  if (job.status === 'done') {
+    toast(t('{0} was removed', [a.value.name]))
     router.push('/addons')
-  } else out.value = { title: 'Removal failed', text: t.log, ok: false }
+  } else out.value = { title: 'Removal failed', text: job.log, ok: false }
 }
 // Actions that only show something run without asking; every other one asks first.
 const READONLY = /^(list|info|logs?|key|status|queue|show|view)$/

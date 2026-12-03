@@ -6,8 +6,8 @@ import Overview from '../components/layout/Overview.vue'
 import BrandIcon from '../components/BrandIcon.vue'
 import { logoFor } from '../logos'
 import FeaturePicker from '../components/FeaturePicker.vue'
-import { session, get, post, put, del, attempt, confirmAction, toast, mb, limit } from '../api'
-import { lang, learn } from '../i18n'
+import { session, get, post, put, del, attempt, confirmAction, inUrl, toast, mb, limit } from '../api'
+import { lang, learn, t } from '../i18n'
 
 const isAdmin = computed(() => session.user?.role === 'admin')
 const list = ref<any[]>([])
@@ -23,7 +23,9 @@ const fields = [
 const features = ref<any[]>([])
 // Limits enabled addons declare (VPS count...), stored per package in `limits`.
 const addonLimits = ref<any[]>([])
-const kind = ref('all')
+const kind = inUrl('kind', 'all', ['all', 'user', 'reseller'])
+const expanded = ref<number[]>([])
+const toggleFeatures = (id: number) => (expanded.value = expanded.value.includes(id) ? expanded.value.filter((x) => x !== id) : [...expanded.value, id])
 const shown = computed(() => list.value.filter((p) => kind.value === 'all' || p.kind === kind.value))
 const allowed = (p: any) => features.value.filter((f) => !(p.off || []).includes(f.id))
 async function load() {
@@ -58,7 +60,7 @@ async function save() {
 }
 
 async function remove(p: any) {
-  if (!(await confirmAction('Delete package', `Delete the package ${p.name}?`, 'Delete'))) return
+  if (!(await confirmAction('Delete package', t('Delete the package {0}?', [p.name]), 'Delete'))) return
   if (await attempt(() => del(`/packages/${p.id}`), 'Package deleted')) load()
 }
 </script>
@@ -102,8 +104,13 @@ async function remove(p: any) {
           <div v-for="l in addonLimits" :key="l.id"><span>{{ $t(l.label) }}</span><b>{{ limit(p.limits?.[l.id] || 0) }}</b></div>
         </div>
         <div v-if="features.length" class="pkg-features">
-          <span v-for="f in allowed(p)" :key="f.id" class="pkg-feature" :title="f.name"><BrandIcon v-if="logoFor(f.id)" :name="f.id" :size="13" />{{ $t(f.name) }}</span>
-          <span v-if="!allowed(p).length" class="muted small">{{ $t('No features') }}</span>
+          <button class="pkg-sum" :aria-expanded="expanded.includes(p.id)" @click="toggleFeatures(p.id)">
+            <Icon name="chevron" :size="13" class="sort-ico" :class="{ up: expanded.includes(p.id) }" />{{ $t('{0} features', [allowed(p).length]) }} · {{ $t('{0} off', [features.length - allowed(p).length]) }}
+          </button>
+          <template v-if="expanded.includes(p.id)">
+            <span v-for="f in allowed(p)" :key="f.id" class="pkg-feature" :title="f.name"><BrandIcon v-if="logoFor(f.id)" :name="f.id" :size="13" />{{ $t(f.name) }}</span>
+            <span v-if="!allowed(p).length" class="muted small">{{ $t('No features') }}</span>
+          </template>
         </div>
       </div>
     </div>
@@ -138,7 +145,7 @@ async function remove(p: any) {
     </form>
     <template #foot>
       <button class="btn" @click="edit = null">{{ $t('Cancel') }}</button>
-      <button class="btn primary" form="pkg" :disabled="busy">{{ $t('Save') }}</button>
+      <button class="btn primary" form="pkg" :disabled="busy"><span v-if="busy" class="spin" />{{ $t('Save') }}</button>
     </template>
   </Modal>
 </template>

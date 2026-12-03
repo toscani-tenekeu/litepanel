@@ -221,7 +221,7 @@ function download(it: any) {
 async function remove(names: string[]) {
   if (!names.length) return
   const what = names.length === 1 ? names[0] : t('{0} items', [names.length])
-  if (!(await confirmAction('Delete', `Delete ${what}? Folders are deleted with everything inside. This cannot be undone.`, 'Delete'))) return
+  if (!(await confirmAction('Delete', t('Delete {0}? Folders are deleted with everything inside. This cannot be undone.', [what]), 'Delete'))) return
   if (await attempt(() => post('/files/delete', { paths: names.map(join) }), 'Deleted')) {
     sel.value = new Set()
     load()
@@ -276,7 +276,7 @@ async function paste(into = path.value) {
   const c = clip.value
   if (!c) return
   if (c.mode === 'move' && c.from === into) return toast('These items are already here', 'error')
-  if (c.mode === 'move' && !(await confirmAction('Move here', `Move ${c.paths.length} item(s) into ${into || 'your home'}? Links and apps that use the old place stop working.`, 'Move'))) return
+  if (c.mode === 'move' && !(await confirmAction('Move here', t('Move {0} item(s) into {1}? Links and apps that use the old place stop working.', [c.paths.length, into || 'your home']), 'Move'))) return
   busy.value = c.mode === 'copy' ? 'Copying…' : 'Moving…'
   const okd = await attempt(() => post(c.mode === 'copy' ? '/files/copy' : '/files/move', { paths: c.paths, dest: into }), c.mode === 'copy' ? 'Copied' : 'Moved')
   busy.value = ''
@@ -303,7 +303,7 @@ async function compress() {
   if (okd) load()
 }
 async function extract(it: any) {
-  if (!(await confirmAction('Extract', `Extract ${it.name} into a new folder next to it? It uses disk space.`, 'Extract'))) return
+  if (!(await confirmAction('Extract', t('Extract {0} into a new folder next to it? It uses disk space.', [it.name]), 'Extract'))) return
   busy.value = 'Extracting…'
   try {
     const r = await post('/files/extract', { path: join(it.name) })
@@ -323,7 +323,7 @@ function flip(b: number) {
 async function savePerms() {
   const p = perms.value
   if (!p || !/^[0-7]{3,4}$/.test(p.mode)) return toast('Use three digits from 0 to 7, like 644', 'error')
-  if (/[2367]$/.test(p.mode) && !(await confirmAction('Permissions', `With ${p.mode} anyone on the server can change ${p.name}. Use 644 for files or 755 for folders unless you really need this.`, 'Use anyway'))) return
+  if (/[2367]$/.test(p.mode) && !(await confirmAction('Permissions', t('With {0} anyone on the server can change {1}. Use 644 for files or 755 for folders unless you really need this.', [p.mode, p.name]), 'Use anyway', true))) return
   if (await attempt(() => post('/files/chmod', { path: join(p.name), mode: p.mode }), 'Permissions saved')) {
     perms.value = null
     load()
@@ -416,7 +416,7 @@ async function dropOn(e: DragEvent, it: any | null) {
     const paths: string[] = JSON.parse(inner)
     const dest = join(it.name)
     if (paths.includes(dest)) return
-    if (!(await confirmAction('Move', `Move ${paths.length} item(s) into ${it.name}?`, 'Move'))) return
+    if (!(await confirmAction('Move', t('Move {0} item(s) into {1}?', [paths.length, it.name]), 'Move'))) return
     if (await attempt(() => post('/files/move', { paths, dest }), 'Moved')) load()
     return
   }

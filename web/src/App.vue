@@ -221,7 +221,7 @@ function answer(v: boolean) {
     <p class="m0">{{ ask.text }}</p>
     <template #foot>
       <button class="btn" @click="answer(false)">{{ $t('Cancel') }}</button>
-      <button class="btn danger solid" @click="answer(true)">{{ ask.action }}</button>
+      <button class="btn" :class="ask.danger ? 'danger solid' : 'primary'" @click="answer(true)">{{ ask.action }}</button>
     </template>
   </Modal>
   <div class="toasts">

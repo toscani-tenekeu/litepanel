@@ -6,18 +6,20 @@ import Modal from '../components/Modal.vue'
 import Overview from '../components/layout/Overview.vue'
 import FeaturePicker from '../components/FeaturePicker.vue'
 import Meter from '../components/Meter.vue'
-import { session, get, post, patch, del, attempt, loadSession, date, ago, confirmAction, limit, mb, toast } from '../api'
-import { locale } from '../i18n'
+import { session, get, post, patch, del, attempt, loadSession, inUrl, copy, date, ago, confirmAction, limit, mb, toast } from '../api'
+import { locale, t } from '../i18n'
 
 const router = useRouter()
 const isAdmin = computed(() => session.user?.role === 'admin')
 const list = ref<any[]>([])
 const packages = ref<any[]>([])
-const tab = ref('all')
+const tab = inUrl('tab', 'all', ['all', 'user', 'reseller', 'admin', 'suspended'])
 const q = ref('')
 const show = ref(false)
-const created = ref<{ username: string; password: string; warning?: string } | null>(null)
+const created = ref<{ username: string; password: string; warning?: string; role: string } | null>(null)
 const busy = ref(false)
+const panelUrl = location.origin
+const createdId = computed(() => list.value.find((a) => a.username === created.value?.username)?.id)
 const form = ref({ username: '', email: '', password: '', role: 'user', package_id: null as number | null, off: [] as string[] })
 const features = ref<any[]>([])
 // Off for the new account whatever is ticked: its package's, and the creator's own.
@@ -41,7 +43,7 @@ function sortBy(k: typeof sort.value) {
 }
 const rows = computed(() => {
   const n = q.value.toLowerCase()
-  const f = list.value.filter((a) => (tab.value === 'all' || a.role === tab.value) && (!n || a.username.includes(n) || (a.email || '').toLowerCase().includes(n)))
+  const f = list.value.filter((a) => (tab.value === 'all' || (tab.value === 'suspended' ? a.status === 'suspended' : a.role === tab.value)) && (!n || a.username.includes(n) || (a.email || '').toLowerCase().includes(n)))
   const d = asc.value ? 1 : -1
   return f.sort((x, y) => d * (sort.value === 'username' ? x.username.localeCompare(y.username) : sort.value === 'disk' ? (x.usage?.disk_mb || 0) - (y.usage?.disk_mb || 0) : (x[sort.value] || 0) - (y[sort.value] || 0)))
 })
@@ -67,13 +69,22 @@ async function create() {
   busy.value = false
   if (!okd) return
   show.value = false
-  created.value = { username: f.username, password: r.password, warning: r.warning }
-  if (!r.password && !r.warning) created.value = null
+  created.value = { username: f.username, password: r.password, warning: r.warning, role: f.role }
+  if (!r.password && !r.warning) {
+    created.value = null
+    toast('Account created')
+  }
   load()
 }
 
+async function loginNew() {
+  const a = list.value.find((x) => x.username === created.value?.username)
+  created.value = null
+  if (a) loginAs(a)
+}
+
 async function loginAs(a: any) {
-  if (!(await confirmAction('Log in as', `Open ${a.username}'s panel? You act as this account (it is recorded in Activity) until you go back.`, 'Log in as'))) return
+  if (!(await confirmAction('Log in as', t("Open {0}'s panel? You act as this account (it is recorded in Activity) until you go back.", [a.username]), 'Log in as', false))) return
   if (await attempt(() => post(`/accounts/${a.id}/login-as`))) {
     await loadSession()
     router.push('/')
@@ -88,6 +99,7 @@ const menu = ref<number | null>(null)
 const sub = ref<{ kind: 'package' | 'password'; a: any } | null>(null)
 const newPkg = ref<number | null>(null)
 const newPass = ref('')
+const subBusy = ref(false)
 const pkgChoices = computed(() => packages.value.filter((p) => sub.value && p.kind === sub.value.a.role && (isAdmin.value ? p.owner_id == null : true)))
 function openSub(kind: 'package' | 'password', a: any) {
   menu.value = null
@@ -99,7 +111,10 @@ async function saveSub() {
   const a = sub.value!.a
   const body = sub.value!.kind === 'package' ? { package_id: newPkg.value } : { password: newPass.value }
   let r: any
-  if (await attempt(async () => (r = await patch(`/accounts/${a.id}`, body)), 'Saved')) {
+  subBusy.value = true
+  const okd = await attempt(async () => (r = await patch(`/accounts/${a.id}`, body)), 'Saved')
+  subBusy.value = false
+  if (okd) {
     if (r?.warning) toast(r.warning, 'error')
     sub.value = null
     load()
@@ -108,12 +123,12 @@ async function saveSub() {
 async function toggle(a: any) {
   menu.value = null
   const s = a.status === 'active'
-  if (s && !(await confirmAction('Suspend account', `Suspend ${a.username}? They cannot sign in and their processes stop.${a.role === 'reseller' ? ' All accounts of this reseller are suspended too.' : ''}`, 'Suspend'))) return
+  if (s && !(await confirmAction('Suspend account', t('Suspend {0}? They cannot sign in and their processes stop.', [a.username]) + (a.role === 'reseller' ? ' ' + t('All accounts of this reseller are suspended too.') : ''), 'Suspend'))) return
   if (await attempt(() => post(`/accounts/${a.id}/${s ? 'suspend' : 'unsuspend'}`), s ? 'Account suspended' : 'Account active again')) load()
 }
 async function remove(a: any) {
   menu.value = null
-  if (!(await confirmAction('Delete account', `Delete ${a.username} and all its files and domains? This cannot be undone.`, 'Delete'))) return
+  if (!(await confirmAction('Delete account', t('Delete {0} and all its files and domains? This cannot be undone.', [a.username]), 'Delete'))) return
   if (await attempt(() => del(`/accounts/${a.id}`), 'Account deleted')) load()
 }
 </script>
@@ -134,7 +149,7 @@ async function remove(a: any) {
         <button v-for="t in (isAdmin ? ['all', 'user', 'reseller', 'admin'] : ['all'])" :key="t" class="rail-filter" :class="{ on: tab === t }" @click="tab = t">
           <span>{{ $t(t === 'all' ? 'All' : t[0].toUpperCase() + t.slice(1) + 's') }}</span><span>{{ t === 'all' ? list.length : list.filter((a) => a.role === t).length }}</span>
         </button>
-        <div class="rail-row"><span>{{ $t('Suspended') }}</span><span>{{ list.filter((a) => a.status === 'suspended').length }}</span></div>
+        <button class="rail-filter" :class="{ on: tab === 'suspended' }" @click="tab = 'suspended'"><span>{{ $t('Suspended') }}</span><span>{{ list.filter((a) => a.status === 'suspended').length }}</span></button>
       </div>
       <div v-if="!isAdmin && own" class="rail-sec">
         <h3>{{ $t('Your allocation') }}</h3>
@@ -149,13 +164,13 @@ async function remove(a: any) {
   <div class="card flush">
     <div class="acc" :class="{ rs: !isAdmin }" v-if="rows.length">
       <div class="acc-row acc-head">
-        <button class="acc-sort" :class="{ on: sort === 'username' }" @click="sortBy('username')">{{ $t('Account') }}<Icon v-if="sort === 'username'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
+        <button class="acc-sort" :class="{ on: sort === 'username' }" @click="sortBy('username')">{{ $t('Account') }}<Icon v-if="sort === 'username'" name="chevron" :size="14" class="sort-ico" :class="{ up: asc }" /></button>
         <span v-if="isAdmin">{{ $t('Role') }}</span>
         <span>{{ $t('Package') }}</span>
-        <button class="acc-sort" :class="{ on: sort === 'disk' }" @click="sortBy('disk')">{{ $t('Disk') }}<Icon v-if="sort === 'disk'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
-        <button class="acc-sort" :class="{ on: sort === 'domains' }" @click="sortBy('domains')">{{ $t('Domains') }}<Icon v-if="sort === 'domains'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
+        <button class="acc-sort" :class="{ on: sort === 'disk' }" @click="sortBy('disk')">{{ $t('Disk') }}<Icon v-if="sort === 'disk'" name="chevron" :size="14" class="sort-ico" :class="{ up: asc }" /></button>
+        <button class="acc-sort" :class="{ on: sort === 'domains' }" @click="sortBy('domains')">{{ $t('Domains') }}<Icon v-if="sort === 'domains'" name="chevron" :size="14" class="sort-ico" :class="{ up: asc }" /></button>
         <span>{{ $t('Status') }}</span>
-        <button class="acc-sort" :class="{ on: sort === 'created_at' }" @click="sortBy('created_at')">{{ $t('Created') }}<Icon v-if="sort === 'created_at'" name="chevron" :size="14" :class="{ flip: asc }" /></button>
+        <button class="acc-sort" :class="{ on: sort === 'created_at' }" @click="sortBy('created_at')">{{ $t('Created') }}<Icon v-if="sort === 'created_at'" name="chevron" :size="14" class="sort-ico" :class="{ up: asc }" /></button>
         <span></span>
       </div>
       <div v-for="a in rows" :key="a.id" class="acc-row pointer" @click="router.push(`/accounts/${a.id}`)">
@@ -239,16 +254,25 @@ async function remove(a: any) {
     </form>
     <template #foot>
       <button class="btn" @click="sub = null">{{ $t('Cancel') }}</button>
-      <button class="btn primary" form="subf">{{ $t('Save') }}</button>
+      <button class="btn primary" form="subf" :disabled="subBusy"><span v-if="subBusy" class="spin" />{{ $t('Save') }}</button>
     </template>
   </Modal>
 
   <Modal v-if="created" :title="$t('Account created')" @close="created = null">
     <div class="stack">
       <p class="m0" v-if="created.password">{{ $t('Share these sign-in details with the account owner. The password is shown only once.') }}</p>
-      <div v-if="created.password" class="secret">{{ $t('Username: {0}', [created.username]) }}<br />{{ $t('Password: {0}', [created.password]) }}</div>
+      <div v-if="created.password" class="secret">{{ $t('Panel: {0}', [panelUrl]) }}<br />{{ $t('Username: {0}', [created.username]) }}<br />{{ $t('Password: {0}', [created.password]) }}</div>
+      <div v-if="created.password" class="row">
+        <button class="btn sm" @click="copy(panelUrl)"><Icon name="copy" :size="14" />{{ $t('Copy address') }}</button>
+        <button class="btn sm" @click="copy(created.username)"><Icon name="copy" :size="14" />{{ $t('Copy username') }}</button>
+        <button class="btn sm" @click="copy(created.password)"><Icon name="copy" :size="14" />{{ $t('Copy password') }}</button>
+      </div>
       <div v-if="created.warning" class="note warn">{{ created.warning }}</div>
     </div>
-    <template #foot><button class="btn primary" @click="created = null">{{ $t('Done') }}</button></template>
+    <template #foot>
+      <button v-if="created.role === 'user'" class="btn" @click="router.push(`/domains?new=1&user=${createdId}`)">{{ $t('Add its first domain') }}</button>
+      <button v-if="createdId && canLoginAs" class="btn" @click="loginNew"><Icon name="login" :size="15" />{{ $t('Log in as') }}</button>
+      <button class="btn primary" @click="created = null">{{ $t('Done') }}</button>
+    </template>
   </Modal>
 </template>

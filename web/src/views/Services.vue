@@ -2,12 +2,12 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
-import { useRoute } from 'vue-router'
-import { get, post, attempt, confirmAction } from '../api'
+import { get, post, attempt, confirmAction, inUrl } from '../api'
+import { t } from '../i18n'
 
 const list = ref<any[]>([])
 const q = ref('')
-const filter = ref(['failed', 'all'].includes(String(useRoute().query.filter)) ? String(useRoute().query.filter) : 'active')
+const filter = inUrl('filter', 'active', ['active', 'failed', 'all'])
 const busy = ref('')
 const logs = ref<{ unit: string; text: string } | null>(null)
 
@@ -22,17 +22,21 @@ const rows = computed(() =>
 const failed = computed(() => list.value.filter((s) => s.active === 'failed').length)
 
 async function act(s: any, action: string) {
-  if (!(await confirmAction(`${action[0].toUpperCase() + action.slice(1)} service`, `${action} ${s.unit}?`, action[0].toUpperCase() + action.slice(1)))) return
+  const Act = action[0].toUpperCase() + action.slice(1)
+  // Stopping or disabling ssh can lock everyone out of the server.
+  const ssh = /^(ssh|sshd)(\.service|\.socket)?$/.test(s.unit) && ['stop', 'disable'].includes(action)
+  const text = ssh ? t('{0} {1}? This may cut off every SSH session and you may not be able to log in again. Make sure you have another way in, such as the console of your hosting provider.', [action, s.unit]) : t('{0} {1}?', [action, s.unit])
+  if (!(await confirmAction(t('{0} service', [Act]), text, Act, ssh || undefined))) return
   busy.value = s.unit + action
-  await attempt(() => post(`/services/${encodeURIComponent(s.unit)}/${action}`), `${s.unit}: ${action} done`)
+  await attempt(() => post(`/services/${encodeURIComponent(s.unit)}/${action}`), t('{0}: {1} done', [s.unit, action]))
   busy.value = ''
   load()
 }
 
 async function showLogs(s: any) {
-  logs.value = { unit: s.unit, text: 'Loading...' }
+  logs.value = { unit: s.unit, text: t('Loading…') }
   try {
-    logs.value.text = (await get(`/services/${encodeURIComponent(s.unit)}/logs?lines=300`)).log || 'No log lines.'
+    logs.value.text = (await get(`/services/${encodeURIComponent(s.unit)}/logs?lines=300`)).log || t('No log lines.')
   } catch (e: any) {
     logs.value.text = e.message
   }

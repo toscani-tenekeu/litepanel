@@ -32,7 +32,7 @@ onMounted(load)
 
 async function save() {
   const v = f.value
-  if (v.reseller && v.ns1 && !(await confirmAction('Name servers', `New domains of your accounts will use ${v.ns1}${v.ns2 ? ` and ${v.ns2}` : ''}. These names must point to this server's IP at your domain registrar (glue records), or those domains will not resolve. Existing domains keep their name servers.`, 'Save'))) return
+  if (v.reseller && v.ns1 && !(await confirmAction('Name servers', t("New domains of your accounts will use {0}. These names must point to this server's IP at your domain registrar (glue records), or those domains will not resolve. Existing domains keep their name servers.", [v.ns2 ? t('{0} and {1}', [v.ns1, v.ns2]) : v.ns1]), 'Save'))) return
   busy.value = true
   const body: any = { name: v.name, color: v.color, help_url: v.help_url, ns1: v.ns1, ns2: v.ns2 }
   if (!v.reseller) Object.assign(body, { apply_all: v.apply_all, allow_resellers: v.allow_resellers })
