@@ -10,6 +10,7 @@ pub mod db;
 pub mod dnscheck;
 pub mod domains;
 pub mod files;
+pub mod hook;
 pub mod redirect;
 pub mod setup;
 pub mod system;
@@ -279,6 +280,14 @@ impl FromRequestParts<App> for Auth {
     }
 }
 
+/// Where the panel is reached, like https://panel.example.com:8899 (for addons that show webhook addresses).
+pub fn panel_url() -> String {
+    let conn = rusqlite::Connection::open_with_flags(db::DB_PATH, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok();
+    let tls = conn.as_ref().is_some_and(|c| db::setting(c, "tls_enabled").as_deref() == Some("1"));
+    let host = conn.as_ref().and_then(|c| db::setting(c, "tls_domain")).filter(|_| tls).unwrap_or_else(crate::cli::server_address);
+    format!("{}://{host}:{}", if tls { "https" } else { "http" }, crate::util::panel_port())
+}
+
 // ---------- router ----------
 
 pub fn router(app: App) -> Router {
@@ -373,6 +382,7 @@ pub fn router(app: App) -> Router {
         .route("/api/tasks/{id}/cancel", post(tasks::cancel))
         .route("/api/tasks/running", get(tasks::running))
         .route("/api/audit", get(system::audit))
+        .route("/hook/{addon}/{token}", post(hook::receive).layer(axum::extract::DefaultBodyLimit::max(hook::MAX_BODY)))
         .fallback(static_files)
         .with_state(app)
 }

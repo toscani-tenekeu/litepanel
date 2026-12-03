@@ -408,6 +408,7 @@ async fn handle(req: Req) -> Resp {
         }
         Req::AddonAction { id, action } => addons::action(&id, &action).await,
         Req::AddonHooks { event, data } => addons::hooks(&event, data).await,
+        Req::AddonWebhook { addon, token, headers, body } => addons::webhook(&addon, &token, &headers, body).await,
         Req::FsOp { user, req } => fs_op(&user, req).await,
         Req::FsUpload { user, tmp, dir, name, overwrite } => fs_upload(&user, &tmp, &dir, &name, overwrite).await,
         Req::FsDownload { user, path } => fs_download(&user, &path).await,
