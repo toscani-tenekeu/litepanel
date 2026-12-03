@@ -213,7 +213,12 @@ kbd {
 .level-switch button { height: 2rem; padding: 0 var(--sp-3); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
 .level-switch button:hover { background: var(--layer-hover); color: var(--text); }
 .level-switch button.on { background: var(--brand); color: var(--on-brand); font-weight: 600; }
-@media (max-width: 671px) { .level-switch button { padding: 0 var(--sp-2); font-size: var(--fs-xs); } }
+.level-switch .ls-icon { display: none; }
+@media (max-width: 671px) {
+  .level-switch button { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; padding: 0; }
+  .level-switch .ls-word { display: none; }
+  .level-switch .ls-icon { display: block; }
+}
 /* running tasks and long requests */
 .running-chip { display: inline-flex; align-items: center; gap: var(--sp-2); height: 2rem; padding: 0 var(--sp-3); margin-right: var(--sp-2); border-radius: var(--r-full);
   background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--text); font-size: var(--fs-sm); font-weight: 600; }
