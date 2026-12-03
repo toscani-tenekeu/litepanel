@@ -4,7 +4,7 @@
 
 **A fast, lightweight, open-source web control panel for Linux servers.**
 
-One 8 MB binary · under 10 MB of RAM · admin, reseller and user levels · everything else is an addon.
+Manage your server, your websites and your customers. Use it alone for personal projects, or as a hosting provider with admin, reseller and user levels.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2563eb)](LICENSE)
 [![Rust](https://img.shields.io/badge/backend-Rust-b7410e)](https://www.rust-lang.org)
