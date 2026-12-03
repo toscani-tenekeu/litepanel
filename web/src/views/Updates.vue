@@ -2,7 +2,9 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Modal from '../components/Modal.vue'
-import { get, post, attempt, confirmAction, ago, toast, session } from '../api'
+import Logo from '../components/Logo.vue'
+import { get, post, attempt, confirmAction, ago, toast, session, waitTask, newer } from '../api'
+import { t } from '../i18n'
 
 const data = ref<any>(null)
 // System updates come with their addon; litePanel's own update is always here.
@@ -51,6 +53,44 @@ async function switchPanel() {
     toast(e.message, 'error')
   }
 }
+// Addons: updates come from the catalog an addon was installed from (same logic as the Addons page).
+const addons = ref<any[]>([])
+const catalog = ref<any[]>([])
+const addonBusy = ref('')
+async function loadAddons() {
+  try {
+    addons.value = await get('/addons')
+    catalog.value = (await get('/addons/catalog')).addons || []
+  } catch {}
+}
+onMounted(loadAddons)
+const addonUpdates = computed(() => {
+  const by = Object.fromEntries(addons.value.map((a) => [a.id, a]))
+  return catalog.value.filter((c) => by[c.id] && by[c.id].registry === c.registry && newer(c.version, by[c.id].version)).map((c) => ({ ...c, from: by[c.id].version }))
+})
+async function installAddon(a: any): Promise<boolean> {
+  addonBusy.value = a.id
+  let r: any
+  if (!(await attempt(async () => (r = await post(`/addons/${a.id}/install`, { registry: a.registry }))))) { addonBusy.value = ''; return false }
+  const job = await waitTask(r.task)
+  addonBusy.value = ''
+  if (job.status === 'done') { toast(t('{0} is installed', [a.name])); return true }
+  task.value = job
+  return false
+}
+async function updateAddon(a: any) { if (await installAddon(a)) await loadAddons() }
+async function updateAllAddons() {
+  const todo = [...addonUpdates.value]
+  if (!(await confirmAction('Update all', t('Update {0}? They are installed one after the other.', [todo.map((a) => a.name).join(', ')]), 'Update all', false))) return
+  for (const a of todo) if (!(await installAddon(a))) break
+  await loadAddons()
+}
+const panelState = computed(() => (panel.value?.newer || addonUpdates.value.length ? 'update' : 'ok'))
+const serverState = computed(() => {
+  if (!data.value) return 'none'
+  if (data.value.reboot_required || risky.value.length || blocked.value.length) return 'attn'
+  return safe.value.length ? 'update' : 'ok'
+})
 const pickedRisky = computed(() => risky.value.filter((p: any) => picked.value.has(p.name)))
 const running = computed(() => task.value?.status === 'running')
 
@@ -112,105 +152,137 @@ async function reboot() {
 
 <template>
   <div class="page-head">
-    <div><h1>{{ $t('Updates') }}</h1><p>{{ $t('System package updates. Safe updates are selected for you; risky ones wait for your decision.') }}</p></div>
-    <div v-if="sysOk" class="row">
-      <button class="btn" :disabled="running" @click="start('/updates/check')"><Icon name="refresh" />{{ $t('Check now') }}</button>
-      <button class="btn primary" :disabled="running || !picked.size" @click="install"><Icon name="download" />{{ $t('Install selected ({0})', [picked.size]) }}</button>
-    </div>
+    <div><h1>{{ $t('Updates') }}</h1><p>{{ $t('Keep litePanel and the server up to date. Safe updates come first.') }}</p></div>
   </div>
 
   <div class="stack">
     <div v-if="running" class="note row"><span class="spin" />{{ $t('{0}... this can take a few minutes.', [task.title]) }}</div>
     <div v-else-if="task?.status === 'failed'" class="note bad"><b>{{ $t('{0} failed.', [task.title]) }}</b><pre class="mt-2">{{ task.log }}</pre></div>
-    <div v-if="data?.reboot_required" class="note warn spread"><span>{{ $t('A reboot is needed to finish installing updates.') }}</span><button class="btn sm" @click="reboot"><Icon name="power" :size="15" />{{ $t('Reboot') }}</button></div>
-    <div v-if="data?.repo_changes?.length" class="note warn">
-      <b>{{ $t('A package source changed.') }}</b> {{ $t('This often means it was moved or is no longer maintained. Check that you still trust it.') }}
-      <ul class="m0 mt-2 list-pad"><li v-for="c in data.repo_changes" :key="c" class="small">{{ c }}</li></ul>
-    </div>
-
     <div v-if="switching" class="note warn row"><span class="spin" />{{ $t('Switching litePanel to {0}. The panel restarts; this page reloads by itself.', [switching]) }}</div>
-    <div class="card spread">
-      <div>
-        <h2 class="m0">{{ $t('litePanel {0}', [panel?.current || '…']) }}</h2>
-        <div class="muted small">
-          <template v-if="panel?.error">{{ $t('Could not check for a new version.') }}</template>
-          <template v-else-if="panel?.newer">{{ $t('Version {0} is available.', [panel.latest]) }} <a :href="`https://github.com/toscani-tenekeu/litepanel/releases/tag/v${panel.latest}`" target="_blank" rel="noopener">{{ $t('What changed') }}</a></template>
-          <template v-else-if="panel">{{ $t('This is the latest version.') }}</template>
-        </div>
-        <div v-if="panel?.major && panel?.newer" class="small c-warn">{{ $t('This is a new major version. Read what changed before updating.') }}</div>
-      </div>
-      <div class="row">
-        <select v-if="panel?.rollback?.length" class="rollback-pick" @change="($event.target as HTMLSelectElement).value && (panelAsk = { mode: 'rollback', version: ($event.target as HTMLSelectElement).value }); ($event.target as HTMLSelectElement).value = ''">
-          <option value="">{{ $t('Roll back to…') }}</option>
-          <option v-for="v in panel.rollback" :key="v" :value="v">{{ v }}</option>
-        </select>
-        <button class="btn" @click="loadPanel"><Icon name="refresh" :size="15" />{{ $t('Check') }}</button>
-        <button class="btn primary" :disabled="!panel?.newer" @click="panelAsk = { mode: 'update', version: panel.latest }"><Icon name="download" :size="15" />{{ panel?.newer ? $t('Update to {0}', [panel.latest]) : $t('Up to date') }}</button>
-      </div>
-    </div>
 
-    <div v-if="!sysOk" class="card empty">{{ $t('System package updates need the System updates addon.') }} <router-link to="/addons">{{ $t('Open the catalog') }}</router-link></div>
-    <div v-else-if="!data" class="card empty">{{ $t('Press Check now to look for updates.') }}</div>
-    <div v-else-if="!data.packages.length" class="card empty">{{ $t('Everything is up to date. Checked {0}.', [ago(data.checked_at)]) }}</div>
-    <template v-else>
-      <div v-if="risky.length" class="card flush">
-        <div class="card-head">
-          <div><h2>{{ $t('Needs your attention ({0})', [risky.length]) }}</h2><div class="muted small">{{ $t('Not selected by default. Install these when you can deal with a restart or a problem.') }}</div></div>
-          <button class="btn sm ghost" @click="pickAll(risky, pickedRisky.length < risky.length)">{{ pickedRisky.length < risky.length ? $t('Select all') : $t('Clear') }}</button>
+    <section class="card flush upd-sec">
+      <div class="upd-head">
+        <span class="upd-mark"><Logo :size="26" /></span>
+        <div class="upd-title">
+          <h2 class="m0">{{ $t('litePanel') }}</h2>
+          <div class="small muted row"><span class="dot" :class="panelState === 'ok' ? 'ok' : 'warn'" />{{ panelState === 'ok' ? $t('Up to date') : $t('Update available') }}</div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <tbody>
-              <tr class="pointer" v-for="p in risky" :key="p.name" @click="toggle(p.name)">
-                <td class="w-check"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
-                <td><b class="mono">{{ p.name }}</b><div class="small c-warn">{{ $t(p.risk) }}</div></td>
-                <td class="muted mono small">{{ p.from || '' }}</td>
-                <td class="mono small">{{ p.version }}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="row">
+          <select v-if="panel?.rollback?.length" class="rollback-pick" @change="($event.target as HTMLSelectElement).value && (panelAsk = { mode: 'rollback', version: ($event.target as HTMLSelectElement).value }); ($event.target as HTMLSelectElement).value = ''">
+            <option value="">{{ $t('Roll back to…') }}</option>
+            <option v-for="v in panel.rollback" :key="v" :value="v">{{ v }}</option>
+          </select>
+          <button class="btn" @click="loadPanel(); loadAddons()"><Icon name="refresh" :size="15" />{{ $t('Check') }}</button>
         </div>
       </div>
+      <div class="table-wrap">
+        <table>
+          <tbody>
+            <tr>
+              <td><b>{{ $t('Panel') }}</b><div v-if="panel?.error" class="small muted">{{ $t('Could not check for a new version.') }}</div><div v-else-if="panel?.major && panel?.newer" class="small c-warn">{{ $t('This is a new major version. Read what changed before updating.') }}</div></td>
+              <td class="mono small"><template v-if="panel?.newer"><span class="muted">{{ panel.current }}</span> &rarr; {{ panel.latest }}</template><template v-else>{{ panel?.current || '…' }}</template></td>
+              <td class="small"><a v-if="panel?.newer" :href="`https://github.com/toscani-tenekeu/litepanel/releases/tag/v${panel.latest}`" target="_blank" rel="noopener">{{ $t('What changed') }}</a></td>
+              <td class="right"><button v-if="panel?.newer" class="btn primary sm" :disabled="!!switching" @click="panelAsk = { mode: 'update', version: panel.latest }"><Icon name="download" :size="15" />{{ $t('Update litePanel') }}</button></td>
+            </tr>
+            <tr v-for="a in addonUpdates" :key="a.id">
+              <td><b>{{ a.name }}</b><div class="small muted">{{ $t('Addon') }}</div></td>
+              <td class="mono small"><span class="muted">{{ a.from }}</span> &rarr; {{ a.version }}</td>
+              <td></td>
+              <td class="right"><button class="btn sm" :disabled="!!addonBusy" @click="updateAddon(a)"><span v-if="addonBusy === a.id" class="spin" /><Icon v-else name="download" :size="15" />{{ $t('Update') }}</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="addonUpdates.length > 1" class="upd-foot"><button class="btn" :disabled="!!addonBusy" @click="updateAllAddons"><Icon name="download" :size="15" />{{ $t('Update all addons ({0})', [addonUpdates.length]) }}</button></div>
+    </section>
 
-      <div v-if="blocked.length" class="card flush">
-        <div class="card-head">
-          <div><h2>{{ $t('Blocked ({0})', [blocked.length]) }}</h2><div class="muted small">{{ $t('Too risky to install from the panel. Each one says why and what to do instead.') }}</div></div>
+    <section class="card flush upd-sec">
+      <div class="upd-head">
+        <span class="upd-mark"><Icon name="server" :size="22" /></span>
+        <div class="upd-title">
+          <h2 class="m0">{{ $t('Server') }}</h2>
+          <div class="small muted row">
+            <template v-if="!sysOk || !data"><span class="dot" />{{ $t('Not checked yet') }}</template>
+            <template v-else><span class="dot" :class="serverState === 'ok' ? 'ok' : serverState === 'attn' ? 'bad' : 'warn'" />{{ serverState === 'ok' ? $t('Up to date') : serverState === 'attn' ? $t('Needs attention') : $t('Update available') }}</template>
+            <template v-if="data"><span>&middot;</span>{{ $t('Checked {0}.', [ago(data.checked_at)]) }}</template>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <tbody>
-              <tr v-for="p in blocked" :key="p.name">
-                <td class="w-check"><Icon name="lock" :size="16" /></td>
-                <td><b class="mono">{{ p.name }}</b><div class="small c-bad">{{ $t(p.blocked) }}</div></td>
-                <td class="muted mono small">{{ p.from || '' }}</td>
-                <td class="mono small">{{ p.version }}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div v-if="sysOk" class="row">
+          <button class="btn" :disabled="running" @click="start('/updates/check')"><Icon name="refresh" />{{ $t('Check now') }}</button>
+          <button v-if="pickedRisky.length" class="btn" :disabled="running" @click="install"><Icon name="download" />{{ $t('Install selected ({0})', [picked.size]) }}</button>
+          <button v-if="safe.length" class="btn primary" :disabled="running" @click="start('/updates/apply', { packages: safe.map((p: any) => p.name) })"><span v-if="running" class="spin" /><Icon v-else name="download" />{{ $t('Update all safe ({0})', [safe.length]) }}</button>
         </div>
       </div>
 
-      <div v-if="safe.length" class="card flush">
-        <div class="card-head">
-          <div><h2>{{ $t('Safe updates ({0})', [safe.length]) }}</h2><div class="muted small">{{ $t('Routine updates. Checked {0}.', [ago(data.checked_at)]) }}</div></div>
-          <button class="btn sm ghost" @click="pickAll(safe, safe.some((p: any) => !picked.has(p.name)))">{{ safe.some((p: any) => !picked.has(p.name)) ? $t('Select all') : $t('Clear') }}</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th></th><th>{{ $t('Package') }}</th><th>{{ $t('Installed') }}</th><th>{{ $t('New version') }}</th></tr></thead>
-            <tbody>
-              <tr class="pointer" v-for="p in safe" :key="p.name" @click="toggle(p.name)">
-                <td class="w-check"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
-                <td class="mono">{{ p.name }}</td>
-                <td class="muted mono small">{{ p.from || '-' }}</td>
-                <td class="mono small">{{ p.version }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <div v-if="data?.reboot_required" class="note warn spread upd-note"><span>{{ $t('A reboot is needed to finish installing updates.') }}</span><button class="btn sm" @click="reboot"><Icon name="power" :size="15" />{{ $t('Reboot') }}</button></div>
+      <div v-if="data?.repo_changes?.length" class="note warn upd-note">
+        <b>{{ $t('A package source changed.') }}</b> {{ $t('This often means it was moved or is no longer maintained. Check that you still trust it.') }}
+        <ul class="m0 mt-2 list-pad"><li v-for="c in data.repo_changes" :key="c" class="small">{{ c }}</li></ul>
       </div>
-    </template>
-    <div class="row"><button class="btn ghost" @click="reboot"><Icon name="power" />{{ $t('Reboot server') }}</button></div>
+
+      <div v-if="!sysOk" class="empty">{{ $t('System package updates need the System updates addon.') }} <router-link to="/addons">{{ $t('Open the catalog') }}</router-link></div>
+      <div v-else-if="!data" class="empty">{{ $t('Press Check now to look for updates.') }}</div>
+      <div v-else-if="!data.packages.length" class="empty">{{ $t('Everything is up to date. Checked {0}.', [ago(data.checked_at)]) }}</div>
+      <template v-else>
+        <div v-if="safe.length" class="upd-group">
+          <div class="card-head">
+            <div><h3 class="m0">{{ $t('Safe updates ({0})', [safe.length]) }}</h3><div class="muted small">{{ $t('Routine updates. No restart needed.') }}</div></div>
+            <button class="btn sm ghost" @click="pickAll(safe, safe.some((p: any) => !picked.has(p.name)))">{{ safe.some((p: any) => !picked.has(p.name)) ? $t('Select all') : $t('Clear') }}</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th></th><th>{{ $t('Package') }}</th><th>{{ $t('Installed') }}</th><th>{{ $t('New version') }}</th></tr></thead>
+              <tbody>
+                <tr class="pointer" v-for="p in safe" :key="p.name" @click="toggle(p.name)">
+                  <td class="w-check"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
+                  <td class="mono">{{ p.name }}</td>
+                  <td class="muted mono small">{{ p.from || '-' }}</td>
+                  <td class="mono small">{{ p.version }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div v-if="risky.length" class="upd-group">
+          <div class="card-head">
+            <div><h3 class="m0">{{ $t('Needs your attention ({0})', [risky.length]) }}</h3><div class="muted small">{{ $t('Not selected by default. Install these when you can deal with a restart or a problem.') }}</div></div>
+            <button class="btn sm ghost" @click="pickAll(risky, pickedRisky.length < risky.length)">{{ pickedRisky.length < risky.length ? $t('Select all') : $t('Clear') }}</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <tbody>
+                <tr class="pointer" v-for="p in risky" :key="p.name" @click="toggle(p.name)">
+                  <td class="w-check"><input type="checkbox" :checked="picked.has(p.name)" @click.stop="toggle(p.name)" /></td>
+                  <td><b class="mono">{{ p.name }}</b><div class="small c-warn">{{ $t(p.risk) }}</div></td>
+                  <td class="muted mono small">{{ p.from || '' }}</td>
+                  <td class="mono small">{{ p.version }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div v-if="blocked.length" class="upd-group">
+          <div class="card-head">
+            <div><h3 class="m0">{{ $t('Blocked ({0})', [blocked.length]) }}</h3><div class="muted small">{{ $t('Too risky to install from the panel. Each one says why and what to do instead.') }}</div></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <tbody>
+                <tr v-for="p in blocked" :key="p.name">
+                  <td class="w-check"><Icon name="lock" :size="16" /></td>
+                  <td><b class="mono">{{ p.name }}</b><div class="small c-bad">{{ $t(p.blocked) }}</div></td>
+                  <td class="muted mono small">{{ p.from || '' }}</td>
+                  <td class="mono small">{{ p.version }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
+      <div class="upd-foot"><button class="btn ghost" @click="reboot"><Icon name="power" />{{ $t('Reboot server') }}</button></div>
+    </section>
   </div>
 
   <Modal v-if="review" :title="$t('Install risky updates?')" @close="review = false">
