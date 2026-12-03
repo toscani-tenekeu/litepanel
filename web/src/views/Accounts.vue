@@ -176,7 +176,7 @@ async function remove(a: any) {
       <div v-for="a in rows" :key="a.id" class="acc-row pointer" @click="router.push(`/accounts/${a.id}`)">
         <div class="acc-who">
           <span class="acc-av">{{ initials(a.username) }}</span>
-          <div class="acc-name"><router-link :to="`/accounts/${a.id}`" @click.stop><b>{{ a.username }}</b></router-link><div class="muted small">{{ a.email || '-' }}</div></div>
+          <div class="acc-name"><span class="row"><router-link :to="`/accounts/${a.id}`" @click.stop><b>{{ a.username }}</b></router-link><span v-if="a.personal_of_name" class="badge" :title="$t('Personal account of {0}', [a.personal_of_name])">{{ $t('Personal') }}</span></span><div class="muted small">{{ a.email || '-' }}</div></div>
         </div>
         <span v-if="isAdmin" class="acc-role">{{ $t(a.role) }}</span>
         <div class="acc-pkg" :data-l="$t('Package')"><span>{{ a.package || '-' }}</span><div v-if="isAdmin && a.parent" class="muted small">{{ $t('via {0}', [a.parent]) }}</div></div>

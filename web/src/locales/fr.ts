@@ -1115,4 +1115,6 @@ export default {
  "Switch to user level": "Passer au niveau utilisateur",
  "Back to admin level": "Revenir au niveau administrateur",
  "Back to reseller level": "Revenir au niveau revendeur",
+ "Personal": "Personnel",
+ "Personal account of {0}": "Compte personnel de {0}",
 } as Record<string, string>
