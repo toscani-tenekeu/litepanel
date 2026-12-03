@@ -499,6 +499,10 @@ fn account_json(conn: &Connection, u: &User, with_history: bool) -> Result<Value
         Some(p) => json!(conn.query_row("SELECT username FROM users WHERE id = ?1", [p], |r| r.get::<_, String>(0)).ok()),
         None => Value::Null,
     };
+    v["personal_of_name"] = match u.personal_of {
+        Some(p) => json!(conn.query_row("SELECT username FROM users WHERE id = ?1", [p], |r| r.get::<_, String>(0)).ok()),
+        None => Value::Null,
+    };
     v["domains"] = json!(conn.query_row("SELECT COUNT(*) FROM domains WHERE user_id = ?1", [u.id], |r| r.get::<_, i64>(0))?);
     let own: String = conn.query_row("SELECT off FROM users WHERE id = ?1", [u.id], |r| r.get(0)).unwrap_or_default();
     v["off"] = json!(parse_off(&own));
@@ -576,6 +580,29 @@ pub struct CreateBody {
 }
 
 pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody>) -> Res {
+    let generated = b.password.is_empty();
+    let password = if generated { random_password(24) } else { b.password.clone() };
+    let new = NewAccount { username: b.username, email: b.email, password: password.clone(), role: b.role, package_id: b.package_id, off: b.off, personal_of: None };
+    let (id, warning) = create_account(&app, &auth, new).await?;
+    Ok(Json(json!({ "id": id, "password": if generated { Some(password) } else { None }, "warning": warning })))
+}
+
+/// What `create_account` needs; `password` is the plain password to set.
+pub struct NewAccount {
+    pub username: String,
+    pub email: String,
+    pub password: String,
+    pub role: String,
+    pub package_id: Option<i64>,
+    pub off: Vec<String>,
+    /// For a personal account: the admin or reseller it belongs to.
+    pub personal_of: Option<i64>,
+}
+
+/// Creates an account for the signed-in admin or reseller: checks, the database row,
+/// the Linux user for a hosting account, its limits and the addon event.
+/// Returns the new id and a warning from applying the limits, if any.
+pub async fn create_account(app: &App, auth: &Auth, b: NewAccount) -> Result<(i64, Option<String>), ApiError> {
     auth.require_manager()?;
     let username = b.username.trim().to_lowercase();
     if !valid_username(&username) {
@@ -591,10 +618,8 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
     if !email.is_empty() && !email.contains('@') {
         return Err(bad("Invalid email address"));
     }
-    let generated = b.password.is_empty();
-    let password = if generated { random_password(24) } else { b.password.clone() };
-    auth::check_password_strength(&password)?;
-    let hash = auth::hash_async(password.clone()).await?;
+    auth::check_password_strength(&b.password)?;
+    let hash = auth::hash_async(b.password).await?;
     let system = b.role == "user";
     let labels = if auth.is_reseller() { limit_labels().await } else { BTreeMap::new() };
 
@@ -604,7 +629,7 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
             None
         } else {
             let p = load_package(&conn, b.package_id.ok_or_else(|| bad("Pick a package"))?)?.ok_or_else(|| bad("Unknown package"))?;
-            if !can_use_package(&auth, &p) || p.kind != b.role {
+            if !can_use_package(auth, &p) || p.kind != b.role {
                 return Err(bad("This package cannot be used for this account"));
             }
             if auth.is_reseller() {
@@ -614,10 +639,19 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
         };
         let parent = if auth.is_reseller() { Some(auth.user.id) } else { None };
         conn.execute(
-            "INSERT INTO users (username, email, password_hash, role, parent_id, package_id, system_user, created_at, off) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![username, email, hash, b.role, parent, package_id, system as i64, now(), parse_off(&b.off.join(",")).join(",")],
+            "INSERT INTO users (username, email, password_hash, role, parent_id, package_id, system_user, created_at, off, personal_of) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![username, email, hash, b.role, parent, package_id, system as i64, now(), parse_off(&b.off.join(",")).join(","), b.personal_of],
         )
-        .map_err(|e| if e.to_string().contains("UNIQUE") { bad("This username is taken") } else { ApiError::from(e) })?;
+        .map_err(|e| {
+            let m = e.to_string();
+            if m.contains("personal_of") {
+                bad("You already have a personal account")
+            } else if m.contains("UNIQUE") {
+                bad("This username is taken")
+            } else {
+                ApiError::from(e)
+            }
+        })?;
         let id = conn.last_insert_rowid();
         (id, package_id)
     };
@@ -636,7 +670,7 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
         addons::emit("account.created", json!({ "username": username, "role": b.role, "email": email, "home": addons::home(&username), "package": limits }));
     }
     auth.audit(&app.db, "account_create", &username);
-    Ok(Json(json!({ "id": id.0, "password": if generated { Some(password) } else { None }, "warning": warning })))
+    Ok((id.0, warning))
 }
 
 #[derive(Deserialize)]

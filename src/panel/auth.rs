@@ -243,7 +243,13 @@ pub async fn me(State(app): State<App>, auth: Auth) -> Res {
         None => Value::Null,
     };
     let os = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    let switched = is_switched(&auth);
+    // The manager's personal account; while switched, the one of whoever switched.
+    let owner = if switched { auth.impersonator.as_ref().unwrap_or(&auth.user) } else { &auth.user };
+    let personal = personal_of(&conn, owner.id)?.map(|u| json!({ "id": u.id, "username": u.username }));
     Ok(Json(json!({
+        "personal": personal,
+        "switched": switched,
         "user": auth.user,
         "package": package,
         "impersonator": auth.impersonator.as_ref().map(|u| json!({ "id": u.id, "username": u.username, "role": u.role })),
@@ -257,23 +263,94 @@ pub async fn me(State(app): State<App>, auth: Auth) -> Res {
 }
 
 pub async fn login_as(State(app): State<App>, auth: Auth, c: Client, Path(id): Path<i64>) -> Result<Response, ApiError> {
+    let target = may_login_as(&app.db.get(), &auth, id)?;
+    act_as(&app, &auth, &c, &target, "login_as")
+}
+
+/// Who `auth` may log in as with "Log in as": an account it manages, not itself,
+/// and for a reseller only when the admin's policy allows it.
+fn may_login_as(conn: &rusqlite::Connection, auth: &Auth, id: i64) -> Result<User, ApiError> {
     if auth.impersonator.is_some() {
         return Err(bad("Return to your own account first"));
     }
-    if auth.is_reseller() && !accounts::policy(&app.db.get(), "reseller_login_as") {
+    if auth.is_reseller() && !accounts::policy(conn, "reseller_login_as") {
         return Err(ApiError(StatusCode::FORBIDDEN, "The server admin does not let resellers log in as their accounts".into()));
     }
-    let target = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
+    let target = load_user(conn, id)?.ok_or_else(not_found)?;
     if !auth.can_manage(&target) || target.id == auth.user.id {
         return Err(forbidden());
     }
-    let ua = c.ua;
+    Ok(target)
+}
+
+/// Replaces the current session with one on `target`, remembering who acts.
+fn act_as(app: &App, auth: &Auth, c: &Client, target: &User, action: &str) -> Result<Response, ApiError> {
     if let Some(sid) = auth.session_id {
         app.db.get().execute("DELETE FROM sessions WHERE id = ?1", [sid])?;
     }
-    let cookie = new_session(&app, target.id, Some(auth.user.id), &auth.ip, &ua)?;
-    auth.audit(&app.db, "login_as", &target.username);
+    let cookie = new_session(app, target.id, Some(auth.user.id), &auth.ip, &c.ua)?;
+    auth.audit(&app.db, action, &target.username);
     Ok(with_cookie(json!({ "ok": true }), cookie))
+}
+
+// ---------- personal account (level switch) ----------
+
+/// The personal hosting account of an admin or reseller, if it has one.
+pub fn personal_of(conn: &rusqlite::Connection, manager: i64) -> rusqlite::Result<Option<User>> {
+    conn.query_row(&format!("SELECT {USER_COLS} FROM users WHERE personal_of = ?1"), [manager], user_from_row).optional()
+}
+
+/// True when a manager is working in its own personal account (not a real "Log in as").
+pub fn is_switched(auth: &Auth) -> bool {
+    auth.impersonator.as_ref().is_some_and(|i| auth.user.personal_of == Some(i.id))
+}
+
+/// The personal account `auth` may switch to: its own, whatever the "Log in as" policy says.
+fn may_switch(conn: &rusqlite::Connection, auth: &Auth) -> Result<User, ApiError> {
+    auth.require_manager()?;
+    if auth.impersonator.is_some() {
+        return Err(bad("Return to your own account first"));
+    }
+    let target = personal_of(conn, auth.user.id)?.ok_or_else(|| bad("Create your personal account first"))?;
+    if !auth.can_manage(&target) || target.id == auth.user.id {
+        return Err(forbidden());
+    }
+    Ok(target)
+}
+
+pub async fn switch_level(State(app): State<App>, auth: Auth, c: Client) -> Result<Response, ApiError> {
+    let target = may_switch(&app.db.get(), &auth)?;
+    act_as(&app, &auth, &c, &target, "switch_level")
+}
+
+#[derive(Deserialize)]
+pub struct PersonalBody {
+    username: String,
+    package_id: Option<i64>,
+}
+
+/// Creates the signed-in admin's or reseller's personal hosting account. Its password
+/// is random and never shown; it can be reset from the account page.
+pub async fn create_personal(State(app): State<App>, auth: Auth, Json(b): Json<PersonalBody>) -> Res {
+    auth.require_manager()?;
+    if auth.impersonator.is_some() {
+        return Err(bad("Return to your own account first"));
+    }
+    if personal_of(&app.db.get(), auth.user.id)?.is_some() {
+        return Err(bad("You already have a personal account"));
+    }
+    let new = accounts::NewAccount {
+        username: b.username,
+        email: auth.user.email.clone(),
+        password: crate::util::random_password(24),
+        role: "user".into(),
+        package_id: b.package_id,
+        off: Vec::new(),
+        personal_of: Some(auth.user.id),
+    };
+    let (id, warning) = accounts::create_account(&app, &auth, new).await?;
+    let username: String = app.db.get().query_row("SELECT username FROM users WHERE id = ?1", [id], |r| r.get(0))?;
+    Ok(Json(json!({ "id": id, "username": username, "warning": warning })))
 }
 
 /// One-time sign-in link for a billing system: the caller (admin, or the
@@ -499,6 +576,58 @@ mod tests {
         let s = base32(b"12345678901234567890");
         assert_eq!(s, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
         assert_eq!(unbase32(&s).unwrap(), b"12345678901234567890");
+    }
+
+    #[test]
+    fn switch_rules() {
+        let dir = std::env::temp_dir().join(format!("lp-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::panel::db::Db::open(dir.join("p.db").to_str().unwrap()).unwrap();
+        let conn = db.get();
+        // 1 admin, 2 reseller, 3 its customer, 4 its personal account, 5 another reseller,
+        // 6 the admin's personal account.
+        for (id, name, role, parent, personal) in [
+            (1, "adm", "admin", None, None),
+            (2, "res", "reseller", Some(1), None),
+            (3, "cust", "user", Some(2), None),
+            (4, "resme", "user", Some(2), Some(2)),
+            (5, "res2", "reseller", Some(1), None),
+            (6, "admme", "user", None, Some(1)),
+        ] {
+            conn.execute(
+                "INSERT INTO users (id, username, password_hash, role, parent_id, personal_of, created_at) VALUES (?1,?2,'x',?3,?4,?5,0)",
+                rusqlite::params![id, name, role, parent, personal],
+            )
+            .unwrap();
+        }
+        // One personal account per manager.
+        assert!(conn.execute("INSERT INTO users (username, password_hash, role, parent_id, personal_of, created_at) VALUES ('dup','x','user',2,2,0)", []).is_err());
+        let user = |id| crate::panel::load_user(&conn, id).unwrap().unwrap();
+        let auth = |id, imp: Option<i64>| Auth { user: user(id), impersonator: imp.map(|i| user(i)), session_id: None, ip: String::new(), off: Vec::new() };
+        db::set_setting(&conn, "policy:reseller_login_as", "0");
+        // Policy off: the reseller still switches to its own personal account...
+        assert_eq!(may_switch(&conn, &auth(2, None)).ok().map(|u| u.id), Some(4));
+        // ...but cannot "Log in as" its customers, nor its personal account that way.
+        assert!(may_login_as(&conn, &auth(2, None), 3).is_err());
+        assert!(may_login_as(&conn, &auth(2, None), 4).is_err());
+        // No personal account, or not a manager, or already acting as someone: no switch.
+        assert!(may_switch(&conn, &auth(5, None)).is_err());
+        assert!(may_switch(&conn, &auth(3, None)).is_err());
+        assert!(may_switch(&conn, &auth(2, Some(1))).is_err());
+        assert_eq!(may_switch(&conn, &auth(1, None)).ok().map(|u| u.id), Some(6));
+        // Switched only when the account is the impersonator's own personal account.
+        assert!(is_switched(&auth(4, Some(2))));
+        assert!(!is_switched(&auth(3, Some(2))));
+        assert!(!is_switched(&auth(4, Some(1))));
+        assert!(!is_switched(&auth(4, None)));
+        // Deleting a personal account frees the slot; deleting the manager unlinks it.
+        conn.execute("DELETE FROM users WHERE id = 4", []).unwrap();
+        assert!(personal_of(&conn, 2).unwrap().is_none());
+        conn.execute("UPDATE users SET parent_id = NULL WHERE parent_id = 1", []).unwrap();
+        conn.execute("DELETE FROM users WHERE id = 1", []).unwrap();
+        assert_eq!(user(6).personal_of, None);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

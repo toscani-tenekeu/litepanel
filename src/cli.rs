@@ -112,14 +112,15 @@ pub fn accounts(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let mut st = conn
-        .prepare("SELECT u.username, u.role, u.status, COALESCE(p.name, ''), COALESCE(r.username, '') FROM users u LEFT JOIN packages p ON p.id = u.package_id LEFT JOIN users r ON r.id = u.parent_id ORDER BY u.role, u.username")
+        .prepare("SELECT u.username, u.role, u.status, COALESCE(p.name, ''), COALESCE(r.username, ''), COALESCE(m.username, '') FROM users u LEFT JOIN packages p ON p.id = u.package_id LEFT JOIN users r ON r.id = u.parent_id LEFT JOIN users m ON m.id = u.personal_of ORDER BY u.role, u.username")
         .map_err(|e| e.to_string())?;
     println!("{:<18}{:<10}{:<11}{:<20}{}", "USERNAME", "ROLE", "STATUS", "PACKAGE", "RESELLER");
     let rows = st
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?)))
         .map_err(|e| e.to_string())?;
     for r in rows.flatten() {
-        println!("{:<18}{:<10}{:<11}{:<20}{}", r.0, r.1, r.2, r.3, r.4);
+        let note = if r.5.is_empty() { String::new() } else { format!("  (personal of {})", r.5) };
+        println!("{:<18}{:<10}{:<11}{:<20}{}{note}", r.0, r.1, r.2, r.3, r.4);
     }
     Ok(())
 }
