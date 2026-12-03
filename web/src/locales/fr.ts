@@ -1108,4 +1108,11 @@ export default {
  "{0} off": "{0} désactivées",
  "No failed task.": "Aucune tâche en échec.",
  "Copy log": "Copier le journal",
+ "User": "Utilisateur",
+ "Level": "Niveau",
+ "Create your personal account": "Créer votre compte personnel",
+ "It holds your own websites, email and files.": "Il contient vos propres sites web, e-mails et fichiers.",
+ "Switch to user level": "Passer au niveau utilisateur",
+ "Back to admin level": "Revenir au niveau administrateur",
+ "Back to reseller level": "Revenir au niveau revendeur",
 } as Record<string, string>

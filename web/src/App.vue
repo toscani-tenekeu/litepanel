@@ -11,6 +11,8 @@ import { brand, brandLogo, customName } from './brand'
 import { tasks, work, stopAll, stopTask } from './tasks'
 import Modal from './components/Modal.vue'
 import { session, get, post, toasts, ask, attempt, loadSession, net, confirmAction, toast } from './api'
+import LevelSwitch from './components/LevelSwitch.vue'
+import { showSwitch, managerRole, goUser, goManager } from './level'
 import { isDark, toggleTheme, autoSidebar, toggleSidebar } from './theme'
 
 const SearchPalette = defineAsyncComponent(() => import('./components/SearchPalette.vue'))
@@ -154,7 +156,7 @@ function answer(v: boolean) {
 <template>
   <router-view v-if="route.meta.public || !session.user" />
   <div v-else class="shell" :class="{ auto: autoSidebar, immersive }">
-    <div v-if="session.impersonator" class="banner">
+    <div v-if="session.impersonator && !session.switched" class="banner">
       <span>{{ $t('You are signed in as') }} <b>{{ session.user.username }}</b> {{ $t('({0} is acting).', [session.impersonator.username]) }}</span>
       <button class="btn sm" @click="back">{{ $t('Back to {0}', [session.impersonator.username]) }}</button>
     </div>
@@ -180,6 +182,7 @@ function answer(v: boolean) {
           <router-link v-for="d in domains" :key="d" :to="`/domains/${d}`" :class="{ on: d === currentDomain }"><Icon name="globe" :size="15" />{{ d }}</router-link>
         </div>
       </div>
+      <LevelSwitch v-if="showSwitch" />
       <button class="head-btn" @click="toggleTheme" :title="$t(isDark ? 'Light mode' : 'Dark mode')" :aria-label="$t(isDark ? 'Light mode' : 'Dark mode')">
         <Icon :name="isDark ? 'sun' : 'moon'" :size="20" />
       </button>
@@ -194,6 +197,7 @@ function answer(v: boolean) {
           <router-link to="/security"><Icon name="lock" />{{ $t('Security') }}</router-link>
           <router-link to="/audit"><Icon name="history" />{{ $t('Activity') }}</router-link>
           <a v-if="brand.help_url" :href="brand.help_url" target="_blank" rel="noopener"><Icon name="chevron" />{{ $t('Help') }}</a>
+          <button v-if="showSwitch" @click="session.switched ? goManager(router) : goUser(router)"><Icon name="user" />{{ session.switched ? $t(managerRole === 'reseller' ? 'Back to reseller level' : 'Back to admin level') : $t('Switch to user level') }}</button>
           <button @click="logout"><Icon name="logout" />{{ $t('Sign out') }}</button>
         </div>
       </div>
