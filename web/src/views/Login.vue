@@ -13,6 +13,7 @@ import { languages, lang, setLanguage, type Lang } from '../i18n'
 const router = useRouter()
 const username = ref('')
 const password = ref('')
+const showPw = ref(false)
 const code = ref('')
 const needCode = ref(false)
 const error = ref(new URLSearchParams(location.search).get('sso') === 'expired' ? 'That sign-in link has expired or was already used. Open it again from your billing account, or sign in here.' : '')
@@ -49,7 +50,7 @@ async function submit() {
         </div>
         <template v-if="!needCode">
           <label class="field"><span>{{ $t('Username') }}</span><input v-model="username" autocomplete="username" autofocus required /></label>
-          <label class="field"><span>{{ $t('Password') }}</span><input v-model="password" type="password" autocomplete="current-password" required /></label>
+          <label class="field"><span>{{ $t('Password') }}</span><span class="pw-wrap"><input v-model="password" :type="showPw ? 'text' : 'password'" autocomplete="current-password" required /><button type="button" class="pw-eye" :aria-label="$t(showPw ? 'Hide password' : 'Show password')" :title="$t(showPw ? 'Hide password' : 'Show password')" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eye-off' : 'eye'" /></button></span></label>
         </template>
         <label v-else class="field">
           <span>{{ $t('2FA code') }}</span>

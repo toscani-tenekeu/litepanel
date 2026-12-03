@@ -592,7 +592,7 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
         return Err(bad("Invalid email address"));
     }
     let generated = b.password.is_empty();
-    let password = if generated { random_password(16) } else { b.password.clone() };
+    let password = if generated { random_password(24) } else { b.password.clone() };
     auth::check_password_strength(&password)?;
     let hash = auth::hash_async(password.clone()).await?;
     let system = b.role == "user";

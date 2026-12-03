@@ -44,7 +44,7 @@ pub fn create_admin(username: &str) -> Result<(), String> {
     if exists.is_some() {
         return Err(format!("{username} already exists (use reset-password)"));
     }
-    let pw = random_password(16);
+    let pw = random_password(32);
     conn.execute(
         "INSERT INTO users (username, password_hash, role, created_at) VALUES (?1, ?2, 'admin', ?3)",
         params![username, auth::hash_password(&pw)?, now()],
@@ -84,7 +84,7 @@ fn server_address() -> String {
 pub fn reset_password(username: &str, disable_2fa: bool) -> Result<(), String> {
     let db = open()?;
     let conn = db.get();
-    let pw = random_password(16);
+    let pw = random_password(32);
     let n = conn
         .execute("UPDATE users SET password_hash = ?1 WHERE username = ?2", params![auth::hash_password(&pw)?, username])
         .map_err(|e| e.to_string())?;

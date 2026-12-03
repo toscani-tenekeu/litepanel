@@ -1,6 +1,8 @@
 // French. Keys are the English text used in the interface and in server messages.
 // Keep the {0}, {1}... placeholders. A missing key shows the English text.
 export default {
+  'Show password': 'Afficher le mot de passe',
+  'Hide password': 'Masquer le mot de passe',
  "HTTPS: issued": "HTTPS : émis",
  "HTTPS: failed: {0}": "HTTPS : échec : {0}",
  "HTTPS: waiting for DNS": "HTTPS : en attente du DNS",
