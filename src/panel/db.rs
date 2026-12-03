@@ -186,6 +186,11 @@ const MIGRATIONS: &[&str] = &[
         at INTEGER NOT NULL
     )
     ",
+    // 9: an admin's or reseller's own hosting account ("personal account"), one per manager.
+    "
+    ALTER TABLE users ADD COLUMN personal_of INTEGER REFERENCES users(id) ON DELETE SET NULL;
+    CREATE UNIQUE INDEX users_personal_of ON users(personal_of)
+    ",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once

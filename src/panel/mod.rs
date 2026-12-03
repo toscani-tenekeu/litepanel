@@ -93,10 +93,12 @@ pub struct User {
     pub totp_enabled: bool,
     pub system_user: bool,
     pub created_at: i64,
+    /// Set on a personal account: the admin or reseller it belongs to.
+    pub personal_of: Option<i64>,
 }
 
 pub const USER_COLS: &str =
-    "id, username, email, role, parent_id, package_id, status, totp_enabled, system_user, created_at";
+    "id, username, email, role, parent_id, package_id, status, totp_enabled, system_user, created_at, personal_of";
 
 pub fn user_from_row(r: &rusqlite::Row) -> rusqlite::Result<User> {
     Ok(User {
@@ -110,6 +112,7 @@ pub fn user_from_row(r: &rusqlite::Row) -> rusqlite::Result<User> {
         totp_enabled: r.get::<_, i64>(7)? != 0,
         system_user: r.get::<_, i64>(8)? != 0,
         created_at: r.get(9)?,
+        personal_of: r.get(10)?,
     })
 }
 
@@ -299,6 +302,9 @@ pub fn router(app: App) -> Router {
         .route("/api/auth/login", post(auth::login))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/return", post(auth::return_to_self))
+        .route("/api/auth/session", get(auth::me))
+        .route("/api/auth/personal", post(auth::create_personal))
+        .route("/api/auth/switch", post(auth::switch_level))
         .route("/api/me", get(auth::me))
         .route("/api/me/password", post(auth::change_password))
         .route("/api/me/email", post(auth::change_email))

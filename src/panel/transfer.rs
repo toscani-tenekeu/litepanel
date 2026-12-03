@@ -43,6 +43,10 @@ pub fn export_account(conn: &rusqlite::Connection, username: &str) -> Result<Val
     let u = user_row(conn, username)?;
     let id = u["id"].as_i64().unwrap_or(0);
     let parent = u["parent_id"].as_i64().and_then(|p| conn.query_row("SELECT username FROM users WHERE id = ?1", [p], |r| r.get::<_, String>(0)).ok());
+    let personal_of: Option<String> = conn
+        .query_row("SELECT m.username FROM users u JOIN users m ON m.id = u.personal_of WHERE u.id = ?1", [id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
     let mut st = conn
         .prepare("SELECT d.name, d.kind, p.name FROM domains d LEFT JOIN domains p ON p.id = d.parent_id WHERE d.user_id = ?1 ORDER BY d.parent_id IS NOT NULL, d.id")
         .map_err(|e| e.to_string())?;
@@ -53,7 +57,7 @@ pub fn export_account(conn: &rusqlite::Connection, username: &str) -> Result<Val
         .map_err(|e| e.to_string())?;
     let mut out = json!({
         "format": FORMAT, "version": 1, "created": now(), "panel_version": VERSION,
-        "account": u, "parent": parent, "package": package_value(conn, u["package_id"].as_i64()), "domains": domains,
+        "account": u, "parent": parent, "personal_of": personal_of, "package": package_value(conn, u["package_id"].as_i64()), "domains": domains,
     });
     if u["role"] == "reseller" {
         let mut st = conn.prepare("SELECT id FROM packages WHERE owner_id = ?1 ORDER BY id").map_err(|e| e.to_string())?;
@@ -225,7 +229,26 @@ pub async fn import_account(db: &Db, v: &Value, parent: Option<&str>) -> Result<
             )
             .map_err(|e| e.to_string())?;
             log.push(format!("{username} created ({role}) with its own password."));
-            (conn.last_insert_rowid(), package_id, true)
+            let new_id = conn.last_insert_rowid();
+            // Personal account of an admin or reseller: linked again when that one exists
+            // here and has no personal account yet.
+            if let Some(m) = v["personal_of"].as_str().filter(|_| role == "user") {
+                let linked = conn
+                    .execute(
+                        "UPDATE users SET personal_of = (SELECT m.id FROM users m WHERE m.username = ?1
+                             AND (m.role = 'admin' OR (m.role = 'reseller' AND m.id = users.parent_id)))
+                         WHERE id = ?2
+                           AND EXISTS (SELECT 1 FROM users m WHERE m.username = ?1
+                             AND (m.role = 'admin' OR (m.role = 'reseller' AND m.id = users.parent_id)))
+                           AND NOT EXISTS (SELECT 1 FROM users x JOIN users mm ON mm.id = x.personal_of WHERE mm.username = ?1)",
+                        params![m, new_id],
+                    )
+                    .unwrap_or(0);
+                if linked > 0 {
+                    log.push(format!("{username} is the personal account of {m} again."));
+                }
+            }
+            (new_id, package_id, true)
         }
     };
     if role == "reseller" {
