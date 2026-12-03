@@ -73,7 +73,7 @@ pub fn setup_link() -> Result<(), String> {
 }
 
 /// The server's main address, found without sending anything.
-fn server_address() -> String {
+pub fn server_address() -> String {
     std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|s| s.connect("1.1.1.1:80").map(|_| s))
         .and_then(|s| s.local_addr())

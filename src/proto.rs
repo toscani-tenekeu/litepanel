@@ -62,6 +62,8 @@ pub enum Req {
     AddonConfigure { id: String, settings: serde_json::Map<String, Value> },
     AddonAction { id: String, action: String },
     AddonHooks { event: String, data: Value },
+    /// An incoming webhook for an addon (see panel::hook): the addon's `webhook` script judges it.
+    AddonWebhook { addon: String, token: String, headers: Vec<(String, String)>, body: String },
     FsOp { user: String, req: Value },
     FsUpload { user: String, tmp: String, dir: String, name: String, overwrite: bool },
     FsDownload { user: String, path: String },

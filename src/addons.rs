@@ -241,6 +241,9 @@ pub struct Manifest {
     pub scripts: Scripts,
     #[serde(default)]
     pub hooks: BTreeMap<String, String>,
+    /// Script that handles `POST /hook/<id>/<token>` (see panel::hook); it checks the token and signature.
+    #[serde(default)]
+    pub webhook: Option<String>,
     #[serde(default)]
     pub settings: Vec<Setting>,
     #[serde(default)]
@@ -363,6 +366,7 @@ pub fn validate(m: &Manifest, dir: &Path, family: &str) -> Result<(), String> {
         }
         scripts.push(s);
     }
+    scripts.extend(m.webhook.iter());
     for a in &m.actions {
         if !valid_id(&a.id) || a.label.trim().is_empty() {
             return Err(format!("Invalid action {}", a.id));
@@ -552,6 +556,11 @@ fn tail(s: &str, max: usize) -> String {
 /// Runs one addon script as root with a clean environment. Settings arrive
 /// as LP_SETTING_<KEY> variables and, with the event data, as JSON on stdin.
 pub async fn run_script(m: &Manifest, rel: &str, settings: &Map<String, Value>, extra_env: &[(&str, String)], stdin: &Value, timeout: Duration) -> Run {
+    run_script_raw(m, rel, settings, extra_env, serde_json::to_vec(stdin).unwrap_or_default(), timeout).await
+}
+
+/// Like run_script, with the exact bytes to put on stdin.
+pub async fn run_script_raw(m: &Manifest, rel: &str, settings: &Map<String, Value>, extra_env: &[(&str, String)], stdin: Vec<u8>, timeout: Duration) -> Run {
     let dir = dir_of(&m.id);
     let data = data_dir(&m.id);
     let _ = std::fs::create_dir_all(&data);
@@ -575,6 +584,9 @@ pub async fn run_script(m: &Manifest, rel: &str, settings: &Map<String, Value>, 
         .stderr(std::process::Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
+    if m.webhook.is_some() {
+        cmd.env("LP_PANEL_URL", crate::panel::panel_url());
+    }
     for (k, v) in settings {
         let val = match v {
             Value::String(s) => s.clone(),
@@ -595,8 +607,7 @@ pub async fn run_script(m: &Manifest, rel: &str, settings: &Map<String, Value>, 
     // Stopped or timed out: the script and everything it started go too.
     let mut group = crate::util::KillGroup::new(child.id());
     if let Some(mut si) = child.stdin.take() {
-        let body = serde_json::to_vec(stdin).unwrap_or_default();
-        let _ = si.write_all(&body).await;
+        let _ = si.write_all(&stdin).await;
     }
     match tokio::time::timeout(timeout, child.wait_with_output()).await {
         Ok(Ok(o)) => {
@@ -1160,6 +1171,29 @@ pub async fn action(id: &str, action: &str) -> Result<Value, String> {
     let (m, st) = load(id)?;
     let a = m.actions.iter().find(|a| a.id == action).ok_or("Unknown action")?.clone();
     let r = run_script(&m, &a.script, &st.settings, &[("LP_ACTION", a.id.clone())], &json!({ "settings": st.settings }), Duration::from_secs(300)).await;
+    Ok(json!({ "ok": r.ok, "output": r.output }))
+}
+
+/// An incoming webhook: runs the addon's `webhook` script with the token, the signature headers
+/// (LP_HOOK_*) and the body on stdin. The script decides whether the request is genuine.
+pub async fn webhook(id: &str, token: &str, headers: &[(String, String)], body: String) -> Result<Value, String> {
+    if !valid_id(id) || !crate::panel::hook::valid_token(token) {
+        return Err("Bad webhook address".into());
+    }
+    let (m, st) = load(id).map_err(|_| "No such addon".to_string())?;
+    let script = m.webhook.clone().filter(|_| st.enabled).ok_or("This addon does not take webhooks")?;
+    let mut env: Vec<(&str, String)> = vec![("LP_TOKEN", token.to_string())];
+    for (k, v) in headers {
+        let name = match k.as_str() {
+            "x-hub-signature-256" => "LP_HOOK_SIGNATURE",
+            "x-gitlab-token" => "LP_HOOK_GITLAB_TOKEN",
+            "x-gitea-signature" => "LP_HOOK_GITEA_SIGNATURE",
+            "x-github-event" | "x-gitlab-event" | "x-gitea-event" => "LP_HOOK_EVENT",
+            _ => continue,
+        };
+        env.push((name, v.clone()));
+    }
+    let r = run_script_raw(&m, &script, &st.settings, &env, body.into_bytes(), Duration::from_secs(60)).await;
     Ok(json!({ "ok": r.ok, "output": r.output }))
 }
 
