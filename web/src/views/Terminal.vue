@@ -82,7 +82,7 @@ onMounted(async () => {
   }
   await nextTick()
   term = new Terminal({
-    fontFamily: "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace",
+    fontFamily: "'Roboto Mono', ui-monospace, Menlo, Consolas, monospace",
     fontSize: fontSize.value,
     cursorBlink: true,
     scrollback: 5000,

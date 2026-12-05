@@ -50,7 +50,7 @@ if (!result.success) {
 
 const entry = result.outputs.find((o) => o.kind === 'entry-point')!.path.split('/').pop()!
 const css = result.outputs.filter((o) => o.path.endsWith('.css')).map((o) => o.path.split('/').pop()!)
-// IBM Plex fonts (OFL, see fonts/OFL.txt): copied with a content hash in the name so they
+// Google Sans Flex and Roboto Mono (OFL, see fonts/OFL.txt): copied with a content hash in the name so they
 // can be cached for good, and declared in index.html so the CSS bundler leaves them alone.
 mkdirSync(join(out, 'fonts'))
 const fontFiles: Record<string, string> = {}
@@ -63,9 +63,8 @@ for (const f of readdirSync('fonts').filter((f) => f.endsWith('.woff2'))) {
 const face = (family: string, weight: string, file: string) =>
   `@font-face{font-family:'${family}';font-weight:${weight};font-display:swap;src:url(${fontFiles[file]}) format('woff2')}`
 const fonts =
-  face('IBM Plex Sans', '400', 'IBMPlexSans-Regular-Latin1.woff2') +
-  face('IBM Plex Sans', '500 700', 'IBMPlexSans-SemiBold-Latin1.woff2') +
-  face('IBM Plex Mono', '400', 'IBMPlexMono-Regular-Latin1.woff2')
+  face('Google Sans Flex', '100 1000', 'GoogleSansFlex-Latin.woff2') +
+  face('Roboto Mono', '400', 'RobotoMono-Regular-Latin.woff2')
 
 // Icons (web/public): the SVG favicon, a 32px PNG and the 180px apple-touch-icon.
 for (const f of readdirSync('public')) writeFileSync(join(out, f), readFileSync(join('public', f)))
@@ -73,7 +72,7 @@ writeFileSync(
   join(out, 'index.html'),
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>litePanel</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">` +
-    `<link rel="preload" href="${fontFiles['IBMPlexSans-Regular-Latin1.woff2']}" as="font" type="font/woff2" crossorigin><style>${fonts}</style>` +
+    `<link rel="preload" href="${fontFiles['GoogleSansFlex-Latin.woff2']}" as="font" type="font/woff2" crossorigin><style>${fonts}</style>` +
     css.map((c) => `<link rel="stylesheet" href="/${c}">`).join('') +
     `<link rel="modulepreload" href="/${entry}"></head><body><script>try{var t=localStorage.getItem('lp-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script><div id="app"></div><script type="module" src="/${entry}"></script></body></html>`,
 )

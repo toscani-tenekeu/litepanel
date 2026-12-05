@@ -66,7 +66,7 @@ const look = (dark: boolean) => [
   EditorView.theme(
     {
       '&': { height: '100%', fontSize: 'var(--fs-sm)', backgroundColor: 'var(--bg)', color: 'var(--text)' },
-      '.cm-content': { fontFamily: "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace", caretColor: 'var(--brand)' },
+      '.cm-content': { fontFamily: "'Roboto Mono', ui-monospace, Menlo, Consolas, monospace", caretColor: 'var(--brand)' },
       '.cm-gutters': { backgroundColor: 'var(--layer)', color: 'var(--muted)', border: 'none' },
       '.cm-activeLine': { backgroundColor: `color-mix(in srgb, var(${dark ? '--text' : '--brand'}) 4%, transparent)` },
       '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text)' },

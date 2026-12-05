@@ -31,7 +31,7 @@ const s = computed(() => props.size || 40)
       <path d="M11 4h18l10 10v28a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="var(--file-page, #fff)" stroke="var(--file-edge, #c6c6c6)" stroke-width="1.2" />
       <path d="M29 4v8a2 2 0 0 0 2 2h8" fill="var(--file-fold, #e8e8e8)" stroke="var(--file-edge, #c6c6c6)" stroke-width="1.2" stroke-linejoin="round" />
       <rect x="5" y="27" width="28" height="12" rx="2.5" :fill="color" />
-      <text v-if="ext && s >= 30" x="19" y="35.8" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" font-family="IBM Plex Sans, system-ui, sans-serif" letter-spacing=".2">{{ ext.slice(0, 4) }}</text>
+      <text v-if="ext && s >= 30" x="19" y="35.8" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" font-family="Google Sans Flex, system-ui, sans-serif" letter-spacing=".2">{{ ext.slice(0, 4) }}</text>
       <g :fill="color" fill-opacity=".85">
         <rect v-if="kind === 'text' || kind === 'code' || kind === 'doc' || kind === 'other'" x="14" y="15" width="14" height="2" rx="1" />
         <rect v-if="kind === 'text' || kind === 'code' || kind === 'doc' || kind === 'other'" x="14" y="20" width="18" height="2" rx="1" />

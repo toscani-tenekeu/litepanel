@@ -2,7 +2,7 @@
 
 Version 0.1. The rules and parts of the litePanel interface. The whole system is one file, `web/src/style.css` (about 900 lines, no build step, no framework). Scoped `<style>` blocks are not allowed by the build: every style lives there.
 
-The look is IBM Plex Sans, Carbon-like colours and icons, rounded flat panels, and quiet motion, in a light and a dark theme.
+The look is Google Sans Flex, Carbon-like colours and icons, rounded flat panels, and quiet motion, in a light and a dark theme.
 
 ## Principles
 
@@ -53,7 +53,7 @@ The dark theme is defined twice in `style.css` (the system choice in a media que
 
 ### Type
 
-IBM Plex Sans for text, IBM Plex Mono for code (`.mono`, `code`, `pre`). The root is 15px (16px on phones), so sizes are in `rem`.
+Google Sans Flex for text, Roboto Mono for code (`.mono`, `code`, `pre`). The root is 15px (16px on phones), so sizes are in `rem`.
 
 | Token | Size | Use |
 |---|---|---|
