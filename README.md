@@ -35,7 +35,8 @@ Open these ports at your provider if it has a firewall: `8899` (panel), `80`, `4
 **Update** from **Updates** in the panel (with a rollback to the two previous versions), or run the install command again.
 Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`), `LP_NO_WIZARD=1`.
 
-**Systems:** Ubuntu 24.04+ (recommended), Debian 12/13, AlmaLinux 9/10, Rocky Linux 9/10, CentOS Stream 9/10. x86_64.
+> [!IMPORTANT]
+> **Systems:** Ubuntu 24.04+ (recommended), Debian 12/13, AlmaLinux 9/10, Rocky Linux 9/10, CentOS Stream 9/10. x86_64.
 
 ## Features
 
