@@ -33,10 +33,11 @@ case "$ID" in
   debian)
     [ "$ver_major" -ge 12 ] 2>/dev/null || die "Debian $VERSION_ID is not supported. Use Debian 12 or 13."
     FAMILY=debian ;;
-  almalinux|rocky)
+  almalinux|rocky|centos)
+    # centos: CentOS Stream (the old CentOS Linux 7/8 stops at the version check).
     [ "$ver_major" -ge 9 ] 2>/dev/null || die "$NAME $VERSION_ID is not supported. Use version 9 or 10."
     FAMILY=rhel ;;
-  *) die "$PRETTY_NAME is not supported. Use Ubuntu 24.04+, Debian 12/13, AlmaLinux 9/10 or Rocky Linux 9/10." ;;
+  *) die "$PRETTY_NAME is not supported. Use Ubuntu 24.04+, Debian 12/13, AlmaLinux 9/10, Rocky Linux 9/10 or CentOS Stream 9/10." ;;
 esac
 
 case "$(uname -m)" in
