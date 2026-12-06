@@ -618,6 +618,7 @@ export default {
  "· up to {0} each": "· jusqu'à {0} chacun",
  "Light mode": "Mode clair",
  "Dark mode": "Mode sombre",
+ "Source code on GitHub": "Code source sur GitHub",
  "Keep sidebar open": "Garder le menu ouvert",
  "Use automatic sidebar": "Menu automatique",
  "Use your litePanel account.": "Utilisez votre compte litePanel.",
