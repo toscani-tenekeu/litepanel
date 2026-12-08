@@ -126,7 +126,7 @@ litepanel cert issue|renew ...        Let's Encrypt certificates (used by the SS
 
 ### Behind a reverse proxy
 
-Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemctl restart litepanel`, and proxy to `127.0.0.1:8899` (over HTTPS if the panel serves it; install with `LP_HTTP=1` or turn HTTPS off in Settings to proxy over HTTP). Keep buffering off so live stats stream. The panel trusts `X-Forwarded-For` only from localhost.
+Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemctl restart litepanel`, and proxy to `127.0.0.1:8899` (over HTTPS if the panel serves it; install with `LP_HTTP=1` or turn HTTPS off in Settings to proxy over HTTP). Keep buffering off so live stats stream. The panel trusts `X-Forwarded-For` only from a proxy on the same machine that runs as a system user (root, www-data, nginx, caddy...), never from a hosting account.
 
 ## Roadmap
 

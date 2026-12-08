@@ -783,17 +783,17 @@ fn suspension(conn: &Connection, id: i64) -> rusqlite::Result<(Option<i64>, Opti
     conn.query_row("SELECT suspended_by, suspended_via FROM users WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
 }
 
-/// A reseller cannot lift a suspension the admin made.
+/// A reseller lifts only the suspensions it made itself: not the admin's, nor one whose
+/// author is unknown or gone.
 fn may_unsuspend(conn: &Connection, auth: &Auth, id: i64) -> Result<(), ApiError> {
     if auth.is_admin() {
         return Ok(());
     }
-    if let Some(by) = suspension(conn, id)?.0 {
-        if load_user(conn, by)?.is_some_and(|u| u.role == "admin") {
-            return Err(ApiError(StatusCode::FORBIDDEN, "The server admin suspended this account, and only they can lift it".into()));
-        }
+    let status: String = conn.query_row("SELECT status FROM users WHERE id = ?1", [id], |r| r.get(0))?;
+    if status != "suspended" || suspension(conn, id)?.0 == Some(auth.user.id) {
+        return Ok(());
     }
-    Ok(())
+    Err(ApiError(StatusCode::FORBIDDEN, "The server admin suspended this account, and only they can lift it".into()))
 }
 
 async fn set_status(app: &App, auth: &Auth, id: i64, suspend: bool) -> Res {
@@ -920,8 +920,12 @@ mod reseller_tests {
         let auth = |id| Auth { user: user(id), impersonator: None, session_id: None, ip: String::new(), off: Vec::new() };
         conn.execute("UPDATE users SET status = 'suspended', suspended_by = 1 WHERE id = 3", []).unwrap();
         conn.execute("UPDATE users SET status = 'suspended', suspended_by = 2 WHERE id = 4", []).unwrap();
+        conn.execute("UPDATE users SET status = 'suspended', suspended_by = NULL WHERE id = 5", []).unwrap();
         assert!(may_unsuspend(&conn, &auth(2), 3).is_err());
         assert!(may_unsuspend(&conn, &auth(2), 4).is_ok());
+        // No known author: only the admin.
+        assert!(may_unsuspend(&conn, &auth(2), 5).is_err());
+        assert!(may_unsuspend(&conn, &auth(1), 5).is_ok());
         assert!(may_unsuspend(&conn, &auth(1), 3).is_ok());
         drop(conn);
         let _ = std::fs::remove_dir_all(&dir);

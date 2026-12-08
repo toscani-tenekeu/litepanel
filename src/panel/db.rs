@@ -200,6 +200,18 @@ const MIGRATIONS: &[&str] = &[
     UPDATE users SET suspended_via = parent_id
       WHERE status = 'suspended' AND parent_id IN (SELECT id FROM users WHERE status = 'suspended')
     ",
+    // 11: suspensions made before 10 have no author. Give each one to its reseller when the audit
+    // log shows that reseller made it, otherwise to the first admin, so that only the admin can
+    // lift it. Only fills in what is missing (it also runs on databases that already have 10).
+    "
+    UPDATE users SET suspended_by = COALESCE(
+        (SELECT a.actor_id FROM audit a
+          WHERE a.action = 'suspend' AND a.target = users.username AND a.as_user IS NULL
+            AND a.actor_id = users.parent_id
+            AND a.id = (SELECT MAX(b.id) FROM audit b WHERE b.action = 'suspend' AND b.target = users.username)),
+        (SELECT MIN(id) FROM users WHERE role = 'admin'))
+      WHERE status = 'suspended' AND suspended_by IS NULL AND suspended_via IS NULL
+    ",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once
@@ -245,6 +257,42 @@ mod tests {
         let (ra, rb) = (a.join().unwrap(), b.join().unwrap());
         assert!(ra.is_ok() && rb.is_ok(), "{ra:?} {rb:?}");
         assert!(super::Db::open(&p).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_suspensions_get_an_author() {
+        let dir = std::env::temp_dir().join(format!("lp-mig11-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("panel.db");
+        // A database as 0.29.5 left it: migrations 1-9, suspensions without an author.
+        {
+            let conn = rusqlite::Connection::open(&p).unwrap();
+            for (i, sql) in super::MIGRATIONS[..9].iter().enumerate() {
+                conn.execute_batch(&format!("{sql}; PRAGMA user_version = {};", i + 1)).unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO users (id, username, password_hash, role, created_at) VALUES (1,'adm','x','admin',0);
+                 INSERT INTO users (id, username, password_hash, role, parent_id, created_at) VALUES (2,'res','x','reseller',1,0);
+                 INSERT INTO users (id, username, password_hash, role, parent_id, status, created_at) VALUES
+                   (3,'byadmin','x','user',2,'suspended',0), (4,'byres','x','user',2,'suspended',0),
+                   (5,'nolog','x','user',2,'suspended',0), (6,'ok','x','user',2,'active',0),
+                   (7,'reslater','x','user',2,'suspended',0);
+                 INSERT INTO audit (ts, actor_id, actor, action, target) VALUES
+                   (1,1,'adm','suspend','byadmin'), (2,2,'res','suspend','byres'),
+                   (3,2,'res','suspend','reslater'), (4,1,'adm','suspend','reslater');",
+            )
+            .unwrap();
+        }
+        let db = super::Db::open(p.to_str().unwrap()).unwrap();
+        let conn = db.get();
+        let by = |id: i64| conn.query_row("SELECT suspended_by FROM users WHERE id = ?1", [id], |r| r.get::<_, Option<i64>>(0)).unwrap();
+        assert_eq!(by(3), Some(1));
+        assert_eq!(by(4), Some(2));
+        assert_eq!(by(5), Some(1));
+        assert_eq!(by(6), None);
+        assert_eq!(by(7), Some(1));
+        drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
