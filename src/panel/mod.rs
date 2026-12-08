@@ -169,17 +169,83 @@ impl Auth {
 }
 
 pub fn client_ip(parts: &Parts) -> String {
-    let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
-    // Trust X-Forwarded-For only from a local reverse proxy.
-    if let Some(ip) = peer {
-        if ip.is_loopback() {
+    let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
+    // Trust X-Forwarded-For only from a local reverse proxy: a loopback peer whose socket belongs
+    // to a system user (root, www-data, nginx, caddy...), never to a hosting account, which could
+    // otherwise connect to the panel from the same machine and pick any address it likes.
+    if let Some(peer) = peer {
+        if loopback(peer.ip()) && parts.headers.contains_key("x-forwarded-for") && proxy_trusted(peer) {
             if let Some(f) = forwarded_for(&parts.headers) {
                 return f;
             }
         }
-        return ip.to_string();
+        return peer.ip().to_string();
     }
     String::new()
+}
+
+fn loopback(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+        v4 => v4.is_loopback(),
+    }
+}
+
+/// The port the panel listens on (set at start).
+static LISTEN_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+
+/// Below this uid an account is a system user (UID_MIN in /etc/login.defs, 1000 by default).
+fn uid_min() -> u32 {
+    static MIN: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MIN.get_or_init(|| {
+        std::fs::read_to_string("/etc/login.defs")
+            .unwrap_or_default()
+            .lines()
+            .find_map(|l| {
+                let mut w = l.split_whitespace();
+                (w.next() == Some("UID_MIN")).then(|| w.next().and_then(|v| v.parse().ok())).flatten()
+            })
+            .unwrap_or(1000)
+    })
+}
+
+fn proxy_trusted(peer: SocketAddr) -> bool {
+    let port = *LISTEN_PORT.get().unwrap_or(&crate::util::DEFAULT_PORT);
+    let file = if peer.is_ipv4() { "/proc/net/tcp" } else { "/proc/net/tcp6" };
+    let mut uid = std::fs::read_to_string(file).ok().and_then(|t| socket_owner(&t, peer, port));
+    if uid.is_none() && peer.is_ipv6() {
+        // An IPv4 client on a dual-stack socket shows up as ::ffff:127.0.0.1 here.
+        if let std::net::IpAddr::V6(v6) = peer.ip() {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                let p4 = SocketAddr::new(v4.into(), peer.port());
+                uid = std::fs::read_to_string("/proc/net/tcp").ok().and_then(|t| socket_owner(&t, p4, port));
+            }
+        }
+    }
+    matches!(uid, Some(u) if u < uid_min())
+}
+
+/// Owner of the client socket `peer` connected to `port`, from /proc/net/tcp or tcp6.
+fn socket_owner(table: &str, peer: SocketAddr, port: u16) -> Option<u32> {
+    fn addr(field: &str) -> Option<SocketAddr> {
+        let (ip, p) = field.split_once(':')?;
+        let port = u16::from_str_radix(p, 16).ok()?;
+        // Each 32-bit word is printed in the machine's own byte order.
+        let words: Option<Vec<[u8; 4]>> =
+            (0..ip.len() / 8).map(|i| u32::from_str_radix(ip.get(i * 8..i * 8 + 8)?, 16).ok().map(|w| w.to_ne_bytes())).collect();
+        let bytes: Vec<u8> = words?.concat();
+        let ip: std::net::IpAddr = match bytes.len() {
+            4 => std::net::Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]).into(),
+            16 => std::net::Ipv6Addr::from(<[u8; 16]>::try_from(bytes.as_slice()).ok()?).into(),
+            _ => return None,
+        };
+        Some(SocketAddr::new(ip, port))
+    }
+    table.lines().skip(1).find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        let (local, remote, uid) = (addr(f.get(1)?)?, addr(f.get(2)?)?, f.get(7)?.parse::<u32>().ok()?);
+        (local == peer && remote.port() == port && loopback(remote.ip())).then_some(uid)
+    })
 }
 
 /// The address the local reverse proxy saw: the last entry of X-Forwarded-For. Earlier
@@ -435,6 +501,7 @@ pub async fn run() -> Result<(), String> {
     let port: u16 = std::env::var("LP_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(crate::util::DEFAULT_PORT);
     let bind = std::env::var("LP_BIND").unwrap_or_else(|_| "0.0.0.0".into());
     let addr: SocketAddr = format!("{bind}:{port}").parse().map_err(|_| "bad LP_BIND/LP_PORT".to_string())?;
+    let _ = LISTEN_PORT.set(port);
 
     tasks::recover(&db);
     tasks::watch_units(db.clone());
@@ -481,5 +548,25 @@ mod forwarded_tests {
         assert_eq!(super::forwarded_for(&h).as_deref(), Some("203.0.113.9"));
         h.insert("x-forwarded-for", "not an address".parse().unwrap());
         assert_eq!(super::forwarded_for(&h), None);
+    }
+
+    #[test]
+    fn socket_owner_from_proc() {
+        // 127.0.0.1:41234 -> 127.0.0.1:8899 owned by uid 33, and the panel's own end (uid 998).
+        if cfg!(target_endian = "big") {
+            return;
+        }
+        let (lo, lo6) = ("0100007F", "0000000000000000FFFF00000100007F");
+        let t = format!(
+            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+             0: {lo}:A0D2 {lo}:22C3 01 00000000:00000000 00:00000000 00000000    33        0 1 1\n\
+             1: {lo}:22C3 {lo}:A0D2 01 00000000:00000000 00:00000000 00000000   998        0 2 1\n"
+        );
+        let peer: std::net::SocketAddr = "127.0.0.1:41170".parse().unwrap();
+        assert_eq!(super::socket_owner(&t, peer, 8899), Some(33));
+        assert_eq!(super::socket_owner(&t, "127.0.0.1:41171".parse().unwrap(), 8899), None);
+        assert_eq!(super::socket_owner(&t, peer, 8900), None);
+        let t6 = format!(" header\n   0: {lo6}:A0D2 {lo6}:22C3 01 0:0 0:0 0  1001 0 1 1\n");
+        assert_eq!(super::socket_owner(&t6, "[::ffff:127.0.0.1]:41170".parse().unwrap(), 8899), Some(1001));
     }
 }

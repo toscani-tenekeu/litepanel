@@ -124,7 +124,11 @@ pub fn reset_password(username: &str, disable_2fa: bool) -> Result<(), String> {
     if disable_2fa {
         conn.execute("UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE username = ?1", [username]).map_err(|e| e.to_string())?;
     }
-    conn.execute("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = ?1)", [username]).map_err(|e| e.to_string())?;
+    // Signed out everywhere, and nothing made before the reset keeps working: API tokens and
+    // one-time links go too.
+    for table in ["sessions", "api_tokens", "sso_codes"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE user_id = (SELECT id FROM users WHERE username = ?1)"), [username]).map_err(|e| e.to_string())?;
+    }
     println!("New password for {username}: {pw}{}", if disable_2fa { "\n2FA is off for this account." } else { "" });
     Ok(())
 }

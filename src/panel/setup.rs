@@ -50,15 +50,15 @@ fn open_door(app: &App, ip: &str, token: &str) -> Result<(), ApiError> {
         return Err(gone());
     }
     let (ip_key, all_key) = (format!("setup-ip:{ip}"), "setup:all".to_string());
-    if auth::limited(app, &ip_key, false) || auth::limited_at(app, &all_key, false, 60) {
+    // The attempt is taken before the check, so parallel requests cannot all pass.
+    if !auth::reserve(app, &[(&ip_key, 10, true), (&all_key, 60, true)]) {
         return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "Too many attempts. Try again in 15 minutes.".into()));
     }
     if !token_valid(&conn, token) {
         eprintln!("failed setup attempt from {ip} (bad or expired link)");
-        auth::limited(app, &ip_key, true);
-        auth::limited_at(app, &all_key, true, 60);
         return Err(ApiError(StatusCode::NOT_FOUND, "This setup link is not valid or has expired. Run \"litepanel setup-link\" on the server for a new one.".into()));
     }
+    auth::give_back(app, &[&ip_key, &all_key]);
     Ok(())
 }
 

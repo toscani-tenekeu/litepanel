@@ -38,10 +38,8 @@ pub fn valid_token(t: &str) -> bool {
 
 /// Counts one request for `key`; false once it is past `max` in the current window.
 pub fn allow(map: &mut HashMap<String, (u32, i64)>, key: &str, now: i64, max: u32, window: i64) -> bool {
-    // Keep the table small: drop what is old enough to be reset anyway.
-    if map.len() > 5000 {
-        map.retain(|_, e| now - e.1 <= 15 * 60);
-    }
+    // Keep the table small.
+    super::auth::trim(map, now);
     let e = map.entry(key.to_string()).or_insert((0, now));
     if now - e.1 > window {
         *e = (0, now);
