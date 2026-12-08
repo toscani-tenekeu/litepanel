@@ -173,15 +173,20 @@ pub fn client_ip(parts: &Parts) -> String {
     // Trust X-Forwarded-For only from a local reverse proxy.
     if let Some(ip) = peer {
         if ip.is_loopback() {
-            if let Some(f) = parts.headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-                if let Some(first) = f.split(',').next() {
-                    return first.trim().to_string();
-                }
+            if let Some(f) = forwarded_for(&parts.headers) {
+                return f;
             }
         }
         return ip.to_string();
     }
     String::new()
+}
+
+/// The address the local reverse proxy saw: the last entry of X-Forwarded-For. Earlier
+/// entries come from the caller and cannot be trusted.
+fn forwarded_for(headers: &HeaderMap) -> Option<String> {
+    let last = headers.get_all("x-forwarded-for").iter().next_back()?.to_str().ok()?.rsplit(',').next()?.trim();
+    last.parse::<std::net::IpAddr>().ok().map(|ip| ip.to_string())
 }
 
 /// Client IP and user agent, for sign-in records.
@@ -463,5 +468,18 @@ pub async fn run() -> Result<(), String> {
             eprintln!("litePanel {VERSION} listening on http://{addr}");
             axum_server::bind(addr).serve(svc).await.map_err(|e| e.to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod forwarded_tests {
+    #[test]
+    fn only_the_proxy_entry_counts() {
+        let mut h = axum::http::HeaderMap::new();
+        assert_eq!(super::forwarded_for(&h), None);
+        h.insert("x-forwarded-for", "1.2.3.4, 203.0.113.9".parse().unwrap());
+        assert_eq!(super::forwarded_for(&h).as_deref(), Some("203.0.113.9"));
+        h.insert("x-forwarded-for", "not an address".parse().unwrap());
+        assert_eq!(super::forwarded_for(&h), None);
     }
 }

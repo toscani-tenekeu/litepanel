@@ -1118,4 +1118,6 @@ export default {
  "Back to reseller level": "Revenir au niveau revendeur",
  "Personal": "Personnel",
  "Personal account of {0}": "Compte personnel de {0}",
+ "Only the account holder can do this, after signing in with the password": "Seul le titulaire du compte peut faire cela, après connexion avec son mot de passe",
+ "The server admin suspended this account, and only they can lift it": "Ce compte a été suspendu par l'administrateur du serveur, qui seul peut le réactiver",
 } as Record<string, string>

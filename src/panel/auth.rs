@@ -129,11 +129,15 @@ fn session_cookie(app: &App, token: &str, max_age: i64) -> HeaderValue {
 }
 
 pub fn new_session(app: &App, user_id: i64, impersonator: Option<i64>, ip: &str, ua: &str) -> Result<HeaderValue, ApiError> {
+    open_session(app, user_id, impersonator, false, ip, ua)
+}
+
+fn open_session(app: &App, user_id: i64, impersonator: Option<i64>, sso: bool, ip: &str, ua: &str) -> Result<HeaderValue, ApiError> {
     let token = hex(&random_bytes::<32>());
     let t = now();
     app.db.get().execute(
-        "INSERT INTO sessions (token_hash, user_id, impersonator_id, ip, user_agent, created_at, last_seen) VALUES (?1,?2,?3,?4,?5,?6,?6)",
-        params![sha256_hex(token.as_bytes()), user_id, impersonator, ip, ua.chars().take(200).collect::<String>(), t],
+        "INSERT INTO sessions (token_hash, user_id, impersonator_id, ip, user_agent, created_at, last_seen, sso) VALUES (?1,?2,?3,?4,?5,?6,?6,?7)",
+        params![sha256_hex(token.as_bytes()), user_id, impersonator, ip, ua.chars().take(200).collect::<String>(), t, sso],
     )?;
     Ok(session_cookie(app, &token, 30 * 24 * 3600))
 }
@@ -153,6 +157,10 @@ pub fn limited_at(app: &App, key: &str, fail: bool, max: u32) -> bool {
     const WINDOW: i64 = 15 * 60;
     let mut m = app.limiter.lock().unwrap_or_else(|e| e.into_inner());
     let t = now();
+    // Keep the table small: what is older than the window would be reset anyway.
+    if m.len() > 5000 {
+        m.retain(|_, e| t - e.1 <= WINDOW);
+    }
     let e = m.entry(key.to_string()).or_insert((0, t));
     if t - e.1 > WINDOW {
         *e = (0, t);
@@ -161,6 +169,39 @@ pub fn limited_at(app: &App, key: &str, fail: bool, max: u32) -> bool {
         e.0 += 1;
     }
     e.0 >= max
+}
+
+/// Failed sign-ins allowed per 15 minutes: for one address on one account, for one
+/// address over all accounts, and for one account over all addresses. The last one is
+/// well above the first two, so a single address cannot lock anyone out.
+const PAIR_MAX: u32 = 10;
+const IP_MAX: u32 = 30;
+const USER_MAX: u32 = 100;
+
+struct LoginKeys {
+    pair: String,
+    ip: String,
+    user: String,
+}
+
+impl LoginKeys {
+    fn new(ip: &str, username: &str) -> Self {
+        // A short key whatever was typed, so the table cannot be filled with long names.
+        let name: String = username.chars().take(64).collect();
+        LoginKeys { pair: format!("login:{ip}|{name}"), ip: format!("ip:{ip}"), user: format!("user:{name}") }
+    }
+
+    /// `known`: the account already signed in from this address, so the limit shared with
+    /// strangers does not apply to it.
+    fn locked(&self, app: &App, known: bool) -> bool {
+        limited_at(app, &self.pair, false, PAIR_MAX) || limited_at(app, &self.ip, false, IP_MAX) || (!known && limited_at(app, &self.user, false, USER_MAX))
+    }
+
+    fn fail(&self, app: &App) {
+        limited_at(app, &self.pair, true, PAIR_MAX);
+        limited_at(app, &self.ip, true, IP_MAX);
+        limited_at(app, &self.user, true, USER_MAX);
+    }
 }
 
 #[derive(Deserialize)]
@@ -174,10 +215,17 @@ pub struct LoginBody {
 pub async fn login(State(app): State<App>, c: Client, Json(b): Json<LoginBody>) -> Result<Response, ApiError> {
     let (ip, ua) = (c.ip, c.ua);
     let username = b.username.trim().to_lowercase();
-    let ip_key = format!("ip:{ip}");
-    let user_key = format!("user:{username}");
+    let keys = LoginKeys::new(&ip, &username);
     let too_many = || ApiError(StatusCode::TOO_MANY_REQUESTS, "Too many failed attempts. Try again in 15 minutes.".into());
-    if limited(&app, &ip_key, false) || limited(&app, &user_key, false) {
+    let known = app
+        .db
+        .get()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.username = ?1 AND s.ip = ?2 AND s.impersonator_id IS NULL)",
+            params![username, ip],
+            |r| r.get::<_, bool>(0),
+        )?;
+    if keys.locked(&app, known) {
         return Err(too_many());
     }
 
@@ -195,8 +243,7 @@ pub async fn login(State(app): State<App>, c: Client, Json(b): Json<LoginBody>) 
     let log_fail = |what: &str| eprintln!("failed sign-in for {shown} from {ip} ({what})");
     let fail = |app: &App| {
         log_fail("password");
-        limited(app, &ip_key, true);
-        limited(app, &user_key, true);
+        keys.fail(app);
         ApiError(StatusCode::UNAUTHORIZED, "Wrong username or password".into())
     };
     if !good {
@@ -212,14 +259,13 @@ pub async fn login(State(app): State<App>, c: Client, Json(b): Json<LoginBody>) 
             Some(code) => {
                 if !totp_ok(secret.as_deref().unwrap_or(""), code) {
                     log_fail("2fa code");
-                    limited(&app, &ip_key, true);
-                    limited(&app, &user_key, true);
+                    keys.fail(&app);
                     return Err(ApiError(StatusCode::UNAUTHORIZED, "Wrong 2FA code".into()));
                 }
             }
         }
     }
-    app.limiter.lock().unwrap_or_else(|e| e.into_inner()).remove(&user_key);
+    app.limiter.lock().unwrap_or_else(|e| e.into_inner()).remove(&keys.pair);
     let cookie = new_session(&app, id, None, &ip, &ua)?;
     let user = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
     let auth = Auth { user: user.clone(), impersonator: None, session_id: None, ip, off: Vec::new() };
@@ -356,10 +402,8 @@ pub async fn create_personal(State(app): State<App>, auth: Auth, Json(b): Json<P
 /// One-time sign-in link for a billing system: the caller (admin, or the
 /// account's reseller, usually with a write token) gets a path valid for 60 s.
 pub async fn sso_create(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> Res {
-    let target = load_user(&app.db.get(), id)?.ok_or_else(not_found)?;
-    if !auth.can_manage(&target) || target.id == auth.user.id {
-        return Err(forbidden());
-    }
+    // A link signs in as the account, so it needs the same right as "Log in as".
+    let target = may_login_as(&app.db.get(), &auth, id)?;
     if target.status != "active" {
         return Err(bad("This account is suspended"));
     }
@@ -394,7 +438,7 @@ pub async fn sso_open(State(app): State<App>, c: Client, Path(code): Path<String
         Ok(Some(u)) if u.status == "active" => u,
         _ => return expired(),
     };
-    let Ok(cookie) = new_session(&app, user.id, None, &c.ip, &c.ua) else { return expired() };
+    let Ok(cookie) = open_session(&app, user.id, None, true, &c.ip, &c.ua) else { return expired() };
     let _ = app.db.get().execute(
         "INSERT INTO audit (ts, actor_id, actor, as_user, action, target, ip) VALUES (?1,?2,?3,NULL,'sso_login',?4,?5)",
         params![now(), user.id, user.username, format!("link from user {by}"), c.ip],
@@ -412,6 +456,19 @@ pub async fn return_to_self(State(app): State<App>, auth: Auth, c: Client) -> Re
     }
     let cookie = new_session(&app, orig.id, None, &auth.ip, &ua)?;
     Ok(with_cookie(json!({ "ok": true }), cookie))
+}
+
+/// Lasting access to an account (API tokens, 2FA, the email address) is for its holder:
+/// not for someone using "Log in as", nor a session opened by a one-time link.
+fn require_holder(conn: &rusqlite::Connection, auth: &Auth) -> Result<(), ApiError> {
+    let by_link = match auth.session_id {
+        Some(s) => conn.query_row("SELECT sso FROM sessions WHERE id = ?1", [s], |r| r.get::<_, bool>(0)).optional()?.unwrap_or(false),
+        None => false,
+    };
+    if by_link || (auth.impersonator.is_some() && !is_switched(auth)) {
+        return Err(ApiError(StatusCode::FORBIDDEN, "Only the account holder can do this, after signing in with the password".into()));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -434,6 +491,10 @@ pub async fn change_password(State(app): State<App>, auth: Auth, Json(b): Json<P
     conn.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![h, auth.user.id])?;
     // Sign out everywhere else.
     conn.execute("DELETE FROM sessions WHERE user_id = ?1 AND id != ?2", params![auth.user.id, auth.session_id.unwrap_or(0)])?;
+    // A hosting account's tokens go too. Admins and resellers keep theirs: billing systems use them.
+    if auth.user.role == "user" {
+        conn.execute("DELETE FROM api_tokens WHERE user_id = ?1", [auth.user.id])?;
+    }
     drop(conn);
     auth.audit(&app.db, "password_change", &auth.user.username);
     ok()
@@ -449,11 +510,13 @@ pub async fn change_email(State(app): State<App>, auth: Auth, Json(b): Json<Emai
     if !email.is_empty() && (!email.contains('@') || email.len() > 200) {
         return Err(bad("Invalid email address"));
     }
+    require_holder(&app.db.get(), &auth)?;
     app.db.get().execute("UPDATE users SET email = ?1 WHERE id = ?2", params![email, auth.user.id])?;
     ok()
 }
 
 pub async fn totp_setup(State(app): State<App>, auth: Auth) -> Res {
+    require_holder(&app.db.get(), &auth)?;
     if auth.user.totp_enabled {
         return Err(bad("2FA is already on"));
     }
@@ -472,6 +535,7 @@ pub struct CodeBody {
 }
 
 pub async fn totp_enable(State(app): State<App>, auth: Auth, Json(b): Json<CodeBody>) -> Res {
+    require_holder(&app.db.get(), &auth)?;
     let secret: Option<String> = app.db.get().query_row("SELECT totp_secret FROM users WHERE id = ?1", [auth.user.id], |r| r.get(0))?;
     if !totp_ok(secret.as_deref().unwrap_or(""), &b.code) {
         return Err(bad("Wrong code. Check the time on your phone and try again."));
@@ -482,6 +546,7 @@ pub async fn totp_enable(State(app): State<App>, auth: Auth, Json(b): Json<CodeB
 }
 
 pub async fn totp_disable(State(app): State<App>, auth: Auth, Json(b): Json<CodeBody>) -> Res {
+    require_holder(&app.db.get(), &auth)?;
     let hash: String = app.db.get().query_row("SELECT password_hash FROM users WHERE id = ?1", [auth.user.id], |r| r.get(0))?;
     if !verify_async(b.password, hash).await {
         return Err(bad("The password is wrong"));
@@ -530,6 +595,7 @@ pub struct TokenBody {
 }
 
 pub async fn create_token(State(app): State<App>, auth: Auth, Json(b): Json<TokenBody>) -> Res {
+    require_holder(&app.db.get(), &auth)?;
     let name = b.name.trim();
     if name.is_empty() || name.len() > 60 {
         return Err(bad("Give the token a name"));
@@ -627,6 +693,28 @@ mod tests {
         conn.execute("DELETE FROM users WHERE id = 1", []).unwrap();
         assert_eq!(user(6).personal_of, None);
         drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_address_cannot_lock_an_account() {
+        let dir = std::env::temp_dir().join(format!("lp-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = crate::panel::db::Db::open(dir.join("p.db").to_str().unwrap()).unwrap();
+        let app = App { db, tls: false, limiter: Default::default() };
+        let attacker = LoginKeys::new("198.51.100.7", "admin");
+        for _ in 0..PAIR_MAX {
+            attacker.fail(&app);
+        }
+        assert!(attacker.locked(&app, false));
+        assert!(!LoginKeys::new("203.0.113.5", "admin").locked(&app, false));
+        // Many addresses together still reach the account limit, except for a known address.
+        for i in 0..USER_MAX {
+            LoginKeys::new(&format!("10.0.{}.{}", i / 200, i % 200), "admin").fail(&app);
+        }
+        assert!(LoginKeys::new("203.0.113.5", "admin").locked(&app, false));
+        assert!(!LoginKeys::new("203.0.113.5", "admin").locked(&app, true));
+        assert!(LoginKeys::new("1.1.1.1", &"a".repeat(500_000)).user.len() < 80);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
