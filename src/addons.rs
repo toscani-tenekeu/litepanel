@@ -228,6 +228,13 @@ pub struct Manifest {
     pub families: Vec<String>,
     #[serde(default)]
     pub services: Vec<String>,
+    /// Ports opened to the world in ufw or firewalld, like "80/tcp" or "{passive_from}-{passive_to}/tcp"
+    /// (names in braces are settings of the addon).
+    #[serde(default)]
+    pub ports: Vec<String>,
+    /// Programs that may already hold those ports (an existing server being adopted).
+    #[serde(default)]
+    pub port_owners: Vec<String>,
     /// Other addons that must be installed first.
     #[serde(default)]
     pub requires: Vec<String>,
@@ -584,6 +591,13 @@ pub async fn run_script_raw(m: &Manifest, rel: &str, settings: &Map<String, Valu
         .stderr(std::process::Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
+    // apt waits for another installation instead of failing at once (dnf already does).
+    if family() == "debian" {
+        let conf = Path::new(ROOT).join("apt.conf");
+        if std::fs::write(&conf, "DPkg::Lock::Timeout \"600\";\n").is_ok() {
+            cmd.env("APT_CONFIG", &conf);
+        }
+    }
     if m.webhook.is_some() {
         cmd.env("LP_PANEL_URL", crate::panel::panel_url());
     }
@@ -933,6 +947,13 @@ async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
     let mut state = load_state(&m.id).unwrap_or(State { enabled: true, ..Default::default() });
     let settings = check_settings(&m, &Map::new(), &state.settings).unwrap_or_default();
     let mut log = String::new();
+    let ports = crate::ports::resolve(&m.ports, &settings);
+    if !upgrade {
+        if let Err(e) = crate::ports::check_free(&ports, &m.port_owners).await {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(e);
+        }
+    }
     if let Some(s) = &m.scripts.install {
         let env = [("LP_UPGRADE", if upgrade { "1".to_string() } else { "0".to_string() })];
         let r = run_script(&m, s, &settings, &env, &json!({ "settings": settings }), Duration::from_secs(900)).await;
@@ -947,6 +968,7 @@ async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
     }
     let _ = std::fs::remove_dir_all(&old);
     crate::agent::isolate_homes().await;
+    log.push_str(&crate::ports::open(&ports).await);
     state.settings = settings;
     state.source = source.to_string();
     state.installed_at = now();

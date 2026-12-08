@@ -18,7 +18,9 @@ fail() {
   exit 1
 }
 ok() { echo "ok   $*"; }
-B=http://127.0.0.1:8899
+B=https://127.0.0.1:8899
+# A new install serves HTTPS with its own certificate.
+curl() { command curl -k "$@"; }
 JAR=$(mktemp)
 # Calls the API; on an HTTP error prints the status and body, then fails.
 api() {
