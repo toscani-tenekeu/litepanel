@@ -191,6 +191,15 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN personal_of INTEGER REFERENCES users(id) ON DELETE SET NULL;
     CREATE UNIQUE INDEX users_personal_of ON users(personal_of)
     ",
+    // 10: who suspended an account (and through which reseller), and sessions opened by a
+    // one-time sign-in link.
+    "
+    ALTER TABLE users ADD COLUMN suspended_by INTEGER;
+    ALTER TABLE users ADD COLUMN suspended_via INTEGER;
+    ALTER TABLE sessions ADD COLUMN sso INTEGER NOT NULL DEFAULT 0;
+    UPDATE users SET suspended_via = parent_id
+      WHERE status = 'suspended' AND parent_id IN (SELECT id FROM users WHERE status = 'suspended')
+    ",
 ];
 
 /// Brings the schema up to date. Several processes can open a new database at once

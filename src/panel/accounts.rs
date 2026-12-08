@@ -389,6 +389,9 @@ pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i
         let b2 = PackageBody { kind: p.kind.clone(), ..b };
         check_package(&conn, &auth, &b2, &labels)?;
         let l = &b2.limits;
+        if auth.is_reseller() {
+            check_reseller_totals(&conn, &auth.user, id, l)?;
+        }
         conn.execute(
             "UPDATE packages SET name=?1, disk_mb=?2, bandwidth_mb=?3, domains=?4, subdomains=?5, aliases=?6, inodes=?7, cpu_pct=?8, ram_mb=?9, max_users=?10, off=?12, limits=?13 WHERE id=?11",
             params![b2.name.trim(), l.disk_mb, l.bandwidth_mb, l.domains, l.subdomains, l.aliases, l.inodes, l.cpu_pct, l.ram_mb, if p.kind == "reseller" { l.max_users } else { 0 }, id, parse_off(&b2.off.join(",")).join(","), json!(clean_limits(&b2.addon_limits)).to_string()],
@@ -451,6 +454,27 @@ pub async fn apply_limits(db: &Db, username: &str, package_id: Option<i64>) -> R
 }
 
 // ---------- reseller limits ----------
+
+/// Changing a package changes every account on it: the reseller's totals must still fit.
+fn check_reseller_totals(conn: &Connection, reseller: &User, package: i64, new: &Limits) -> Result<(), ApiError> {
+    let own = reseller.package_id.and_then(|p| load_package(conn, p).ok().flatten()).ok_or_else(|| bad("Your account has no package"))?;
+    let on_it: i64 = conn.query_row("SELECT COUNT(*) FROM users WHERE parent_id = ?1 AND package_id = ?2", params![reseller.id, package], |r| r.get(0))?;
+    for (field, mine) in [("disk_mb", own.l.disk_mb), ("bandwidth_mb", own.l.bandwidth_mb), ("domains", own.l.domains)] {
+        if mine == 0 || on_it == 0 {
+            continue;
+        }
+        let each = new.fields().iter().find(|f| f.0 == field).unwrap().1;
+        let others: i64 = conn.query_row(
+            &format!("SELECT COALESCE(SUM(p.{field}), 0) FROM users u JOIN packages p ON p.id = u.package_id WHERE u.parent_id = ?1 AND p.id != ?2"),
+            params![reseller.id, package],
+            |r| r.get(0),
+        )?;
+        if others.saturating_add(each.saturating_mul(on_it)) > mine {
+            return Err(bad(format!("Not enough {} left in your package for the {on_it} accounts on this one ({others} of {mine} given to the others)", label(field).to_lowercase())));
+        }
+    }
+    Ok(())
+}
 
 /// Checks that giving `new_pkg` to one more account (or swapping `old_pkg`
 /// for it) keeps a reseller inside its own package.
@@ -714,6 +738,8 @@ pub async fn update(State(app): State<App>, auth: Auth, Path(id): Path<i64>, Jso
         let conn = app.db.get();
         conn.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![h, id])?;
         conn.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
+        conn.execute("DELETE FROM api_tokens WHERE user_id = ?1", [id])?;
+        conn.execute("DELETE FROM sso_codes WHERE user_id = ?1", [id])?;
         drop(conn);
         auth.audit(&app.db, "password_reset", &target.username);
     }
@@ -752,6 +778,24 @@ fn with_children(conn: &Connection, u: &User) -> Result<Vec<User>, ApiError> {
     Ok(out)
 }
 
+/// Who suspended an account, and the reseller it was suspended with.
+fn suspension(conn: &Connection, id: i64) -> rusqlite::Result<(Option<i64>, Option<i64>)> {
+    conn.query_row("SELECT suspended_by, suspended_via FROM users WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+}
+
+/// A reseller cannot lift a suspension the admin made.
+fn may_unsuspend(conn: &Connection, auth: &Auth, id: i64) -> Result<(), ApiError> {
+    if auth.is_admin() {
+        return Ok(());
+    }
+    if let Some(by) = suspension(conn, id)?.0 {
+        if load_user(conn, by)?.is_some_and(|u| u.role == "admin") {
+            return Err(ApiError(StatusCode::FORBIDDEN, "The server admin suspended this account, and only they can lift it".into()));
+        }
+    }
+    Ok(())
+}
+
 async fn set_status(app: &App, auth: &Auth, id: i64, suspend: bool) -> Res {
     let (target, all) = {
         let conn = app.db.get();
@@ -759,22 +803,38 @@ async fn set_status(app: &App, auth: &Auth, id: i64, suspend: bool) -> Res {
         if !auth.can_manage(&target) || target.id == auth.user.id {
             return Err(forbidden());
         }
+        if !suspend {
+            may_unsuspend(&conn, auth, id)?;
+        }
         let all = with_children(&conn, &target)?;
         (target, all)
     };
     let status = if suspend { "suspended" } else { "active" };
     for u in &all {
+        let child = u.id != target.id;
+        if child {
+            let via = suspension(&app.db.get(), u.id)?.1;
+            // Suspending a reseller leaves accounts already suspended as they are; lifting it
+            // only brings back those that were suspended with the reseller.
+            if (suspend && u.status == "suspended") || (!suspend && via != Some(target.id)) {
+                continue;
+            }
+        }
         if u.system_user {
             let req = if suspend { Req::UserSuspend { name: u.username.clone() } } else { Req::UserUnsuspend { name: u.username.clone() } };
             proto::quick(req).await.map_err(agent_err)?;
-        }
-        if u.system_user {
             addons::emit(if suspend { "account.suspended" } else { "account.unsuspended" }, json!({ "username": u.username, "home": addons::home(&u.username) }));
         }
         let conn = app.db.get();
         conn.execute("UPDATE users SET status = ?1 WHERE id = ?2", params![status, u.id])?;
         if suspend {
+            // The admin's suspension is never replaced by a reseller's.
+            if u.status != "suspended" || auth.is_admin() {
+                conn.execute("UPDATE users SET suspended_by = ?1, suspended_via = ?2 WHERE id = ?3", params![auth.user.id, child.then_some(target.id), u.id])?;
+            }
             conn.execute("DELETE FROM sessions WHERE user_id = ?1", [u.id])?;
+        } else {
+            conn.execute("UPDATE users SET suspended_by = NULL, suspended_via = NULL WHERE id = ?1", [u.id])?;
         }
     }
     auth.audit(&app.db, if suspend { "suspend" } else { "unsuspend" }, &target.username);
@@ -832,4 +892,38 @@ pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> 
     }
     auth.audit(&app.db, "account_delete", &target.username);
     ok()
+}
+
+#[cfg(test)]
+mod reseller_tests {
+    use super::*;
+
+    #[test]
+    fn totals_and_suspensions() {
+        let dir = std::env::temp_dir().join(format!("lp-resel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = db::Db::open(dir.join("p.db").to_str().unwrap()).unwrap();
+        let conn = db.get();
+        conn.execute_batch(
+            "INSERT INTO packages (id, kind, name, disk_mb, created_at) VALUES (1,'reseller','r',300,0);
+             INSERT INTO packages (id, owner_id, kind, name, disk_mb, created_at) VALUES (2,NULL,'user','tiny',100,0);
+             INSERT INTO users (id, username, password_hash, role, created_at) VALUES (1,'adm','x','admin',0);
+             INSERT INTO users (id, username, password_hash, role, package_id, created_at) VALUES (2,'res','x','reseller',1,0);
+             INSERT INTO users (id, username, password_hash, role, parent_id, package_id, created_at) VALUES (3,'one','x','user',2,2,0),(4,'two','x','user',2,2,0),(5,'three','x','user',2,2,0);",
+        )
+        .unwrap();
+        let user = |id| load_user(&conn, id).unwrap().unwrap();
+        let disk = |mb| Limits { disk_mb: mb, ..Default::default() };
+        assert!(check_reseller_totals(&conn, &user(2), 2, &disk(100)).is_ok());
+        assert!(check_reseller_totals(&conn, &user(2), 2, &disk(300)).is_err());
+
+        let auth = |id| Auth { user: user(id), impersonator: None, session_id: None, ip: String::new(), off: Vec::new() };
+        conn.execute("UPDATE users SET status = 'suspended', suspended_by = 1 WHERE id = 3", []).unwrap();
+        conn.execute("UPDATE users SET status = 'suspended', suspended_by = 2 WHERE id = 4", []).unwrap();
+        assert!(may_unsuspend(&conn, &auth(2), 3).is_err());
+        assert!(may_unsuspend(&conn, &auth(2), 4).is_ok());
+        assert!(may_unsuspend(&conn, &auth(1), 3).is_ok());
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
