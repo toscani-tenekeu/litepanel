@@ -12,6 +12,9 @@ use tokio::net::UnixListener;
 use tokio::process::Command;
 
 const USERS_GROUP: &str = "litepanel-users";
+/// May enter account homes: the web servers, which serve the sites kept there.
+const WEB_GROUP: &str = "litepanel-web";
+const WEB_USERS: &[&str] = &["www-data", "nginx", "apache"];
 const FW_FILE: &str = "/etc/litepanel/firewall.nft";
 
 /// One addon change at a time (install, uninstall, enable, settings).
@@ -39,6 +42,7 @@ pub async fn serve() -> Result<(), String> {
     let _ = addons::ensure_root();
     eprintln!("litepanel agent listening on {AGENT_SOCK}");
     tokio::spawn(moved_to_addons());
+    tokio::spawn(isolate_homes());
 
     loop {
         let (stream, _) = match listener.accept().await {
@@ -501,8 +505,69 @@ async fn user_create(name: &str) -> Result<Value, String> {
     }
     let home = format!("/home/{name}");
     run("useradd", &["-m", "-U", "-G", USERS_GROUP, "-s", "/usr/sbin/nologin", "-d", &home, name]).await?;
-    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o711)).ok();
+    web_group().await?;
+    private_home(name)?;
     Ok(json!({ "uid": lookup_user(name), "home": home }))
+}
+
+/// Creates the web servers' group and adds the web users that exist. When one is added,
+/// running web servers reload so their workers get the group.
+async fn web_group() -> Result<(), String> {
+    if lookup_group(WEB_GROUP).is_none() {
+        run("groupadd", &["--system", WEB_GROUP]).await?;
+    }
+    let mut added = false;
+    for user in WEB_USERS {
+        if lookup_user(user).is_none() {
+            continue;
+        }
+        let groups = run("id", &["-nG", user]).await.unwrap_or_default();
+        if !groups.split_whitespace().any(|g| g == WEB_GROUP) {
+            run("usermod", &["-a", "-G", WEB_GROUP, user]).await?;
+            added = true;
+        }
+    }
+    if added {
+        for unit in ["nginx.service", "apache2.service", "httpd.service", "lshttpd.service"] {
+            let _ = run("systemctl", &["try-reload-or-restart", unit]).await;
+        }
+    }
+    Ok(())
+}
+
+/// The home is closed to the other accounts (mode 710): only its owner, and the web
+/// servers through their group, can go inside.
+fn private_home(name: &str) -> Result<(), String> {
+    let home = format!("/home/{name}");
+    // /home belongs to root, so the account cannot swap its home for a link in between.
+    if !std::fs::symlink_metadata(&home).map(|m| m.is_dir()).unwrap_or(false) {
+        return Ok(());
+    }
+    let (Some(uid), Some(gid)) = (lookup_user(name), lookup_group(WEB_GROUP)) else { return Err("The web group is missing".into()) };
+    std::os::unix::fs::chown(&home, Some(uid), Some(gid)).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o710)).map_err(|e| e.to_string())
+}
+
+/// Applies the above to every account: at agent start (accounts made before this version)
+/// and after an addon is installed (it may bring a web server and its user).
+pub(crate) async fn isolate_homes() {
+    let members = std::fs::read_to_string("/etc/group")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("{USERS_GROUP}:")).map(|rest| rest.rsplit(':').next().unwrap_or("").to_string()))
+        .unwrap_or_default();
+    if members.is_empty() {
+        return;
+    }
+    if let Err(e) = web_group().await {
+        eprintln!("could not prepare the web group: {e}");
+        return;
+    }
+    for name in members.split(',').filter(|n| util::valid_username(n)) {
+        if let Err(e) = private_home(name) {
+            eprintln!("could not close the home of {name}: {e}");
+        }
+    }
 }
 
 async fn user_delete(name: &str) -> Result<Value, String> {
