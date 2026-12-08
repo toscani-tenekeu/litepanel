@@ -946,6 +946,7 @@ async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
         }
     }
     let _ = std::fs::remove_dir_all(&old);
+    crate::agent::isolate_homes().await;
     state.settings = settings;
     state.source = source.to_string();
     state.installed_at = now();
