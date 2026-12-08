@@ -52,10 +52,36 @@ onMounted(async () => {
     hostname.value = detectedHost.value = r.hostname
     step.value = 0
   } catch (e: any) {
+    // The page was reloaded after the admin account was created: carry on where it stopped.
+    if (await resume()) return
     error.value = e.message
     step.value = -2
   }
 })
+
+async function resume() {
+  try {
+    await loadSession()
+    await loadServer()
+    return true
+  } catch {
+    return false
+  }
+}
+
+// What the steps after the admin account need.
+async function loadServer() {
+  const d = await get('/setup/detect')
+  found.value = d.services
+  installed.value = d.installed
+  recommended.value = d.recommended
+  port.value = d.port
+  hostname.value ||= d.hostname
+  detectedHost.value ||= d.hostname
+  step.value = 1
+  // The catalog can be slow or unreachable: load it in the background.
+  get('/addons/catalog').then((c) => { catalog.value = c.addons || []; learn(catalog.value); for (const id of recommended.value) picked.value[id] = true }).catch((e) => { catalog.value = []; catalogError.value = e.message })
+}
 
 const addonInfo = (id: string) => (catalog.value || []).find((c) => c.id === id)
 const adoptable = (s: any) => !!s.addon && !!addonInfo(s.addon) && !installed.value.includes(s.addon)
@@ -74,14 +100,7 @@ async function createAdmin() {
     await post(`/setup/admin/${encodeURIComponent(token)}`, { username: username.value, email: email.value, password: password.value })
     password.value = password2.value = ''
     await loadSession()
-    const d = await get('/setup/detect')
-    found.value = d.services
-    installed.value = d.installed
-    recommended.value = d.recommended
-    port.value = d.port
-    step.value = 1
-    // The catalog can be slow or unreachable: load it in the background.
-    get('/addons/catalog').then((c) => { catalog.value = c.addons || []; learn(catalog.value); for (const id of recommended.value) picked.value[id] = true }).catch((e) => { catalog.value = []; catalogError.value = e.message })
+    await loadServer()
   } catch (e: any) {
     error.value = e.message
   } finally {

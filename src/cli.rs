@@ -54,6 +54,38 @@ pub fn create_admin(username: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Makes a certificate for this server's name and address and turns HTTPS on, so a new
+/// panel never takes a password over plain HTTP. Refuses to replace an existing choice.
+pub fn tls_self_signed() -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let db = open()?;
+    let conn = db.get();
+    if crate::panel::db::setting(&conn, "tls_enabled").is_some() {
+        return Err("HTTPS is already configured; change it in Settings".into());
+    }
+    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string();
+    let mut names = vec![server_address(), "localhost".to_string()];
+    if crate::util::valid_domain(&host) {
+        names.push(host);
+    }
+    let made = rcgen::generate_simple_self_signed(names).map_err(|e| e.to_string())?;
+    let dir = crate::panel::acme::tls_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (file, text) in [("cert.pem", made.cert.pem()), ("key.pem", made.signing_key.serialize_pem())] {
+        let path = format!("{dir}/{file}");
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+        f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    crate::panel::db::set_setting(&conn, "tls_enabled", "1");
+    let print: Vec<String> = {
+        use sha2::Digest;
+        sha2::Sha256::digest(made.cert.der().as_ref()).iter().map(|b| format!("{b:02X}")).collect()
+    };
+    println!("Certificate SHA-256 fingerprint: {}", print.join(":"));
+    Ok(())
+}
+
 /// Prints a new one-time setup link (valid 24 hours) while no admin exists.
 pub fn setup_link() -> Result<(), String> {
     let db = open()?;

@@ -3,6 +3,7 @@ mod agent;
 mod cli;
 mod fs;
 mod panel;
+mod ports;
 mod proto;
 mod selfupdate;
 mod term;
@@ -17,6 +18,7 @@ Services (started by systemd):
   agent                         Run the root agent
 
 Tools:
+  tls-self-signed               Serve HTTPS with a certificate made on this server (used by the installer)
   create-admin <username>       Create an admin account and print its password
   setup-link                    Print a new one-time link to the setup wizard (before the first admin exists)
   reset-password <username>     Set a new random password [--disable-2fa]
@@ -72,6 +74,7 @@ fn main() {
             None => Err("usage: litepanel create-admin <username>".into()),
         },
         "setup-link" => cli::setup_link(),
+        "tls-self-signed" => cli::tls_self_signed(),
         "reset-password" => match args.get(1) {
             Some(u) => cli::reset_password(u, args.iter().any(|a| a == "--disable-2fa")),
             None => Err("usage: litepanel reset-password <username> [--disable-2fa]".into()),

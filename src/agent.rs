@@ -114,8 +114,18 @@ async fn moved_to_addons() {
         ("0.18-core", &["terminal", "firewall", "system-updates", "services"], true),
     ];
     let marks = "/var/lib/litepanel-addons/.moved";
-    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-    for (step, ids, every) in STEPS {
+    // A new server may still be busy (its own updates): try again later instead of waiting for a restart.
+    for pause in [20, 60, 180, 600, 1800] {
+        tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
+        if install_moved(STEPS, marks).await {
+            return;
+        }
+    }
+}
+
+/// Returns false when an addon could not be installed.
+async fn install_moved(steps: &[(&str, &[&str], bool)], marks: &str) -> bool {
+    for (step, ids, every) in steps {
         let mark = format!("{marks}/{step}");
         if std::path::Path::new(&mark).exists() {
             continue;
@@ -131,8 +141,8 @@ async fn moved_to_addons() {
                 match addons::install_from_registry(id, "official").await {
                     Ok(_) => eprintln!("installed {id}: it took over a feature of the core"),
                     Err(e) => {
-                        eprintln!("could not install {id} ({e}); trying again at the next start");
-                        return;
+                        eprintln!("could not install {id} ({e}); trying again later");
+                        return false;
                     }
                 }
             }
@@ -140,6 +150,7 @@ async fn moved_to_addons() {
         let _ = std::fs::create_dir_all(marks);
         let _ = std::fs::write(&mark, b"");
     }
+    true
 }
 
 /// An account's used disk space (MB) and files, from its quota; null when quotas are off.

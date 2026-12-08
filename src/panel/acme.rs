@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-fn tls_dir() -> String {
+pub(crate) fn tls_dir() -> String {
     let db = std::env::var("LP_DB").unwrap_or_else(|_| db::DB_PATH.to_string());
     let base = std::path::Path::new(&db).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into());
     format!("{base}/tls")

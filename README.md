@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/inst
 
 It takes a few seconds and prints a one-time setup link (valid 24 hours; get a new one with `litepanel setup-link`). The setup wizard creates your admin account, names the server, and offers to adopt what already runs (web server, database, mail, DNS, firewall) or skip it. Set `LP_NO_WIZARD=1` to skip the wizard and get an `admin` account with a random password instead. You can also install the `.deb` or `.rpm` from the [latest release](https://github.com/toscani-tenekeu/litepanel/releases/latest) with `apt install ./litepanel_*.deb` or `dnf install ./litepanel-*.rpm`. Then:
 
-1. **Open the setup link** the installer printed, and follow the wizard. Later, sign in at `http://<server-ip>:8899/`.
+1. **Open the setup link** the installer printed, and follow the wizard. Later, sign in at `https://<server-ip>:8899/` (from 0.30 a new panel starts on HTTPS with its own certificate, so your browser warns once until you get a Let's Encrypt one in the wizard or in Settings).
 2. **Name the server.** Point a name like `panel.example.com` to the server, set it as the hostname in **Settings** and turn on HTTPS there.
 3. **Add what you need** from **Addons → Catalog**: nginx, PHP and MariaDB for websites, DNS server, Mail and Webmail. Each addon installs what it needs by itself.
 4. **Create a package and an account**, then add the account's domain. Its website, DNS zone and certificate are made for you.
@@ -33,7 +33,7 @@ It takes a few seconds and prints a one-time setup link (valid 24 hours; get a n
 Open these ports at your provider if it has a firewall: `8899` (panel), `80`, `443`, `53` TCP/UDP, and `25 465 587 993 995` for mail.
 
 **Update** from **Updates** in the panel (with a rollback to the two previous versions), or run the install command again.
-Options: `LP_PORT` (default `8899`), `LP_VERSION` (a release like `v0.13.0`), `LP_NO_WIZARD=1`.
+Options: `LP_PORT` (default `8899`, or the next free port), `LP_VERSION` (a release like `v0.13.0`), `LP_NO_WIZARD=1`, `LP_YES=1` (no question on a server that already runs services), `LP_HTTP=1` (plain HTTP, only behind your own proxy), `LP_FORCE=1` (install next to another control panel, at your own risk). An empty server is recommended.
 
 > [!IMPORTANT]
 > **Systems:** Ubuntu 24.04+ (recommended), Debian 12/13, AlmaLinux 9/10, Rocky Linux 9/10, CentOS Stream 9/10. x86_64.
@@ -126,7 +126,7 @@ litepanel cert issue|renew ...        Let's Encrypt certificates (used by the SS
 
 ### Behind a reverse proxy
 
-Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemctl restart litepanel`, and proxy to `127.0.0.1:8899`. Keep buffering off so live stats stream. The panel trusts `X-Forwarded-For` only from localhost.
+Set `LP_BIND=127.0.0.1` in `/etc/litepanel/litepanel.env`, restart with `systemctl restart litepanel`, and proxy to `127.0.0.1:8899` (over HTTPS if the panel serves it; install with `LP_HTTP=1` or turn HTTPS off in Settings to proxy over HTTP). Keep buffering off so live stats stream. The panel trusts `X-Forwarded-For` only from localhost.
 
 ## Roadmap
 
