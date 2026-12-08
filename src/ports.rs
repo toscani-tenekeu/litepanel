@@ -42,7 +42,12 @@ fn holder(line: &str, port: u16) -> Option<String> {
     if p.parse::<u16>().ok()? != port || addr.starts_with("127.") || addr.starts_with("[::1]") {
         return None;
     }
-    Some(line.split_once("((\"")?.1.split('"').next()?.to_string())
+    let name = line.split_once("((\"")?.1.split('"').next()?;
+    // The resolver of a container or VM bridge only holds the bridge's address.
+    if name == "dnsmasq" && !matches!(addr, "*" | "0.0.0.0" | "[::]") {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 /// Fails with a readable message when a single port is taken by a program the addon does not expect.
@@ -104,5 +109,7 @@ mod tests {
         assert_eq!(holder(line, 80).as_deref(), Some("apache2"));
         let local = r#"UNCONN 0 0 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=2,fd=3))"#;
         assert_eq!(holder(local, 53), None);
+        let bridge = r#"UNCONN 0 0 10.10.0.1:53 0.0.0.0:* users:(("dnsmasq",pid=3,fd=3))"#;
+        assert_eq!(holder(bridge, 53), None);
     }
 }

@@ -101,15 +101,16 @@ fi
 
 # Waits for the package manager: a new server often runs its own updates right after boot.
 apt_wait() { # apt-get arguments
-  local i
+  local i err
+  err="$(mktemp)"
   for i in $(seq 1 60); do
-    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 "$@" >/dev/null 2>/tmp/lp-apt.err && { rm -f /tmp/lp-apt.err; return 0; }
-    grep -q 'Could not get lock\|Unable to acquire' /tmp/lp-apt.err || break
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 "$@" >/dev/null 2>"$err" && { rm -f "$err"; return 0; }
+    grep -q 'Could not get lock\|Unable to acquire' "$err" || break
     [ "$i" = 1 ] && say "Waiting for another package installation to finish"
     sleep 10
   done
-  cat /tmp/lp-apt.err >&2
-  rm -f /tmp/lp-apt.err
+  cat "$err" >&2
+  rm -f "$err"
   return 1
 }
 
@@ -160,6 +161,7 @@ fi
 chown root:litepanel /etc/litepanel/litepanel.env
 chmod 640 /etc/litepanel/litepanel.env
 PORT="$(sed -n 's/^LP_PORT=//p' /etc/litepanel/litepanel.env | tail -1)"
+PORT="${PORT:-8899}"
 
 # systemd units.
 cat > /etc/systemd/system/litepanel-agent.service <<'EOF'
@@ -311,7 +313,8 @@ fingerprint=""
 # (Releases before 0.30 cannot make one.)
 has_tls=""
 case "$("$BIN" help)" in *tls-self-signed*) has_tls=1 ;; esac
-if [ "$FRESH" = 1 ] && [ -z "${LP_HTTP:-}" ] && [ -n "$has_tls" ]; then
+# Only before the panel's first start (also after an interrupted first run): an update never changes it.
+if [ ! -e /var/lib/litepanel/panel.db ] && [ -z "${LP_HTTP:-}" ] && [ -n "$has_tls" ]; then
   fingerprint="$("$BIN" tls-self-signed)" || { warn "no certificate could be made; the panel uses plain HTTP."; fingerprint=""; }
 fi
 
@@ -328,15 +331,18 @@ systemctl restart litepanel.service
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   ufw allow "$PORT/tcp" >/dev/null
 elif systemctl is-active --quiet firewalld 2>/dev/null; then
-  firewall-cmd --permanent --add-port="$PORT/tcp" >/dev/null && firewall-cmd --reload >/dev/null
+  # A second run finds the port open already: keep firewalld's notice quiet.
+  { firewall-cmd --permanent --add-port="$PORT/tcp" && firewall-cmd --reload; } >/dev/null 2>&1 || warn "port $PORT could not be opened in firewalld."
 fi
 
 # The panel must answer before anything is announced.
+host="$(sed -n 's/^LP_BIND=//p' /etc/litepanel/litepanel.env | tail -1)"
+case "$host" in ""|0.0.0.0|"[::]") host=127.0.0.1 ;; esac
 scheme=http
 alive=""
 for _ in $(seq 1 40); do
-  if curl -fsS -m 3 "http://127.0.0.1:$PORT/api/health" 2>/dev/null | grep -q '"ok":true'; then scheme=http; alive=1; break; fi
-  if curl -fksS -m 3 "https://127.0.0.1:$PORT/api/health" 2>/dev/null | grep -q '"ok":true'; then scheme=https; alive=1; break; fi
+  if curl -fsSg --noproxy '*' -m 3 "http://$host:$PORT/api/health" 2>/dev/null | grep -q '"ok":true'; then scheme=http; alive=1; break; fi
+  if curl -fksSg --noproxy '*' -m 3 "https://$host:$PORT/api/health" 2>/dev/null | grep -q '"ok":true'; then scheme=https; alive=1; break; fi
   sleep 0.5
 done
 if [ -z "$alive" ]; then

@@ -54,7 +54,7 @@ pub fn create_admin(username: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Makes a certificate for this server's name and address and turns HTTPS on, so a new
+/// Makes a certificate for this server's address and turns HTTPS on, so a new
 /// panel never takes a password over plain HTTP. Refuses to replace an existing choice.
 pub fn tls_self_signed() -> Result<(), String> {
     use std::io::Write;
@@ -64,11 +64,9 @@ pub fn tls_self_signed() -> Result<(), String> {
     if crate::panel::db::setting(&conn, "tls_enabled").is_some() {
         return Err("HTTPS is already configured; change it in Settings".into());
     }
-    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string();
-    let mut names = vec![server_address(), "localhost".to_string()];
-    if crate::util::valid_domain(&host) {
-        names.push(host);
-    }
+    // Not the hostname: addons reuse the panel's certificate for a name it covers, and
+    // would then prefer this one to a Let's Encrypt certificate.
+    let names = vec![server_address(), "localhost".to_string()];
     let made = rcgen::generate_simple_self_signed(names).map_err(|e| e.to_string())?;
     let dir = crate::panel::acme::tls_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
