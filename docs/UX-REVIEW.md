@@ -31,7 +31,7 @@ Each item lists: **where** (role, page) · **change** · **why** · **owner** (c
 ### A2. Tools on a domain page lose the domain. **Issue [litepanel#115](https://github.com/toscani-tenekeu/litepanel/issues/115)**
 - **Where:** user, `/domains/:name`, the tool tiles and the "Edit records", "New email account", "Install an app" and "Deploy from Git" buttons.
 - **Problem:** they open the account-wide addon page (`/p/dns/dns`, `/p/mail/mailboxes`…). DNS records show every zone mixed together, and the create form starts on the first domain in the list, not the one you came from. Addon tables have no search, sort or filter, which hurts most on DNS (dozens of records, 400-character DKIM values).
-- **Change:** link with `?domain=<name>`. In `AddonPage.vue`, when `domain` is set, show only rows whose `domain` field (or any column that ends in `.<name>` or `@<name>`) matches, show a "Showing <name> · Show all" chip, and prefill every `type = "domain"` field. Add a search box and click-to-sort on columns for every addon table.
+- **Change:** link with `?domain=<name>`. In `AddonPage.tsx`, when `domain` is set, show only rows whose `domain` field (or any column that ends in `.<name>` or `@<name>`) matches, show a "Showing <name> · Show all" chip, and prefill every `type = "domain"` field. Add a search box and click-to-sort on columns for every addon table.
 - **Why:** the domain page is the main way in, as in DirectAdmin. Without the context, people add mail and records to the wrong domain.
 - **Owner:** core · **Effort:** S–M
 

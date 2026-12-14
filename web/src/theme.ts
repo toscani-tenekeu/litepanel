@@ -1,5 +1,5 @@
 // Light, dark, or the system's choice (empty). Kept per browser.
-import { ref } from 'vue'
+import { createSignal, onCleanup } from 'solid-js'
 
 const KEY = 'lp-theme'
 const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
@@ -8,20 +8,23 @@ function saved(): string {
   try { return localStorage.getItem(KEY) || '' } catch { return '' }
 }
 
-export const theme = ref(saved())
-export const isDark = ref(false)
+const [theme, setTheme] = createSignal(saved())
+const [dark, setDark] = createSignal(false)
+export { theme }
+/** Whether the dark theme is on screen now. */
+export const isDark = dark
 
 function apply() {
-  const t = theme.value
+  const t = theme()
   if (t) document.documentElement.dataset.theme = t
   else delete document.documentElement.dataset.theme
-  isDark.value = t ? t === 'dark' : !!media?.matches
+  setDark(t ? t === 'dark' : !!media?.matches)
 }
 
 /** Switches between light and dark (starting from what is on screen now). */
 export function toggleTheme() {
-  theme.value = isDark.value ? 'light' : 'dark'
-  try { localStorage.setItem(KEY, theme.value) } catch {}
+  setTheme(dark() ? 'light' : 'dark')
+  try { localStorage.setItem(KEY, theme()) } catch {}
   apply()
 }
 
@@ -33,13 +36,14 @@ const SIDE = 'lp-sidebar'
 function sideSaved(): boolean {
   try { return localStorage.getItem(SIDE) === 'auto' } catch { return false }
 }
-export const autoSidebar = ref(sideSaved())
+const [auto, setAuto] = createSignal(sideSaved())
+export const autoSidebar = auto
 export function toggleSidebar() {
-  autoSidebar.value = !autoSidebar.value
-  try { localStorage.setItem(SIDE, autoSidebar.value ? 'auto' : 'open') } catch {}
+  setAuto(!auto())
+  try { localStorage.setItem(SIDE, auto() ? 'auto' : 'open') } catch {}
 }
 
-/** v-thumb: keeps the sliding thumb of a .tabs pill under its selected button. */
+/** use:thumb keeps the sliding thumb of a .tabs pill under its selected button. */
 function place(el: HTMLElement) {
   const on = el.querySelector<HTMLElement>('button.on')
   if (!on) { el.classList.remove('thumb'); return }
@@ -47,11 +51,20 @@ function place(el: HTMLElement) {
   el.style.setProperty('--thumb-w', on.offsetWidth + 'px')
   el.classList.add('thumb')
 }
-export const thumb = {
-  mounted(el: HTMLElement & { _ro?: ResizeObserver }) {
-    place(el)
-    if (typeof ResizeObserver === 'function') { el._ro = new ResizeObserver(() => place(el)); el._ro.observe(el) }
-  },
-  updated(el: HTMLElement) { place(el) },
-  unmounted(el: HTMLElement & { _ro?: ResizeObserver }) { el._ro?.disconnect() },
+export function thumb(el: HTMLElement) {
+  queueMicrotask(() => place(el))
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place(el)) : null
+  ro?.observe(el)
+  // the selected button changes: its class moves
+  const mo = new MutationObserver((rs) => { if (rs.some((r) => r.target !== el)) place(el) })
+  mo.observe(el, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true })
+  onCleanup(() => { ro?.disconnect(); mo.disconnect() })
+}
+
+declare module 'solid-js' {
+  namespace JSX {
+    interface Directives {
+      thumb: true
+    }
+  }
 }

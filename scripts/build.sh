@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the release binary: web interface first (Bun), then one static
+# Builds the release binary: web interface first (Bun and Vite), then one static
 # musl binary with the interface inside. Fails if the size budget is broken.
 set -euo pipefail
 cd "$(dirname "$0")/.."

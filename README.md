@@ -8,7 +8,7 @@ Manage your server, your websites and your customers. Use it alone for personal 
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2563eb)](LICENSE)
 [![Rust](https://img.shields.io/badge/backend-Rust-b7410e)](https://www.rust-lang.org)
-[![Vue 3](https://img.shields.io/badge/frontend-Vue%203-41b883)](https://vuejs.org)
+[![SolidJS](https://img.shields.io/badge/frontend-SolidJS-2c4f7c)](https://www.solidjs.com)
 [![SQLite](https://img.shields.io/badge/database-SQLite-0f80cc)](https://sqlite.org)
 
 <img src="docs/screenshots/dashboard.png" alt="litePanel home page of a hosting account" width="900">
@@ -86,7 +86,7 @@ The web Terminal of a hosting account starts with `PATH=/usr/local/bin:/usr/bin:
 
 ```
  browser ──HTTPS──▶ litepanel panel  (user: litepanel)
-                     │  Rust · axum · SQLite · Vue interface built in
+                     │  Rust · axum · SQLite · SolidJS interface built in
                      │
                      │  JSON over /run/litepanel/agent.sock
                      ▼

@@ -13,7 +13,8 @@ Thanks for helping. litePanel has one rule above all: **stay fast and light.** E
 You need Rust (stable) with the `x86_64-unknown-linux-musl` target, `musl-tools`, and [Bun](https://bun.sh).
 
 ```sh
-cd web && bun install && bun run build && cd ..
+cd web && bun install && bun run build && cd ..   # type check, Vite build, gzip, size check
+# cd web && bun run dev    # live interface on :5173, API proxied to LP_API (default https://localhost:8899)
 cargo build                 # debug build
 cargo test                  # unit tests
 ./scripts/build.sh          # release binary, with the size checks
@@ -34,7 +35,7 @@ LP_BINARY=./dist/litepanel-x86_64-linux bash install.sh
 | `src/proto.rs` | the list of operations the agent accepts |
 | `src/panel/` | HTTP API, authentication, accounts, domains, system pages |
 | `src/cli.rs` | command-line tools |
-| `web/src/` | Vue interface; all CSS lives in `style.css` |
+| `web/src/` | SolidJS interface (TypeScript, TSX); all CSS lives in `style.css` |
 | `install.sh` | installer for all supported systems |
 
 ## Rules for changes
@@ -53,6 +54,6 @@ By contributing, you agree that your work is released under the [AGPL-3.0](LICEN
 
 The interface is written in English; English text is the key. To translate:
 
-- Wrap new interface text in `$t('...')` in templates, or `t('...')` from `src/i18n.ts` in scripts. Values go in placeholders: `$t('Welcome back, {0}.', [name])`. Toasts, confirm dialogs and server errors are translated where they are shown, so plain English strings there are enough.
+- Wrap new interface text in `t('...')` from `src/i18n.ts`. Values go in placeholders: `t('Welcome back, {0}.', [name])`. Toasts, confirm dialogs and server errors are translated where they are shown, so plain English strings there are enough.
 - Each language is `web/src/locales/<code>.ts`, a map from the English text to the translation. A missing entry shows the English text.
 - To add a language, copy `locales/fr.ts`, translate the values, and add the code to `languages` and `loaders` in `src/i18n.ts`. It is downloaded only by people who pick it, so it does not slow the panel down for anyone else.

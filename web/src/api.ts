@@ -1,7 +1,7 @@
 import { applyBrand } from './brand'
 import { track, untrack, watchTasks } from './tasks'
-import { reactive, ref, watch, type Ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { createMutable } from 'solid-js/store'
+import { useSearchParams } from '@solidjs/router'
 import { t, tLines, locale, learn } from './i18n'
 
 export interface User {
@@ -14,9 +14,10 @@ export interface User {
   package_id: number | null
   system_user: boolean
   parent_id: number | null
+  created_at?: number
 }
 
-export const session = reactive<{
+export const session = createMutable<{
   user: User | null
   package: any
   impersonator: { id: number; username: string; role: string } | null
@@ -39,7 +40,7 @@ export class ApiError extends Error {
 }
 
 /** Requests in flight, for the loading bar and page skeletons. */
-export const net = reactive({ pending: 0, orphan: 0 })
+export const net = createMutable({ pending: 0, orphan: 0 })
 
 // The button that started an action shows a spinner until its requests end, everywhere,
 // without each page wiring it: a click (or form submit) on a button marks it as the
@@ -199,12 +200,12 @@ export function duration(s: number): string {
 
 // ---------- toasts ----------
 
-export const toasts = reactive<{ id: number; text: string; kind: 'ok' | 'error' }[]>([])
+export const toasts = createMutable<{ id: number; text: string; kind: 'ok' | 'error' }[]>([])
 let tid = 0
 export function toast(text: string, kind: 'ok' | 'error' = 'ok') {
   const id = ++tid
   toasts.push({ id, text: text.includes('\n') ? tLines(text) : t(text), kind })
-  setTimeout(() => toasts.splice(toasts.findIndex((t) => t.id === id), 1), kind === 'error' ? 6000 : 3000)
+  setTimeout(() => { const i = toasts.findIndex((t) => t.id === id); if (i >= 0) toasts.splice(i, 1) }, kind === 'error' ? 6000 : 3000)
 }
 
 /** Runs an action, shows its error as a toast, and returns whether it worked. */
@@ -219,14 +220,17 @@ export async function attempt(fn: () => Promise<unknown>, done?: string): Promis
   }
 }
 
-/** A ref kept in the address (?key=value) so a filter survives a reload and can be linked. Call it in setup. */
-export function inUrl<T extends string>(key: string, def: T, allowed?: readonly string[]): Ref<T> {
-  const route = useRoute()
-  const router = useRouter()
-  const v = String(route.query[key] ?? def)
-  const r = ref((!allowed || allowed.includes(v) ? v : def) as T) as Ref<T>
-  watch(r, (n) => router.replace({ query: { ...route.query, [key]: n === def ? undefined : n } }))
-  return r
+/** A value kept in the address (?key=value) so a filter survives a reload and can be linked.
+ *  Call it in a component; returns [get, set]. */
+export function inUrl<T extends string>(key: string, def: NoInfer<T>, allowed: readonly T[]): [() => T, (v: T) => void] {
+  const [params, setParams] = useSearchParams()
+  const get = () => {
+    const raw = params[key]
+    const v = String((Array.isArray(raw) ? raw[0] : raw) ?? def)
+    return (allowed.includes(v as T) ? v : def) as T
+  }
+  const set = (n: T) => setParams({ [key]: n === def ? undefined : n }, { replace: true })
+  return [get, set]
 }
 
 /** Copies text to the clipboard and says so. */
@@ -241,7 +245,7 @@ export async function copy(text: string) {
 
 // ---------- confirm dialog ----------
 
-export const ask = reactive<{ open: boolean; title: string; text: string; action: string; danger: boolean; resolve: ((v: boolean) => void) | null }>({
+export const ask = createMutable<{ open: boolean; title: string; text: string; action: string; danger: boolean; resolve: ((v: boolean) => void) | null }>({
   open: false,
   title: '',
   text: '',
@@ -275,3 +279,6 @@ export function newer(a: string, b: string): boolean {
   for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0)
   return false
 }
+
+/** A number field's value as v-model.number gave it: a number, or '' when empty. */
+export const num = (v: string): any => (v === '' || isNaN(Number(v)) ? v : Number(v))

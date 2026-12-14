@@ -1,4 +1,4 @@
-//! Embeds the built web interface (web/dist, gzipped by the Bun build) in the binary.
+//! Embeds the built web interface (web/dist, built by Vite and gzipped by web/scripts/finish.ts) in the binary.
 use std::path::Path;
 
 fn mime(p: &str) -> &'static str {

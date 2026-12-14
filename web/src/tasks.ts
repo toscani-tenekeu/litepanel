@@ -1,7 +1,7 @@
 // Running tasks (for the header) and long requests the person can stop.
-import { reactive } from 'vue'
+import { createMutable } from 'solid-js/store'
 
-export const tasks = reactive<{ running: { id: number; title: string }[] }>({ running: [] })
+export const tasks = createMutable<{ running: { id: number; title: string; created_at: number; created_by: string }[] }>({ running: [] })
 
 let polling = 0
 let watching = false
@@ -35,7 +35,7 @@ export async function stopTask(id: number) {
 
 // Changes (not reads) that take more than a few seconds show "Working…" with a Stop
 // button. Stopping cancels the request; the server then stops what it was running.
-export const work = reactive<{ slow: boolean; label: string }>({ slow: false, label: '' })
+export const work = createMutable<{ slow: boolean; label: string }>({ slow: false, label: '' })
 const live = new Set<AbortController>()
 let slowTimer = 0
 
