@@ -168,6 +168,31 @@ pub fn panel_port() -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
+/// Kills a whole process group when dropped (a script and everything it started),
+/// unless disarmed: an operation that was stopped leaves nothing running behind.
+pub struct KillGroup(Option<i32>);
+
+impl KillGroup {
+    pub fn new(pid: Option<u32>) -> Self {
+        KillGroup(pid.map(|p| p as i32).filter(|p| *p > 1))
+    }
+    pub fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for KillGroup {
+    fn drop(&mut self) {
+        if let Some(pg) = self.0 {
+            unsafe { libc::kill(-pg, libc::SIGTERM) };
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                unsafe { libc::kill(-pg, libc::SIGKILL) };
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,31 +222,6 @@ mod tests {
             assert!(p.bytes().any(|b| b.is_ascii_uppercase()));
             assert!(p.bytes().any(|b| b.is_ascii_digit()));
             assert!(p.bytes().any(|b| b"!#%+-=@^_~".contains(&b)));
-        }
-    }
-}
-
-/// Kills a whole process group when dropped (a script and everything it started),
-/// unless disarmed: an operation that was stopped leaves nothing running behind.
-pub struct KillGroup(Option<i32>);
-
-impl KillGroup {
-    pub fn new(pid: Option<u32>) -> Self {
-        KillGroup(pid.map(|p| p as i32).filter(|p| *p > 1))
-    }
-    pub fn disarm(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for KillGroup {
-    fn drop(&mut self) {
-        if let Some(pg) = self.0 {
-            unsafe { libc::kill(-pg, libc::SIGTERM) };
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(3));
-                unsafe { libc::kill(-pg, libc::SIGKILL) };
-            });
         }
     }
 }

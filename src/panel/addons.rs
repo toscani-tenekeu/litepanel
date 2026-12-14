@@ -122,7 +122,7 @@ pub async fn settings(State(app): State<App>, auth: Auth, Path(id): Path<String>
     auth.require_admin()?;
     let v = proto::call(&Req::AddonConfigure { id: id.clone(), settings: b.settings }, Duration::from_secs(330))
         .await
-        .map_err(|e| bad(e))?;
+        .map_err(bad)?;
     auth.audit(&app.db, "addon_settings", &id);
     Ok(Json(v))
 }

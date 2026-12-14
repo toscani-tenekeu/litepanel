@@ -133,7 +133,7 @@ pub async fn tools_for(auth: &Auth) -> Vec<String> {
 /// A panel feature whose addon must be installed ("firewall", "terminal"...).
 pub async fn need_panel(auth: &Auth, feature: &str) -> Result<(), ApiError> {
     let want = format!("panel:{feature}");
-    if tools_for(auth).await.iter().any(|t| *t == want) {
+    if tools_for(auth).await.contains(&want) {
         Ok(())
     } else {
         Err(ApiError(StatusCode::FORBIDDEN, format!("This needs the {} addon (Addons → Catalog)", match feature {
@@ -390,11 +390,10 @@ pub async fn raw(auth: Auth, headers: HeaderMap, Query(q): Query<PathQ>) -> Resu
     // Old copies go away after 5 minutes.
     if let Ok(mut rd) = tokio::fs::read_dir(&dir).await {
         while let Ok(Some(e)) = rd.next_entry().await {
-            if let Ok(m) = e.metadata().await {
-                if m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 300) {
+            if let Ok(m) = e.metadata().await
+                && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 300) {
                     let _ = tokio::fs::remove_file(e.path()).await;
                 }
-            }
         }
     }
     let key = crate::util::sha256_hex(format!("{u}\0{}", q.path).as_bytes());
@@ -448,11 +447,10 @@ pub async fn raw(auth: Auth, headers: HeaderMap, Query(q): Query<PathQ>) -> Resu
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type(&q.path)));
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
     h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    if range.is_some() {
-        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")) {
+    if range.is_some()
+        && let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total}")) {
             h.insert(header::CONTENT_RANGE, v);
         }
-    }
     h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=60"));
@@ -471,7 +469,9 @@ fn user_domains(app: &App, user_id: i64) -> Result<Vec<String>, ApiError> {
 /// Who acts on an addon page: the hosting account's user, or "" for the admin.
 /// Resellers have no addon pages. The agent checks the page's scope matches.
 /// Who runs an addon page script: the account, its domains and its package's addon limits.
-fn page_actor(app: &App, auth: &Auth, addon: &str) -> Result<(String, Vec<String>, BTreeMap<String, i64>), ApiError> {
+type Actor = (String, Vec<String>, BTreeMap<String, i64>);
+
+fn page_actor(app: &App, auth: &Auth, addon: &str) -> Result<Actor, ApiError> {
     if auth.is_admin() {
         return Ok((String::new(), Vec::new(), BTreeMap::new()));
     }

@@ -35,8 +35,9 @@ LP_BINARY=./dist/litepanel-x86_64-linux bash install.sh
 | `src/proto.rs` | the list of operations the agent accepts |
 | `src/panel/` | HTTP API, authentication, accounts, domains, system pages |
 | `src/cli.rs` | command-line tools |
+| `src/install.rs` | `litepanel install`, `uninstall` and `quota-setup`: server setup and removal |
 | `web/src/` | SolidJS interface (TypeScript, TSX); all CSS lives in `style.css` |
-| `install.sh` | installer for all supported systems |
+| `install.sh`, `uninstall.sh` | download the binary and run `litepanel install` or `uninstall` |
 
 ## Rules for changes
 

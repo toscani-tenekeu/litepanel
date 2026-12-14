@@ -369,13 +369,13 @@ fn run(req: &Value) -> Result<Value, String> {
             let refs: Vec<&Path> = items.iter().map(|p| p.as_path()).collect();
             let a = archive.as_path();
             if name.ends_with(".zip") {
-                tool(&dir, "zip", &["-r", "-q", "-y"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+                tool(&dir, "zip", &["-r", "-q", "-y"], &[&[a], refs.as_slice()].concat()).inspect_err(|_x| { let _ = std::fs::remove_file(a); })?;
             } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
-                tool(&dir, "tar", &["-czf"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+                tool(&dir, "tar", &["-czf"], &[&[a], refs.as_slice()].concat()).inspect_err(|_x| { let _ = std::fs::remove_file(a); })?;
             } else if name.ends_with(".tar.xz") {
-                tool(&dir, "tar", &["-cJf"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+                tool(&dir, "tar", &["-cJf"], &[&[a], refs.as_slice()].concat()).inspect_err(|_x| { let _ = std::fs::remove_file(a); })?;
             } else if name.ends_with(".7z") {
-                tool(&dir, sevenz(), &["a", "-y", "-bd", "--"], &[&[a], refs.as_slice()].concat()).map_err(|x| { let _ = std::fs::remove_file(a); x })?;
+                tool(&dir, sevenz(), &["a", "-y", "-bd", "--"], &[&[a], refs.as_slice()].concat()).inspect_err(|_x| { let _ = std::fs::remove_file(a); })?;
             } else {
                 return Err("Name the archive .zip, .tar.gz, .tar.xz or .7z".into());
             }

@@ -2,6 +2,7 @@ mod addons;
 mod agent;
 mod cli;
 mod fs;
+mod install;
 mod panel;
 mod ports;
 mod proto;
@@ -13,9 +14,14 @@ const HELP: &str = "litePanel - fast, lightweight Linux control panel
 
 Usage: litepanel <command>
 
+Setup (as root):
+  install                       Set litePanel up on this server, or update it (install.sh runs this)
+  uninstall [--purge]           Remove litePanel; --purge also removes hosting accounts and their files
+
 Services (started by systemd):
   panel                         Run the web panel (as the litepanel user)
   agent                         Run the root agent
+  quota-setup                   Turn on disk quotas for /home (at every boot)
 
 Tools:
   tls-self-signed               Serve HTTPS with a certificate made on this server (used by the installer)
@@ -68,6 +74,9 @@ fn main() {
     let res = match cmd {
         "panel" => rt().block_on(panel::run()),
         "_fs" => fs::helper(),
+        "install" => install::install(),
+        "uninstall" => install::uninstall(&args[1..]),
+        "quota-setup" => install::quota_setup(),
         "agent" => rt().block_on(agent::serve()),
         "create-admin" => match args.get(1) {
             Some(u) => cli::create_admin(u),

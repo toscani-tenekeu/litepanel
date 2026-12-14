@@ -180,11 +180,10 @@ pub fn reserve(app: &App, keys: &[(&str, u32, bool)]) -> bool {
         if !check {
             continue;
         }
-        if let Some(e) = m.get(*k) {
-            if t - e.1 <= WINDOW && e.0 >= *max {
+        if let Some(e) = m.get(*k)
+            && t - e.1 <= WINDOW && e.0 >= *max {
                 return false;
             }
-        }
     }
     for (k, _, _) in keys {
         let e = m.entry(k.to_string()).or_insert((0, t));
@@ -713,7 +712,7 @@ mod tests {
         // One personal account per manager.
         assert!(conn.execute("INSERT INTO users (username, password_hash, role, parent_id, personal_of, created_at) VALUES ('dup','x','user',2,2,0)", []).is_err());
         let user = |id| crate::panel::load_user(&conn, id).unwrap().unwrap();
-        let auth = |id, imp: Option<i64>| Auth { user: user(id), impersonator: imp.map(|i| user(i)), session_id: None, ip: String::new(), off: Vec::new() };
+        let auth = |id, imp: Option<i64>| Auth { user: user(id), impersonator: imp.map(&user), session_id: None, ip: String::new(), off: Vec::new() };
         db::set_setting(&conn, "policy:reseller_login_as", "0");
         // Policy off: the reseller still switches to its own personal account...
         assert_eq!(may_switch(&conn, &auth(2, None)).ok().map(|u| u.id), Some(4));

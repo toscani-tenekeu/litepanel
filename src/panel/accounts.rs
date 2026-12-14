@@ -111,11 +111,10 @@ fn emit_features(conn: &Connection, ids: &[i64]) {
     let mut all: Vec<i64> = Vec::new();
     for id in ids {
         all.push(*id);
-        if let Ok(mut st) = conn.prepare("SELECT id FROM users WHERE parent_id = ?1") {
-            if let Ok(rows) = st.query_map([id], |r| r.get::<_, i64>(0)) {
+        if let Ok(mut st) = conn.prepare("SELECT id FROM users WHERE parent_id = ?1")
+            && let Ok(rows) = st.query_map([id], |r| r.get::<_, i64>(0)) {
                 all.extend(rows.flatten());
             }
-        }
     }
     all.sort();
     all.dedup();
@@ -164,11 +163,10 @@ fn off_chain(conn: &Connection, user_id: i64, with_own: bool) -> Vec<String> {
         if with_own || step > 0 {
             out.extend(parse_off(&own));
         }
-        if let Some(p) = pkg {
-            if let Ok(Some(off)) = conn.query_row("SELECT off FROM packages WHERE id = ?1", [p], |r| r.get::<_, String>(0)).optional() {
+        if let Some(p) = pkg
+            && let Ok(Some(off)) = conn.query_row("SELECT off FROM packages WHERE id = ?1", [p], |r| r.get::<_, String>(0)).optional() {
                 out.extend(parse_off(&off));
             }
-        }
         id = parent;
     }
     out.sort();
@@ -408,11 +406,10 @@ pub async fn update_package(State(app): State<App>, auth: Auth, Path(id): Path<i
     // Apply the new limits to every system account on this package.
     let mut warnings = Vec::new();
     for (name, sys) in users {
-        if sys {
-            if let Err(e) = apply_limits(&app.db, &name, Some(id)).await {
+        if sys
+            && let Err(e) = apply_limits(&app.db, &name, Some(id)).await {
                 warnings.push(format!("{name}: {e}"));
             }
-        }
     }
     auth.audit(&app.db, "package_update", &id.to_string());
     Ok(Json(json!({ "ok": true, "warnings": warnings })))
@@ -873,16 +870,14 @@ pub async fn remove(State(app): State<App>, auth: Auth, Path(id): Path<i64>) -> 
     let domains: Vec<String> = {
         let conn = app.db.get();
         let mut st = conn.prepare("SELECT name FROM domains WHERE user_id = ?1 ORDER BY kind = 'domain', name")?;
-        let rows = st.query_map([id], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
-        rows
+        
+        st.query_map([id], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?
     };
-    if target.system_user {
-        if let Err(e) = proto::quick(Req::UserDelete { name: target.username.clone() }).await {
-            if !e.contains("No such system user") {
+    if target.system_user
+        && let Err(e) = proto::quick(Req::UserDelete { name: target.username.clone() }).await
+            && !e.contains("No such system user") {
                 return Err(agent_err(e));
             }
-        }
-    }
     let conn = app.db.get();
     conn.execute("DELETE FROM packages WHERE owner_id = ?1", [id])?;
     conn.execute("DELETE FROM users WHERE id = ?1", [id])?;

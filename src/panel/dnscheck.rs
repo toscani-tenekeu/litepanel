@@ -79,15 +79,12 @@ async fn ask(name: &str, qtype: u16) -> Option<Vec<String>> {
             continue;
         }
         let mut buf = [0u8; 1500];
-        if let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(3), sock.recv_from(&mut buf)).await {
-            if n > 2 && buf[0..2] == [(id >> 8) as u8, id as u8] {
-                if let Some((rc, v)) = parse(&buf[..n], qtype) {
-                    if rc == 0 || rc == 3 {
+        if let Ok(Ok((n, _))) = tokio::time::timeout(Duration::from_secs(3), sock.recv_from(&mut buf)).await
+            && n > 2 && buf[0..2] == [(id >> 8) as u8, id as u8]
+                && let Some((rc, v)) = parse(&buf[..n], qtype)
+                    && (rc == 0 || rc == 3) {
                         return Some(v);
                     }
-                }
-            }
-        }
     }
     None
 }
@@ -96,11 +93,10 @@ async fn ask(name: &str, qtype: u16) -> Option<Vec<String>> {
 async fn zone_ns(name: &str) -> Vec<String> {
     let labels: Vec<&str> = name.split('.').collect();
     for i in 0..labels.len().saturating_sub(1) {
-        if let Some(v) = ask(&labels[i..].join("."), 2).await {
-            if !v.is_empty() {
+        if let Some(v) = ask(&labels[i..].join("."), 2).await
+            && !v.is_empty() {
                 return v;
             }
-        }
     }
     Vec::new()
 }

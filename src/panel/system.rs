@@ -22,15 +22,14 @@ struct Sample {
 
 fn read_sample() -> Sample {
     let mut s = Sample { at: std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0), ..Default::default() };
-    if let Ok(stat) = std::fs::read_to_string("/proc/stat") {
-        if let Some(l) = stat.lines().next() {
+    if let Ok(stat) = std::fs::read_to_string("/proc/stat")
+        && let Some(l) = stat.lines().next() {
             let v: Vec<u64> = l.split_whitespace().skip(1).take(8).filter_map(|x| x.parse().ok()).collect();
             if v.len() >= 5 {
                 s.cpu_total = v.iter().sum();
                 s.cpu_idle = v[3] + v[4];
             }
         }
-    }
     if let Ok(net) = std::fs::read_to_string("/proc/net/dev") {
         for l in net.lines().skip(2) {
             let Some((iface, rest)) = l.split_once(':') else { continue };
@@ -167,7 +166,8 @@ pub async fn overview(State(app): State<App>, auth: Auth) -> Res {
             None => conn.query_row(sql, [], |r| r.get(0))?,
         })
     };
-    let v = match auth.user.role.as_str() {
+    
+    match auth.user.role.as_str() {
         "admin" => json!({
             "admins": count("SELECT COUNT(*) FROM users WHERE role='admin'", None)?,
             "resellers": count("SELECT COUNT(*) FROM users WHERE role='reseller'", None)?,
@@ -206,8 +206,7 @@ pub async fn overview(State(app): State<App>, auth: Auth) -> Res {
                 "nameservers": ns,
             })
         }
-    };
-    v
+    }
     };
     let mut v = v;
     // Where the server is, for every role; an account's disk use from its quota.
@@ -253,7 +252,10 @@ pub async fn service_action(State(app): State<App>, auth: Auth, Path((unit, acti
 
 // ---------- firewall ----------
 
-fn fw_rules(conn: &rusqlite::Connection) -> Result<(Vec<u16>, Vec<u16>, Vec<(String, String)>), ApiError> {
+/// Open TCP ports, open UDP ports, and blocked addresses with their notes.
+type FwRules = (Vec<u16>, Vec<u16>, Vec<(String, String)>);
+
+fn fw_rules(conn: &rusqlite::Connection) -> Result<FwRules, ApiError> {
     let mut st = conn.prepare("SELECT kind, value, note FROM firewall_rules ORDER BY id")?;
     let rows: Vec<(String, String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
     let (mut tcp, mut udp, mut blocked) = (vec![], vec![], vec![]);

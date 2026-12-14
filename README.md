@@ -151,6 +151,8 @@ curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/unin
 curl -fsSL https://raw.githubusercontent.com/toscani-tenekeu/litepanel/main/uninstall.sh | bash -s -- --purge    # removes them too
 ```
 
+On the server itself, `sudo litepanel uninstall` (or `--purge`) does the same.
+
 ## Contributing
 
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.

@@ -102,8 +102,8 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
     }
 
     // Package limits (0 means unlimited).
-    if let Some(pid) = owner.package_id {
-        if let Some(p) = accounts::load_package(&conn, pid)? {
+    if let Some(pid) = owner.package_id
+        && let Some(p) = accounts::load_package(&conn, pid)? {
             let limit = match b.kind.as_str() {
                 "domain" => p.l.domains,
                 "subdomain" => p.l.subdomains,
@@ -114,7 +114,6 @@ pub async fn create(State(app): State<App>, auth: Auth, Json(b): Json<CreateBody
                 return Err(bad(format!("The package allows {limit} {}s", b.kind)));
             }
         }
-    }
     conn.execute(
         "INSERT INTO domains (user_id, name, kind, parent_id, created_at) VALUES (?1,?2,?3,?4,?5)",
         params![owner.id, name, b.kind, parent_id, now()],

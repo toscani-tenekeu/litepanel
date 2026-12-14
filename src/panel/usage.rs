@@ -61,21 +61,21 @@ async fn refresh_disk(db: &Db) {
 
 async fn refresh_traffic(db: &Db) {
     // site -> owner, and where each log was read up to
-    let (pos, owner): (Vec<(String, u64, u64)>, HashMap<String, i64>) = {
+    type Logs = (Vec<(String, u64, u64)>, HashMap<String, i64>);
+    let (pos, owner): Logs = {
         let conn = db.get();
         let mut owner = HashMap::new();
         let mut pos = Vec::new();
         if let Ok(mut st) = conn.prepare(
             "SELECT d.name, d.user_id, COALESCE(p.inode, 0), COALESCE(p.offset, 0) FROM domains d
              JOIN users u ON u.id = d.user_id LEFT JOIN traffic_pos p ON p.domain = d.name WHERE u.system_user = 1",
-        ) {
-            if let Ok(rows) = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))) {
+        )
+            && let Ok(rows) = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))) {
                 for (d, uid, ino, off) in rows.flatten() {
                     owner.insert(d.clone(), uid);
                     pos.push((d, ino as u64, off as u64));
                 }
             }
-        }
         (pos, owner)
     };
     if pos.is_empty() {
@@ -146,13 +146,12 @@ pub fn usage_json(conn: &Connection, user_id: i64, with_history: bool) -> Value 
     });
     if with_history {
         let mut hist = Vec::new();
-        if let Ok(mut st) = conn.prepare("SELECT month, bytes FROM traffic WHERE user_id = ?1 ORDER BY month DESC LIMIT 6") {
-            if let Ok(rows) = st.query_map([user_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
+        if let Ok(mut st) = conn.prepare("SELECT month, bytes FROM traffic WHERE user_id = ?1 ORDER BY month DESC LIMIT 6")
+            && let Ok(rows) = st.query_map([user_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
                 for (m, b) in rows.flatten() {
                     hist.push(json!({ "month": m, "bandwidth_mb": b / MB }));
                 }
             }
-        }
         v["history"] = json!(hist);
     }
     v
