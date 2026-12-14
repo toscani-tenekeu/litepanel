@@ -220,7 +220,7 @@ fn traffic_scan(pos: Vec<(String, u64, u64)>) -> Value {
 fn parse_log_line(l: &str) -> Option<(String, u64)> {
     let t = l.split_once('[')?.1;
     let (stamp, rest) = t.split_once(']')?;
-    let mut sp = stamp.split(|c| c == '/' || c == ':');
+    let mut sp = stamp.split(['/', ':']);
     sp.next()?;
     let mon = sp.next()?;
     let year = sp.next()?;
@@ -917,13 +917,11 @@ async fn service_logs(unit: &str, lines: u32) -> Result<Value, String> {
 // ---------- firewall (nftables) ----------
 
 async fn other_firewall() -> Option<&'static str> {
-    if exists("ufw") {
-        if let Ok(s) = run("ufw", &["status"]).await {
-            if s.contains("Status: active") {
+    if exists("ufw")
+        && let Ok(s) = run("ufw", &["status"]).await
+            && s.contains("Status: active") {
                 return Some("ufw");
             }
-        }
-    }
     if run("systemctl", &["is-active", "--quiet", "firewalld"]).await.is_ok() {
         return Some("firewalld");
     }
@@ -1044,11 +1042,10 @@ async fn firewall_apply(enabled: bool, tcp: Vec<u16>, udp: Vec<u16>, blocked: Ve
     if !exists("nft") {
         return Err("nftables is not installed".into());
     }
-    if enabled {
-        if let Some(o) = other_firewall().await {
+    if enabled
+        && let Some(o) = other_firewall().await {
             return Err(format!("{o} is active. Turn it off before using the litePanel firewall."));
         }
-    }
     let mut v4 = Vec::new();
     let mut v6 = Vec::new();
     for ip in &blocked {
@@ -1337,6 +1334,45 @@ async fn updates_apply(packages: Vec<String>) -> Result<Value, String> {
     Ok(json!({ "log": last_lines(&out, 40), "reboot_required": reboot_required().await }))
 }
 
+// ---------- panel settings ----------
+
+async fn set_hostname(name: &str) -> Result<Value, String> {
+    if !util::valid_hostname(name) {
+        return Err("Invalid hostname".into());
+    }
+    run("hostnamectl", &["set-hostname", name]).await?;
+    Ok(Value::Null)
+}
+
+async fn set_panel_port(port: u16) -> Result<Value, String> {
+    if port < 1024 || ssh_ports().await.contains(&port) {
+        return Err("Pick a port between 1024 and 65535 that SSH does not use".into());
+    }
+    if port != util::panel_port() && std::net::TcpListener::bind(("0.0.0.0", port)).is_err() {
+        return Err("This port is already in use".into());
+    }
+    let mut lines: Vec<String> = std::fs::read_to_string(ENV_FILE)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("LP_PORT="))
+        .map(String::from)
+        .collect();
+    lines.push(format!("LP_PORT={port}"));
+    std::fs::write(ENV_FILE, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    // Keep the port reachable through ufw or firewalld when they are in charge.
+    match other_firewall().await {
+        Some("ufw") => {
+            let _ = run("ufw", &["allow", &format!("{port}/tcp")]).await;
+        }
+        Some("firewalld") => {
+            let _ = run("firewall-cmd", &["--permanent", &format!("--add-port={port}/tcp")]).await;
+            let _ = run("firewall-cmd", &["--reload"]).await;
+        }
+        _ => {}
+    }
+    Ok(Value::Null)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1379,43 +1415,4 @@ mod tests {
         assert_eq!(series("mariadb-server", "1:11.4.2-1"), "11.4");
         assert_eq!(series("postgresql-16", "16.15-0ubuntu0.24.04.1"), "16");
     }
-}
-
-// ---------- panel settings ----------
-
-async fn set_hostname(name: &str) -> Result<Value, String> {
-    if !util::valid_hostname(name) {
-        return Err("Invalid hostname".into());
-    }
-    run("hostnamectl", &["set-hostname", name]).await?;
-    Ok(Value::Null)
-}
-
-async fn set_panel_port(port: u16) -> Result<Value, String> {
-    if port < 1024 || ssh_ports().await.contains(&port) {
-        return Err("Pick a port between 1024 and 65535 that SSH does not use".into());
-    }
-    if port != util::panel_port() && std::net::TcpListener::bind(("0.0.0.0", port)).is_err() {
-        return Err("This port is already in use".into());
-    }
-    let mut lines: Vec<String> = std::fs::read_to_string(ENV_FILE)
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("LP_PORT="))
-        .map(String::from)
-        .collect();
-    lines.push(format!("LP_PORT={port}"));
-    std::fs::write(ENV_FILE, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
-    // Keep the port reachable through ufw or firewalld when they are in charge.
-    match other_firewall().await {
-        Some("ufw") => {
-            let _ = run("ufw", &["allow", &format!("{port}/tcp")]).await;
-        }
-        Some("firewalld") => {
-            let _ = run("firewall-cmd", &["--permanent", &format!("--add-port={port}/tcp")]).await;
-            let _ = run("firewall-cmd", &["--reload"]).await;
-        }
-        _ => {}
-    }
-    Ok(Value::Null)
 }

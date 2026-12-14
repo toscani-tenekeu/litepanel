@@ -174,11 +174,10 @@ pub fn client_ip(parts: &Parts) -> String {
     // to a system user (root, www-data, nginx, caddy...), never to a hosting account, which could
     // otherwise connect to the panel from the same machine and pick any address it likes.
     if let Some(peer) = peer {
-        if loopback(peer.ip()) && parts.headers.contains_key("x-forwarded-for") && proxy_trusted(peer) {
-            if let Some(f) = forwarded_for(&parts.headers) {
+        if loopback(peer.ip()) && parts.headers.contains_key("x-forwarded-for") && proxy_trusted(peer)
+            && let Some(f) = forwarded_for(&parts.headers) {
                 return f;
             }
-        }
         return peer.ip().to_string();
     }
     String::new()
@@ -215,12 +214,11 @@ fn proxy_trusted(peer: SocketAddr) -> bool {
     let mut uid = std::fs::read_to_string(file).ok().and_then(|t| socket_owner(&t, peer, port));
     if uid.is_none() && peer.is_ipv6() {
         // An IPv4 client on a dual-stack socket shows up as ::ffff:127.0.0.1 here.
-        if let std::net::IpAddr::V6(v6) = peer.ip() {
-            if let Some(v4) = v6.to_ipv4_mapped() {
+        if let std::net::IpAddr::V6(v6) = peer.ip()
+            && let Some(v4) = v6.to_ipv4_mapped() {
                 let p4 = SocketAddr::new(v4.into(), peer.port());
                 uid = std::fs::read_to_string("/proc/net/tcp").ok().and_then(|t| socket_owner(&t, p4, port));
             }
-        }
     }
     matches!(uid, Some(u) if u < uid_min())
 }

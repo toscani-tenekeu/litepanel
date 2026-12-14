@@ -148,7 +148,7 @@ pub fn accounts(args: &[String]) -> Result<(), String> {
     let mut st = conn
         .prepare("SELECT u.username, u.role, u.status, COALESCE(p.name, ''), COALESCE(r.username, ''), COALESCE(m.username, '') FROM users u LEFT JOIN packages p ON p.id = u.package_id LEFT JOIN users r ON r.id = u.parent_id LEFT JOIN users m ON m.id = u.personal_of ORDER BY u.role, u.username")
         .map_err(|e| e.to_string())?;
-    println!("{:<18}{:<10}{:<11}{:<20}{}", "USERNAME", "ROLE", "STATUS", "PACKAGE", "RESELLER");
+    println!("{:<18}{:<10}{:<11}{:<20}RESELLER", "USERNAME", "ROLE", "STATUS", "PACKAGE");
     let rows = st
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?)))
         .map_err(|e| e.to_string())?;
@@ -163,7 +163,7 @@ pub async fn status() -> Result<(), String> {
     let agent = crate::proto::quick(crate::proto::Req::Ping).await;
     println!("litePanel {}", crate::panel::VERSION);
     println!("  Panel port: {}", crate::util::panel_port());
-    println!("  Agent:      {}", if agent.is_ok() { "running".to_string() } else { format!("not reachable ({})", agent.unwrap_err()) });
+    println!("  Agent:      {}", match &agent { Ok(_) => "running".to_string(), Err(e) => format!("not reachable ({e})") });
     if let Ok(db) = open() {
         let conn = db.get();
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap_or(0);
@@ -181,7 +181,7 @@ pub async fn addon(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("list") => {
             let v = crate::proto::quick(crate::proto::Req::AddonList).await?;
-            println!("{:<20}{:<10}{:<9}{}", "ID", "VERSION", "STATE", "NAME");
+            println!("{:<20}{:<10}{:<9}NAME", "ID", "VERSION", "STATE");
             for a in v.as_array().cloned().unwrap_or_default() {
                 let state = if a["enabled"].as_bool().unwrap_or(false) { "on" } else { "off" };
                 println!("{:<20}{:<10}{:<9}{}", a["id"].as_str().unwrap_or(""), a["version"].as_str().unwrap_or(""), state, a["name"].as_str().unwrap_or(""));

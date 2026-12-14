@@ -93,12 +93,9 @@ pub async fn update(version: &str) -> Result<Value, String> {
     if sum.len() != 64 || crate::util::hex(&sha2::Sha256::digest(&bin)) != sum.to_lowercase() {
         return Err("The download did not match its checksum. Nothing was changed.".into());
     }
-    let installer = curl(&[&format!("{base}/install.sh")]).await?;
     std::fs::create_dir_all(VERSIONS).map_err(|e| e.to_string())?;
     let new = format!("{VERSIONS}/.new");
-    let inst = format!("{VERSIONS}/.install.sh");
     std::fs::write(&new, &bin).map_err(|e| e.to_string())?;
-    std::fs::write(&inst, &installer).map_err(|e| e.to_string())?;
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755));
@@ -109,7 +106,8 @@ pub async fn update(version: &str) -> Result<Value, String> {
         return Err("The downloaded binary did not start. Nothing was changed.".into());
     }
     keep_current()?;
-    detach(&format!("sleep 1; LP_BINARY={new} bash {inst} >/var/log/litepanel-update.log 2>&1; rm -f {new} {inst}")).await?;
+    // The new binary sets itself up, as on a first install.
+    detach(&format!("sleep 1; LP_YES=1 {new} install >/var/log/litepanel-update.log 2>&1; rm -f {new}")).await?;
     Ok(json!({ "from": crate::panel::VERSION, "to": v }))
 }
 

@@ -1,5 +1,5 @@
 // The panel's sections, by role: the sidebar and the home pages show the same groups.
-import { computed } from 'vue'
+import { createMemo, createRoot } from 'solid-js'
 import { session } from './api'
 
 export interface NavItem {
@@ -16,7 +16,7 @@ export interface NavGroup {
 
 const has = (t: string) => !!session.file_tools?.includes(t)
 
-export const navGroups = computed<NavGroup[]>(() => {
+export const navGroups = createRoot(() => createMemo<NavGroup[]>(() => {
   const r = session.user?.role
   const g: NavGroup[] = [
     { title: '', items: [{ to: '/', label: 'Dashboard', icon: 'dashboard' }] },
@@ -69,6 +69,4 @@ export const navGroups = computed<NavGroup[]>(() => {
     { to: '/audit', label: 'Activity', icon: 'history' },
   ] })
   return g
-})
-
-export const useNav = () => navGroups
+}))

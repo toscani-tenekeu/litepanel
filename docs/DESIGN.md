@@ -1,16 +1,16 @@
 # litePanel design system
 
-Version 0.1. The rules and parts of the litePanel interface. The whole system is one file, `web/src/style.css` (about 900 lines, no build step, no framework). Scoped `<style>` blocks are not allowed by the build: every style lives there.
+Version 0.1. The rules and parts of the litePanel interface. The whole system is one file, `web/src/style.css`. Components are SolidJS (`.tsx`) and carry no styles of their own: every style lives there.
 
-The look is Google Sans Flex, Carbon-like colours and icons, rounded flat panels, and quiet motion, in a light and a dark theme.
+The look follows Rekko: neutral grey surfaces with no borders on panels, one red accent, ink-on-paper primary buttons, Archivo and Martian Mono, and quiet fade-ins, in a light and a dark theme. The dark theme is Rekko's own palette.
 
 ## Principles
 
-1. **Flat.** Layers are told apart by a fill (`--bg`, `--layer`, `--layer-2`) and a thin 1px border. No drop shadows, no glow, no gradients, no blur.
+1. **Flat.** Layers are told apart by a fill (`--bg`, `--layer`, `--layer-2`), not by borders. No drop shadows, no glow, no gradients, no blur.
 2. **Thin borders.** A floating layer (menu, modal, palette, toast) gets a 1px `--border`. Never a shadow.
 3. **Still on hover.** A hover changes a fill or a colour. It never scales, lifts or moves an element.
 4. **Status is a dot and text.** A coloured dot, then the word. Never a bright pill and never colour alone.
-5. **No emoji.** Icons are the Carbon-like outline set in `components/Icon.vue`.
+5. **No emoji.** Icons are the outline set in `components/Icon.tsx`.
 6. **Quiet motion.** The only animation is a fade (`--slow`), a short colour transition (`--fast`) and the sliding tab thumb. `prefers-reduced-motion` turns everything off.
 7. **Light and dark are equal.** Write colours with tokens only, so both themes work without extra rules.
 8. **Small.** The first load stays under 80 KB gzipped. Prefer a class in `style.css` over new code.
@@ -23,27 +23,29 @@ All tokens are custom properties on `:root`. Use a token, never the value.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg` | #ffffff | #161616 | page, sidebar |
-| `--layer` | #f4f4f4 | #262626 | cards, panels, menus |
-| `--layer-2` | #ffffff | #393939 | fields and code inside a panel |
-| `--layer-hover` | #e8e8e8 | #333333 | hover fill |
-| `--accent` | #e0e0e0 | #393939 | table header, skeleton, meter track |
-| `--border` | #e0e0e0 | #393939 | thin separator |
-| `--border-strong` | #c6c6c6 | #525252 | field border, table rows |
-| `--field-border` | #8d8d8d | #6f6f6f | field border on hover |
-| `--text` | #161616 | #f4f4f4 | body text |
-| `--muted` | #525252 | #c6c6c6 | secondary text |
-| `--helper` | #6f6f6f | #a8a8a8 | hints under fields |
-| `--link` | #0f62fe | #78a9ff | links, ghost buttons |
-| `--focus` | #0f62fe | #ffffff | focus ring |
-| `--brand`, `--brand-hover`, `--brand-active`, `--on-brand` | #0f62fe, #0050e6, #002d9c, #fff | same | primary actions. An account's branding replaces them. |
-| `--ok` | #24a148 | #42be65 | running, active, done |
-| `--warn` / `--warn-fill` | #8e6a00 / #f1c21b | #f1c21b / #f1c21b | `--warn` for text, `--warn-fill` for dots, bars and borders |
-| `--bad` / `--bad-hover` | #da1e28 / #b81921 | #fa4d56 | errors, danger, failed |
-| `--info` | #0043ce | #78a9ff | info notes |
-| `--neutral` | #8d8d8d | #8d8d8d | off, unknown, idle |
-| `--tag-gray`, `--tag-blue` (+ `-fg`) | | | the two tag pills |
-| `--inverse`, `--inverse-layer`, `--inverse-text`, `--inverse-bad` | dark | dark | surfaces that stay dark in both themes: the "signed in as" bar and toasts |
+| `--bg` | #f6f6f7 | #161618 | page, sidebar |
+| `--layer` | #ffffff | #1f1f22 | cards, panels, menus |
+| `--layer-2` | #f1f1f3 | #27272b | fields, table headers and code inside a panel |
+| `--layer-hover` | #ececef | #2b2b30 | hover fill |
+| `--accent` | #ececef | #27272b | buttons inside a panel, skeleton, meter track |
+| `--border` | #e4e4e8 | #2e2e33 | hairline between rows, floating layers |
+| `--border-strong` | #d4d4da | #3a3a40 | field border on hover |
+| `--text` | #161618 | #ededee | body text |
+| `--muted` | #5c5c64 | #a1a1a8 | secondary text, ghost buttons |
+| `--helper` | #6b6b73 | #8a8a92 | hints under fields |
+| `--link` | #161618 | #ededee | links (underlined) |
+| `--focus` | #3b6fe0 | #7aa7ff | focus ring, focused field |
+| `--brand`, `--brand-hover`, `--brand-active`, `--on-brand` | ink #161618 on white | #ededee on #161618 | primary actions. An account's branding replaces them. |
+| `--red` | #ff4438 | #ff4438 | the one accent |
+| `--mark` | `--red` | `--red` | the mark beside the current page in the menu; an account's colour replaces it |
+| `--logo-p` | #0f62fe | #4589ff | the logo's P, which keeps litePanel's blue |
+| `--ok` | #1f9d4c | #5ad17a | running, active, done |
+| `--warn` / `--warn-fill` | #9a6100 / #f2b14b | #f2b14b | `--warn` for text, `--warn-fill` for dots, bars and borders |
+| `--bad` / `--bad-hover` | #e5352a / #c92a20 | #ff4438 / #ff5a4f | errors, danger, failed |
+| `--info` | #3b6fe0 | #7aa7ff | info notes |
+| `--neutral` | #a1a1a8 | #6b6b73 | off, unknown, idle |
+| `--tag-gray`, `--tag-blue` (+ `-fg`) | | | the grey and the accent tag pills |
+| `--inverse`, `--inverse-layer`, `--inverse-text`, `--inverse-bad` | | | surfaces in the opposite theme: the "signed in as" bar and toasts |
 | `--overlay`, `--overlay-soft` | | | scrims behind a modal and behind the search palette |
 | `--white` | #ffffff | #ffffff | things that must stay white: QR code, logo tile |
 
@@ -53,7 +55,7 @@ The dark theme is defined twice in `style.css` (the system choice in a media que
 
 ### Type
 
-Google Sans Flex for text, Roboto Mono for code (`.mono`, `code`, `pre`). The root is 15px (16px on phones), so sizes are in `rem`.
+Archivo (`--ui`, variable weight) for text, Martian Mono (`--mono`) for code (`.mono`, `code`, `pre`, the terminal and the editor). Both are in `web/fonts` (OFL). The root is 14px (15px on phones), so sizes are in `rem`.
 
 | Token | Size | Use |
 |---|---|---|
@@ -69,7 +71,7 @@ Google Sans Flex for text, Roboto Mono for code (`.mono`, `code`, `pre`). The ro
 | `--fs-4xl` | 2rem | key figures, domain title |
 | `--fs-5xl` | 2.625rem | sign-in headline |
 
-Weights: 400 for text and headings, 500 for labels and nav, 600 for emphasis and the active item, 700 only for counts and avatars.
+Weights: 400 for text, 500 for labels and nav, 600 for headings, buttons, emphasis and the active item, 700 only for counts and avatars.
 
 ### Radius
 
@@ -77,9 +79,9 @@ Weights: 400 for text and headings, 500 for labels and nav, 600 for emphasis and
 |---|---|---|
 | `--r-xs` | 4px | checkbox, skeleton line |
 | `--r-sm` | 6px | `kbd`, small icon tiles, breadcrumbs |
-| `--r-md` | 8px | menu rows, file-side rows, thumbnails |
-| `--r` | 12px | buttons, fields, table headers, menus, rows |
-| `--r-lg` | 16px | cards, modals, tiles, palette |
+| `--r-md` | 7px | menu rows, file-side rows, thumbnails |
+| `--r` | 8px | buttons, fields, table headers, menus, rows |
+| `--r-lg` | 10px | cards, modals, tiles, palette |
 | `--r-full` | 999px | pills, circles, meters |
 
 Notices and toasts are square on the bar side: `0 var(--r-lg) var(--r-lg) 0`.
@@ -92,8 +94,8 @@ Notices and toasts are square on the bar side: `0 var(--r-lg) var(--r-lg) 0`.
 | `--sp-2` | 8px |
 | `--sp-3` | 12px |
 | `--sp-4` | 16px |
-| `--sp-5` | 24px |
-| `--sp-6` | 32px |
+| `--sp-5` | 22px |
+| `--sp-6` | 30px |
 
 Use these for `gap`, `padding` and `margin`. A few older rules still hold off-scale values (10px, 14px, 0.625rem); do not copy them into new work.
 
@@ -102,7 +104,7 @@ Use these for `gap`, `padding` and `margin`. A few older rules still hold off-sc
 | Token | Value | Use |
 |---|---|---|
 | `--fast` | 110ms | hover colour changes |
-| `--slow` | 240ms | page fade-in, panels, width of the sidebar |
+| `--slow` | 180ms | page fade-in, panels, width of the sidebar |
 | `--ease` | cubic-bezier(0.2, 0, 0.38, 0.9) | all transitions |
 | `--ease-out` | cubic-bezier(0, 0, 0.3, 1) | things that appear |
 
@@ -216,7 +218,7 @@ A menu is a `--layer` panel with a 1px border, `--r`, compact 7px rows and muted
 </div></div>
 ```
 
-Use `components/Modal.vue`. `wide` makes it 54rem. A modal fades in; it does not scale or slide.
+Use `components/Modal.tsx`. `wide` makes it 54rem. A modal fades in; it does not scale or slide.
 
 ### Info rail and tool tiles
 
@@ -238,7 +240,7 @@ The rail sticks under the header. `.tg-title` is an uppercase label with a rule;
 
 ### Search palette
 
-`components/SearchPalette.vue`, opened by the header field or Ctrl K: `.sp-scrim` > `.sp` (`.sp-input`, `.sp-list` of `.sp-group` and `.sp-item`, `.sp-foot`). The selected row (`.on`) is a 12% brand tint with a brand label. The input has no box of its own.
+`components/SearchPalette.tsx`, opened by the header field or Ctrl K: `.sp-scrim` > `.sp` (`.sp-input`, `.sp-list` of `.sp-group` and `.sp-item`, `.sp-foot`). The selected row (`.on`) is a 12% brand tint with a brand label. The input has no box of its own.
 
 ### Utilities
 
@@ -259,7 +261,7 @@ The logo is "Window P": a pure typographic wordmark, "litePanel", in squared let
 | `mark.svg` | the blue P alone: favicon, rails, small spaces |
 | `mark-white.svg` | a white P: for the brand-blue panel (sign-in, setup) |
 
-In the app use `components/Logo.vue` (`variant="full" | "mark"`, `size` = height in px, `tone="white"` on blue, `plain` for a white P). The letters follow `--text`; the P follows `--logo-p` (`#4589ff` in dark mode, otherwise `--brand`; a custom brand colour replaces it). The favicon (`favicon.svg`, which switches to the lighter blue on dark tabs) and the 32px and 180px PNGs (transparent, and white for the touch icon) are in `web/public`. A custom brand logo or name replaces the logo (nothing else changes).
+In the app use `components/Logo.tsx` (`variant="full" | "mark"`, `size` = height in px, `tone="white"` on a coloured panel, `plain` for a white P). The letters follow `--text`; the P follows `--logo-p` (`#0f62fe`, `#4589ff` in dark mode; a custom brand colour replaces it). The favicon (`favicon.svg`, which switches to the lighter blue on dark tabs) and the 32px and 180px PNGs (transparent, and white for the touch icon) are in `web/public`. A custom brand logo or name replaces the logo (nothing else changes).
 
 - Clear space: keep at least the width of the P's stem (a quarter of the mark's height) free on every side.
 - Minimum size: the wordmark 20px high (about 94px wide), the mark 16px.
@@ -285,7 +287,7 @@ Do
 
 Don't
 - Don't add `box-shadow` for depth, `linear-gradient`, `blur`, `scale()` or a `translate` on hover.
-- Don't add a hex colour to a rule or a `.vue` file (except product logos and the exceptions above).
+- Don't add a hex colour to a rule or a `.tsx` file (except product logos and the exceptions above).
 - Don't use emoji, in text or as icons.
 - Don't append an "override" block at the end of the file; edit the original rule.
 - Don't add a scoped `<style>` block; the build refuses it.

@@ -711,7 +711,7 @@ pub fn source_registry(source: &str) -> Option<&str> {
 
 pub fn unhex(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
@@ -948,12 +948,11 @@ async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
     let settings = check_settings(&m, &Map::new(), &state.settings).unwrap_or_default();
     let mut log = String::new();
     let ports = crate::ports::resolve(&m.ports, &settings);
-    if !upgrade {
-        if let Err(e) = crate::ports::check_free(&ports, &m.port_owners).await {
+    if !upgrade
+        && let Err(e) = crate::ports::check_free(&ports, &m.port_owners).await {
             let _ = std::fs::remove_dir_all(&dest);
             return Err(e);
         }
-    }
     if let Some(s) = &m.scripts.install {
         let env = [("LP_UPGRADE", if upgrade { "1".to_string() } else { "0".to_string() })];
         let r = run_script(&m, s, &settings, &env, &json!({ "settings": settings }), Duration::from_secs(900)).await;
@@ -973,12 +972,11 @@ async fn activate(staged: &Path, source: &str) -> Result<Value, String> {
     state.source = source.to_string();
     state.installed_at = now();
     save_state(&m.id, &state)?;
-    if !upgrade && !m.settings.is_empty() {
-        if let Some(s) = &m.scripts.configure {
+    if !upgrade && !m.settings.is_empty()
+        && let Some(s) = &m.scripts.configure {
             let r = run_script(&m, s, &state.settings, &[], &json!({ "settings": state.settings }), Duration::from_secs(300)).await;
             log.push_str(&format!("\n{}", r.output));
         }
-    }
     Ok(json!({ "id": m.id, "version": m.version, "upgrade": upgrade, "log": log.trim() }))
 }
 
@@ -1259,106 +1257,6 @@ pub async fn hooks(event: &str, data: Value) -> Result<Value, String> {
     Ok(Value::Array(results))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn versions() {
-        assert!(version_ok(">=0.2.0", "0.2.0"));
-        assert!(version_ok(">=0.2.0, <1.0.0", "0.9.3"));
-        assert!(!version_ok(">=0.3.0", "0.2.9"));
-        assert!(!version_ok("<1.0.0", "1.0.0"));
-        assert!(version_ok("", "0.2.0"));
-        assert!(parse_version("1.2").is_none());
-    }
-
-    #[test]
-    fn paths_and_ids() {
-        assert!(safe_rel("hooks/domain-added.sh"));
-        assert!(!safe_rel("../x.sh"));
-        assert!(!safe_rel("/etc/passwd"));
-        assert!(!safe_rel("a/./b.sh"));
-        assert!(valid_id("fail2ban"));
-        assert!(!valid_id("Fail2ban"));
-        assert!(!valid_id("x"));
-    }
-
-    #[test]
-    fn settings_rules() {
-        let m: Manifest = toml::from_str(
-            r#"
-            id = "demo"
-            name = "Demo"
-            version = "1.0.0"
-            [[settings]]
-            key = "maxretry"
-            label = "Max retries"
-            type = "number"
-            default = 5
-            min = 1
-            max = 50
-            [[settings]]
-            key = "mode"
-            label = "Mode"
-            type = "select"
-            options = ["a", "b"]
-            default = "a"
-            [[settings]]
-            key = "token"
-            label = "Token"
-            type = "password"
-            "#,
-        )
-        .unwrap();
-        let s = check_settings(&m, &Map::new(), &Map::new()).unwrap();
-        assert_eq!(s["maxretry"], json!(5.0));
-        assert_eq!(s["mode"], json!("a"));
-        let mut bad = Map::new();
-        bad.insert("maxretry".into(), json!(500));
-        assert!(check_settings(&m, &bad, &Map::new()).is_err());
-        let mut old = Map::new();
-        old.insert("token".into(), json!("secret"));
-        let mut keep = Map::new();
-        keep.insert("token".into(), json!(""));
-        assert_eq!(check_settings(&m, &keep, &old).unwrap()["token"], json!("secret"));
-    }
-
-    #[test]
-    fn signatures() {
-        use ring::signature::{Ed25519KeyPair, KeyPair};
-        let rng = ring::rand::SystemRandom::new();
-        let pk8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
-        let kp = Ed25519KeyPair::from_pkcs8(pk8.as_ref()).unwrap();
-        let sig = util::hex(kp.sign(b"index").as_ref());
-        let mine = util::hex(kp.public_key().as_ref());
-        let other = util::hex(Ed25519KeyPair::from_pkcs8(Ed25519KeyPair::generate_pkcs8(&rng).unwrap().as_ref()).unwrap().public_key().as_ref());
-        // A source is trusted only with its own keys.
-        assert!(verify_with(&[mine.clone()], b"index", &sig));
-        assert!(verify_with(&["zz".into(), mine.clone()], b"index", &sig));
-        assert!(!verify_with(&[other.clone()], b"index", &sig));
-        assert!(!verify_with(&official_keys(), b"index", &sig));
-        assert!(!verify_with(&[mine], b"index2", &sig));
-        assert!(!verify_with(&[other], b"index", "not hex"));
-    }
-
-    #[test]
-    fn limit_ids() {
-        assert!(valid_limit_id("vps"));
-        assert!(valid_limit_id("db_users"));
-        assert!(!valid_limit_id("my-vps"));
-        assert!(!valid_limit_id("VPS"));
-        assert!(!valid_limit_id("v"));
-    }
-
-    #[test]
-    fn sources() {
-        assert_eq!(source_registry("registry"), Some("official"));
-        assert_eq!(source_registry("registry:acme"), Some("acme"));
-        assert_eq!(source_registry("local"), None);
-    }
-}
-
 
 // ---------- addon pages for hosting accounts ----------
 
@@ -1512,6 +1410,7 @@ pub async fn res_delete(addon: &str, res: &str, user: &str, id: &str, domains: &
     Ok(json!({ "message": out.trim() }))
 }
 
+#[allow(clippy::too_many_arguments)] // one per field of the agent request
 pub async fn res_action(addon: &str, res: &str, user: &str, id: &str, action: &str, inputs: Map<String, Value>, domains: &[String], limits: &BTreeMap<String, i64>) -> Result<Value, String> {
     let (m, st, r) = find_res(addon, res, user)?;
     let a = r.row_actions.iter().find(|a| a.id == action).cloned().ok_or("Unknown action")?;
@@ -1523,4 +1422,104 @@ pub async fn res_action(addon: &str, res: &str, user: &str, id: &str, action: &s
     env.push(("LP_ACTION".into(), a.id.clone()));
     let out = res_run(&m, &st, &a.script, user, domains, limits, env).await?;
     Ok(json!({ "message": out.trim() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert!(version_ok(">=0.2.0", "0.2.0"));
+        assert!(version_ok(">=0.2.0, <1.0.0", "0.9.3"));
+        assert!(!version_ok(">=0.3.0", "0.2.9"));
+        assert!(!version_ok("<1.0.0", "1.0.0"));
+        assert!(version_ok("", "0.2.0"));
+        assert!(parse_version("1.2").is_none());
+    }
+
+    #[test]
+    fn paths_and_ids() {
+        assert!(safe_rel("hooks/domain-added.sh"));
+        assert!(!safe_rel("../x.sh"));
+        assert!(!safe_rel("/etc/passwd"));
+        assert!(!safe_rel("a/./b.sh"));
+        assert!(valid_id("fail2ban"));
+        assert!(!valid_id("Fail2ban"));
+        assert!(!valid_id("x"));
+    }
+
+    #[test]
+    fn settings_rules() {
+        let m: Manifest = toml::from_str(
+            r#"
+            id = "demo"
+            name = "Demo"
+            version = "1.0.0"
+            [[settings]]
+            key = "maxretry"
+            label = "Max retries"
+            type = "number"
+            default = 5
+            min = 1
+            max = 50
+            [[settings]]
+            key = "mode"
+            label = "Mode"
+            type = "select"
+            options = ["a", "b"]
+            default = "a"
+            [[settings]]
+            key = "token"
+            label = "Token"
+            type = "password"
+            "#,
+        )
+        .unwrap();
+        let s = check_settings(&m, &Map::new(), &Map::new()).unwrap();
+        assert_eq!(s["maxretry"], json!(5.0));
+        assert_eq!(s["mode"], json!("a"));
+        let mut bad = Map::new();
+        bad.insert("maxretry".into(), json!(500));
+        assert!(check_settings(&m, &bad, &Map::new()).is_err());
+        let mut old = Map::new();
+        old.insert("token".into(), json!("secret"));
+        let mut keep = Map::new();
+        keep.insert("token".into(), json!(""));
+        assert_eq!(check_settings(&m, &keep, &old).unwrap()["token"], json!("secret"));
+    }
+
+    #[test]
+    fn signatures() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let rng = ring::rand::SystemRandom::new();
+        let pk8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let kp = Ed25519KeyPair::from_pkcs8(pk8.as_ref()).unwrap();
+        let sig = util::hex(kp.sign(b"index").as_ref());
+        let mine = util::hex(kp.public_key().as_ref());
+        let other = util::hex(Ed25519KeyPair::from_pkcs8(Ed25519KeyPair::generate_pkcs8(&rng).unwrap().as_ref()).unwrap().public_key().as_ref());
+        // A source is trusted only with its own keys.
+        assert!(verify_with(std::slice::from_ref(&mine), b"index", &sig));
+        assert!(verify_with(&["zz".into(), mine.clone()], b"index", &sig));
+        assert!(!verify_with(std::slice::from_ref(&other), b"index", &sig));
+        assert!(!verify_with(&official_keys(), b"index", &sig));
+        assert!(!verify_with(&[mine], b"index2", &sig));
+        assert!(!verify_with(&[other], b"index", "not hex"));
+    }
+
+    #[test]
+    fn limit_ids() {
+        assert!(valid_limit_id("vps"));
+        assert!(valid_limit_id("db_users"));
+        assert!(!valid_limit_id("my-vps"));
+        assert!(!valid_limit_id("VPS"));
+        assert!(!valid_limit_id("v"));
+    }
+
+    #[test]
+    fn sources() {
+        assert_eq!(source_registry("registry"), Some("official"));
+        assert_eq!(source_registry("registry:acme"), Some("acme"));
+        assert_eq!(source_registry("local"), None);
+    }
 }
