@@ -1,0 +1,49 @@
+name: release
+
+# Builds the release binary for a published release and attaches it, with its
+# checksum and install.sh, then starts the .deb and .rpm build (packages.yml).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, like v0.31.0
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Rust toolchain (musl)
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl
+          rustup default stable
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - name: Build
+        run: ./scripts/build.sh
+      - name: Check the version
+        run: |
+          set -euo pipefail
+          got="$(dist/litepanel-x86_64-linux version | awk '{print $2}')"
+          [ "$got" = "${TAG#v}" ] || { echo "the binary is $got, the tag is $TAG" >&2; exit 1; }
+      - name: Attach to the release
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum litepanel-x86_64-linux > litepanel-x86_64-linux.sha256)
+          gh release upload "$TAG" dist/litepanel-x86_64-linux dist/litepanel-x86_64-linux.sha256 install.sh --clobber
+      - name: Build the packages
+        run: gh workflow run packages.yml -f tag="$TAG"
